@@ -264,7 +264,7 @@ Layout LayoutScore(const Score& s, const LayoutOptions& o) {
         const auto& mb = s.masterBars[size_t(b)];
         float w = m[size_t(b)].base;
         float extra = 0;
-        bool clef = startOfSystem && anyStandard;
+        bool clef = startOfSystem;  // a clef, or TAB on a tab-only system
         int keyCount = std::abs(mb.keySignature);
         bool key = anyStandard && ((startOfSystem && keyCount > 0) || m[size_t(b)].keyChange);
         int cancel = 0;
