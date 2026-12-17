@@ -686,12 +686,25 @@ void App::Frame() {
     toolbar();
     float bodyH = ImGui::GetContentRegionAvail().y - kStatusH * scale_;
     float mixerW = state_.mixerOpen && loaded_ ? kMixerW * scale_ : 0;
-    ImVec2 scoreSize(ImGui::GetContentRegionAvail().x - mixerW, bodyH);
+    float avail = ImGui::GetContentRegionAvail().x;
+    // In a narrow window the mixer goes over the score rather than
+    // squeezing it to a bar a line.
+    bool overlay = mixerW > 0 && avail - mixerW < 640 * scale_;
+    ImVec2 bodyAt = ImGui::GetCursorScreenPos();
+    ImVec2 scoreSize(avail - (overlay ? 0 : mixerW), bodyH);
     if (loaded_) scoreView(scoreSize);
     else emptyState(scoreSize);
     if (mixerW > 0) {
-        ImGui::SameLine(0, 0);
+        if (overlay) {
+            mixerW = std::min(mixerW, avail);
+            ImGui::SetCursorScreenPos(ImVec2(bodyAt.x + avail - mixerW, bodyAt.y));
+            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(bodyAt.x + avail - mixerW - 1, bodyAt.y), ImVec2(bodyAt.x + avail, bodyAt.y + bodyH),
+                                                      U32(PaletteOf(state_.theme).border));
+        } else {
+            ImGui::SameLine(0, 0);
+        }
         mixer(ImVec2(mixerW, bodyH));
+        if (overlay) ImGui::SetCursorScreenPos(ImVec2(bodyAt.x, bodyAt.y + bodyH));
     }
     statusBar();
     ImGui::End();
@@ -1631,11 +1644,21 @@ void App::mixer(ImVec2 size) {
     float master = state_.masterVolume;
     ImGui::TextDisabled("Master");
     ImGui::SetNextItemWidth(-1);
-    if (ImGui::SliderFloat("##master", &master, 0, 1, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) {
+    // Values beside the sliders, where the grab can't cover them.
+    auto valueBeside = [&](const char* text) {
+        ImGui::SameLine(0, 6 * k);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s", text);
+    };
+    const float valueW = ImGui::CalcTextSize("R 100").x + 6 * k;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - valueW);
+    if (ImGui::SliderFloat("##master", &master, 0, 1, "", ImGuiSliderFlags_AlwaysClamp)) {
         state_.masterVolume = master;
         player_.SetMasterVolume(master);
     }
-    // The slider shows a fraction; label it as a percentage.
+    char mv[16];
+    std::snprintf(mv, sizeof mv, "%.0f%%", master * 100);
+    valueBeside(mv);
     ImGui::Separator();
     for (size_t t = 0; t < score_.tracks.size(); t++) {
         const Track& tr = score_.tracks[t];
@@ -1667,8 +1690,9 @@ void App::mixer(ImVec2 size) {
         changed |= toggle("S", m.solo, ImVec4(0.85f, 0.62f, 0.10f, 1), "Solo");
         ImGui::TextDisabled("%s", tr.Percussion() ? "Drums" : instrumentName(tr.program));
         float vol = m.volume * 100;
-        ImGui::SetNextItemWidth((ImGui::GetContentRegionAvail().x - 6 * k) * 0.6f);
-        if (ImGui::SliderFloat("##vol", &vol, 0, 150, "Vol %.0f%%")) {
+        float half = (ImGui::GetContentRegionAvail().x - 2 * valueW - 12 * k) / 2;
+        ImGui::SetNextItemWidth(half);
+        if (ImGui::SliderFloat("##vol", &vol, 0, 150, "", ImGuiSliderFlags_AlwaysClamp)) {
             m.volume = vol / 100;
             changed = true;
         }
@@ -1676,13 +1700,18 @@ void App::mixer(ImVec2 size) {
             m.volume = 1;
             changed = true;
         }
-        ImGui::SameLine();
+        tooltip("Volume. Double-click to reset.");
+        char vt[16];
+        std::snprintf(vt, sizeof vt, "%.0f%%", m.volume * 100);
+        valueBeside(vt);
+        ImGui::SameLine(0, 6 * k);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, valueW - ImGui::CalcTextSize(vt).x - 6 * k));
         float pan = m.pan < 0 ? tr.balance / 16.0f : m.pan;
         int panPct = int(std::lround((pan - 0.5f) * 200));
         char fmt[32];
-        std::snprintf(fmt, sizeof fmt, panPct == 0 ? "Centre" : panPct < 0 ? "L %d" : "R %d", std::abs(panPct));
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::SliderFloat("##pan", &pan, 0, 1, fmt)) {
+        std::snprintf(fmt, sizeof fmt, panPct == 0 ? "C" : panPct < 0 ? "L %d" : "R %d", std::abs(panPct));
+        ImGui::SetNextItemWidth(half);
+        if (ImGui::SliderFloat("##pan", &pan, 0, 1, "", ImGuiSliderFlags_AlwaysClamp)) {
             m.pan = pan;
             changed = true;
         }
@@ -1691,6 +1720,7 @@ void App::mixer(ImVec2 size) {
             changed = true;
         }
         tooltip("Pan. Double-click to reset.");
+        valueBeside(fmt);
         if (changed) player_.SetMix(int(t), m);
         ImGui::Spacing();
         ImGui::PopID();

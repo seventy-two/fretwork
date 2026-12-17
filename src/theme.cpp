@@ -21,7 +21,7 @@ const Palette kLight = {
 // OLED: true black, dimmer lines and text so nothing glares in the dark.
 const Palette kOled = {
     hex(0x000000), hex(0x0A0A0C), hex(0x1C1D22), hex(0xCFD2D8), hex(0x767C86), hex(0xA78BFA), hex(0x000000),
-    hex(0x17181C), hex(0x0E0F12), hex(0x000000), hex(0x30333A), hex(0xC4C8CF), hex(0xA78BFA, 0.14f), hex(0xD48A0A),
+    hex(0x24262C), hex(0x18191E), hex(0x000000), hex(0x30333A), hex(0xC4C8CF), hex(0xA78BFA, 0.14f), hex(0xD48A0A),
 };
 
 }  // namespace
