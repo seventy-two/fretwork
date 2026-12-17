@@ -136,6 +136,16 @@ public:
         }
         return hf_;
     }
+    const std::vector<uint8_t>& WemCodebooks() override {
+        if (wb_.empty()) {
+            HMODULE m = GetModuleHandleW(nullptr);
+            if (HRSRC r = FindResourceW(m, MAKEINTRESOURCEW(IDR_WEMBOOKS), RT_RCDATA)) {
+                auto* p = static_cast<const uint8_t*>(LockResource(LoadResource(m, r)));
+                wb_.assign(p, p + SizeofResource(m, r));
+            }
+        }
+        return wb_;
+    }
     std::string SymbolFontFile() override { return knownFolder(FOLDERID_Fonts) + "\\seguisym.ttf"; }
     const std::vector<uint8_t>& SoundFont() override {
         if (sf_.empty()) {
@@ -184,6 +194,7 @@ public:
 
 private:
     std::vector<uint8_t> hf_;
+    std::vector<uint8_t> wb_;
     std::vector<uint8_t> sf_;
 };
 

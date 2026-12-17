@@ -44,6 +44,13 @@ public:
         static const std::vector<uint8_t> none;
         return none;
     }
+    // WemCodebooks is the codebook library that Wwise Vorbis audio (the
+    // recording in a Rocksmith song) is decoded with: see wem.h. Fetched by
+    // the build; empty if it's missing, and then that audio can't be played.
+    virtual const std::vector<uint8_t>& WemCodebooks() {
+        static const std::vector<uint8_t> none;
+        return none;
+    }
     // SoundFont is the General MIDI soundfont's bytes; they must last.
     virtual const std::vector<uint8_t>& SoundFont() = 0;
     virtual void Minimise() = 0;

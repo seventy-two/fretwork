@@ -139,22 +139,25 @@ run `build.bat`. It builds and runs the tests, then `build\shredline.exe`
 
 Linux (for tests and screenshots: SDL3 and OpenGL): `make`, `make test`.
 The Linux build takes `--mute` and `--script file` to drive it under Xvfb;
-`tools/shoot.sh` does that and saves PNGs.
+`tools/shoot.sh` does that and saves PNGs. The tests make their own Wwise
+audio; `SHREDLINE_TEST_WEM=song.wem make test` decodes a real file as well.
 
 Tools (`make tools`): `dump` prints a score as text; `tools/ref` compares
 that with [alphaTab](https://github.com/CoderLine/alphaTab)'s reading of
 the same files (`npm install` there first); `resave` and
-`tools/roundtrip.sh` check saving; `render` writes a song to WAV; `demo`
-writes the demo song. `tools/icon.py` (Python with Pillow) draws the icon,
-`src/app.ico`.
+`tools/roundtrip.sh` check saving; `render` writes a song to WAV;
+`wem2wav` decodes Wwise Vorbis audio (a Rocksmith 2014 song's `.wem`) to
+WAV; `demo` writes the demo song. `tools/icon.py` (Python with Pillow)
+draws the icon, `src/app.ico`.
 
 ## Credits
 
 - The Guitar Pro readers follow [alphaTab](https://github.com/CoderLine/alphaTab)'s (MPL 2.0).
 - [Dear ImGui](https://github.com/ocornut/imgui), [miniaudio](https://miniaud.io),
   [TinySoundFont](https://github.com/schellingb/TinySoundFont),
-  [miniz](https://github.com/richgel999/miniz), [pugixml](https://pugixml.org)
-  and [nlohmann/json](https://github.com/nlohmann/json) (MIT/zlib/public domain;
+  [miniz](https://github.com/richgel999/miniz), [pugixml](https://pugixml.org),
+  [stb_vorbis](https://github.com/nothings/stb) and
+  [nlohmann/json](https://github.com/nlohmann/json) (MIT/zlib/public domain;
   see `third_party`).
 - [Bravura](https://github.com/steinbergmedia/bravura) music font (SIL OFL 1.1,
   `res/bravura-OFL.txt`).
@@ -162,4 +165,10 @@ writes the demo song. `tools/icon.py` (Python with Pillow) draws the icon,
   highway's fret numbers (SIL OFL 1.1, `res/chakrapetch-OFL.txt`). It isn't
   in the repo: `make` and `build.bat` fetch it from a fixed Google Fonts
   commit into `build/fonts` and check its checksum.
+- Wwise Vorbis audio (`src/wem.cpp`) is rebuilt as Ogg Vorbis the way
+  [ww2ogg](https://github.com/hcs64/ww2ogg) by Adam Gashlin does it, with
+  ww2ogg's codebook library `packed_codebooks_aoTuV_603.bin` (BSD 3-clause,
+  `res/ww2ogg-COPYING`); [vgmstream](https://github.com/vgmstream/vgmstream)
+  documents the header. The library isn't in the repo either: the builds
+  fetch it from a fixed ww2ogg commit into `build/wwise` and check it.
 - Sonivox General MIDI soundfont (Apache 2.0, `res/sonivox-LICENSE`).
