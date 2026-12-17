@@ -4,6 +4,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <future>
 #include <memory>
 #include <string>
@@ -43,6 +44,12 @@ public:
     virtual bool PickFile(std::string& path) { return false; }
     // Audio is false to play nothing (tests): the app renders silently instead.
     virtual bool Audio() { return true; }
+    // WindowButtons is false where the window isn't the app's to minimise,
+    // maximise or close (a browser tab).
+    virtual bool WindowButtons() { return true; }
+    // Saved is told of each file saved, with its bytes (the browser offers
+    // it as a download).
+    virtual void Saved(const std::string& path, const std::vector<uint8_t>& data) {}
 };
 
 // Where to start, from the command line.
@@ -72,6 +79,8 @@ public:
 
     bool Open(const std::string& path, const StartAt& at = {});
     void Drop(const std::vector<std::string>& paths);
+    // Rescan looks through the library folders again.
+    void Rescan();
     // RequestClose asks to quit, offering to save first.
     void RequestClose();
     // Advance plays silently for dt seconds when there's no audio output.

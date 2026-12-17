@@ -57,8 +57,43 @@ $(OUT)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -Ithird_party -c $< -o $@
 
-clean:
-	rm -rf $(OUT) build/fretwork build/tests build/dump build/resave build/render build/demo
+# The browser build (Emscripten: source emsdk_env.sh first): build/web holds
+# index.html, fretwork.js, .wasm and .data (soundfont, fonts, demo song),
+# ready to serve as they are. The fonts come from the system, not the repo.
+EMXX ?= em++
+EMCC ?= emcc
+WEB_OUT := build/webobj
+FONTS ?= /usr/share/fonts/truetype/dejavu
+EMFLAGS := -O2 -fwasm-exceptions -sUSE_SDL=3
+WEB_CXXFLAGS := $(EMFLAGS) -std=c++17 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -MMD -MP \
+	-DIMGUI_USER_CONFIG=\"imconfig_fw.h\" -Isrc -Ithird_party -Ithird_party/imgui -Ithird_party/imgui/backends_linux
+WEB_SRC := $(CORE) $(CORE_X) $(IMGUI) src/app.cpp src/scoreview.cpp src/highwayview.cpp src/theme.cpp src/library.cpp \
+	src/state.cpp src/bravura_data.cpp web/main_web.cpp \
+	third_party/imgui/backends_linux/imgui_impl_sdl3.cpp third_party/imgui/backends_linux/imgui_impl_opengl3.cpp
+webobj = $(patsubst %.c,$(WEB_OUT)/%.o,$(patsubst %.cpp,$(WEB_OUT)/%.o,$(1)))
+WEB_LDFLAGS := $(EMFLAGS) -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB \
+	-lidbfs.js -sEXPORTED_FUNCTIONS=_main,_fw_ready,_fw_import,_fw_persist \
+	-sEXPORTED_RUNTIME_METHODS=ccall,FS,UTF8ToString,HEAPU8 --shell-file web/shell.html \
+	--preload-file res/sonivox.sf2@/res/sonivox.sf2 \
+	--preload-file $(FONTS)/DejaVuSans.ttf@/fonts/DejaVuSans.ttf \
+	--preload-file $(FONTS)/DejaVuSans-Bold.ttf@/fonts/DejaVuSans-Bold.ttf \
+	--preload-file "build/demo.gp@/demo/Fretwork Demo.gp"
 
-.PHONY: all test tools clean
--include $(shell find $(OUT) -name '*.d' 2>/dev/null)
+web: build/web/index.html
+build/web/index.html: $(call webobj,$(WEB_SRC) $(CORE_C)) web/shell.html build/demo.gp
+	@mkdir -p build/web
+	$(EMXX) $(call webobj,$(WEB_SRC) $(CORE_C)) $(WEB_LDFLAGS) -o $@
+build/demo.gp: build/demo
+	build/demo $@
+$(WEB_OUT)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(EMXX) $(WEB_CXXFLAGS) -c $< -o $@
+$(WEB_OUT)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(EMCC) $(EMFLAGS) -Ithird_party -c $< -o $@
+
+clean:
+	rm -rf $(OUT) $(WEB_OUT) build/web build/fretwork build/tests build/dump build/resave build/render build/demo build/demo.gp
+
+.PHONY: all test tools clean web
+-include $(shell find $(OUT) $(WEB_OUT) -name '*.d' 2>/dev/null)

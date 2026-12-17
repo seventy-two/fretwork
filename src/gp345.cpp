@@ -1,6 +1,7 @@
 // Guitar Pro 3, 4 and 5: a little-endian binary stream, read in order.
 // A port of alphaTab's Gp3To5Importer, keeping what the model holds.
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 #include "gp.h"

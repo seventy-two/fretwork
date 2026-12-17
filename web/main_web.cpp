@@ -1,0 +1,226 @@
+// Fretwork in a browser: the same app built with Emscripten, an SDL3
+// canvas filling the page, drawn with WebGL 2.
+//
+// Files: tabs you open (the Open button's Browse, or dropped on the page)
+// are copied to /data/tabs, and settings live in /data; /data is kept in
+// the browser's IndexedDB, so both are there next visit. Saving writes the
+// .gp there too and downloads it. The demo song (copied to /data/tabs on
+// a first visit), the soundfont and the fonts come in index.data.
+// index.html?open=URL opens a tab from the same site.
+#include <SDL3/SDL.h>
+#include <GLES3/gl3.h>
+#include <emscripten.h>
+#include <emscripten/html5.h>
+
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <system_error>
+
+#include "app.h"
+#include "imgui.h"
+#include "imgui_impl_opengl3.h"
+#include "imgui_impl_sdl3.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+SDL_Window* window = nullptr;
+std::unique_ptr<fw::App> app;
+bool ready = false;      // /data has been read back from IndexedDB
+double lastPersist = 0;  // when settings were last written out
+
+const char* kTabs = "/data/tabs";
+
+// persist writes the settings and copies /data to IndexedDB.
+void persist() {
+    if (!ready || !app) return;
+    app->SaveSettings();
+    EM_ASM({
+        if (Module.fwSyncing) return;
+        Module.fwSyncing = true;
+        FS.syncfs(false, function(err) {
+            Module.fwSyncing = false;
+            if (err) console.warn("fretwork: couldn't keep settings", err);
+        });
+    });
+}
+
+class WebPlatform : public fw::Platform {
+public:
+    std::string ConfigDir() override { return "/data"; }
+    std::vector<std::string> LibraryDirs() override { return {kTabs}; }
+    std::string FontFile(bool bold) override { return bold ? "/fonts/DejaVuSans-Bold.ttf" : "/fonts/DejaVuSans.ttf"; }
+    const std::vector<uint8_t>& SoundFont() override {
+        if (sf_.empty()) {
+            std::ifstream in("/res/sonivox.sf2", std::ios::binary);
+            sf_.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        return sf_;
+    }
+    void Minimise() override {}
+    void ToggleMaximise() override {}
+    bool Maximised() override { return true; }
+    void Quit() override {}
+    void SetTitle(const std::string& t) override {
+        EM_ASM({ document.title = UTF8ToString($0); }, t.c_str());
+    }
+    bool PickFile(std::string&) override {
+        EM_ASM({ document.getElementById("pick").click(); });
+        return false;  // the page calls fw_import when a file is chosen
+    }
+    bool WindowButtons() override { return false; }
+    void Saved(const std::string& path, const std::vector<uint8_t>& data) override {
+        std::string name = fs::path(path).filename().string();
+        EM_ASM({
+            const bytes = HEAPU8.slice($0, $0 + $1);
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([bytes], {type: "application/octet-stream"}));
+            a.download = UTF8ToString($2);
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        }, data.data(), data.size(), name.c_str());
+        persist();
+    }
+
+private:
+    std::vector<uint8_t> sf_;
+};
+
+WebPlatform platform;
+
+// importFile copies a file the page was given into /data/tabs, so it's in
+// the library next time, and opens it.
+void importFile(const std::string& from) {
+    std::error_code ec;
+    fs::create_directories(kTabs, ec);
+    fs::path to = fs::path(kTabs) / fs::path(from).filename();
+    if (fs::path(from) != to) fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
+    fs::remove(from, ec);
+    if (ec) {
+        app->Drop({from});
+        return;
+    }
+    app->Rescan();
+    app->Drop({to.string()});
+    persist();
+}
+
+void frame() {
+    if (!ready) return;
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        ImGui_ImplSDL3_ProcessEvent(&e);
+        if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) importFile(e.drop.data);
+    }
+    static Uint64 last = SDL_GetTicksNS();
+    Uint64 now = SDL_GetTicksNS();
+    double dt = double(now - last) / 1e9;
+    last = now;
+    app->Advance(dt);
+    float scale = float(emscripten_get_device_pixel_ratio());
+    if (scale > 0 && std::abs(scale - app->Scale()) > 0.01f) app->SetScale(scale);
+    if (app->FontsDirty()) {
+        app->ReloadFonts();
+        ImGui_ImplOpenGL3_DestroyFontsTexture();
+        ImGui_ImplOpenGL3_CreateFontsTexture();
+    }
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui_ImplSDL3_NewFrame();
+    ImGui::NewFrame();
+    app->Frame();
+    ImGui::Render();
+    int pw = 0, ph = 0;
+    SDL_GetWindowSizeInPixels(window, &pw, &ph);
+    const ImVec4& bg = app->Background();
+    glViewport(0, 0, pw, ph);
+    glClearColor(bg.x, bg.y, bg.z, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    double t = emscripten_get_now() / 1000;
+    if (t - lastPersist > 10) {
+        lastPersist = t;
+        persist();
+    }
+}
+
+}  // namespace
+
+extern "C" {
+
+// fw_ready is called once /data is back from IndexedDB: the app starts,
+// with the file named in ?open= or else the demo on a first visit.
+EMSCRIPTEN_KEEPALIVE void fw_ready(const char* open) {
+    app = std::make_unique<fw::App>(&platform);
+    float scale = float(emscripten_get_device_pixel_ratio());
+    app->SetScale(scale > 0 ? scale : 1);
+    ready = true;
+    std::string file = open ? open : "";
+    std::error_code ec;
+    if (!file.empty()) importFile(file);
+    else if (!fs::exists("/data/state.json", ec)) importFile("/demo/Fretwork Demo.gp");  // a first visit
+    lastPersist = emscripten_get_now() / 1000;
+}
+
+// fw_import opens a file the page has written into the filesystem.
+EMSCRIPTEN_KEEPALIVE void fw_import(const char* path) {
+    if (ready && path) importFile(path);
+}
+
+// fw_persist keeps settings now, as the page is hidden or closed.
+EMSCRIPTEN_KEEPALIVE void fw_persist() { persist(); }
+
+}
+
+int main() {
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
+        return 1;
+    }
+    SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT, "#window");  // keys work wherever focus is
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    window = SDL_CreateWindow("Fretwork", 1280, 800,
+                              SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_FILL_DOCUMENT);
+    if (!window) {
+        std::fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
+        return 1;
+    }
+    SDL_GLContext gl = SDL_GL_CreateContext(window);
+    SDL_GL_MakeCurrent(window, gl);
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui_ImplSDL3_InitForOpenGL(window, gl);
+    ImGui_ImplOpenGL3_Init("#version 300 es");
+
+    // /data comes back from IndexedDB before the app reads its settings.
+    EM_ASM({
+        FS.mkdir("/data");
+        FS.mount(IDBFS, {}, "/data");
+        FS.syncfs(true, function(err) {
+            if (err) console.warn("fretwork: no saved settings", err);
+            const open = new URLSearchParams(location.search).get("open");
+            if (!open) { Module.ccall("fw_ready", null, ["string"], [null]); return; }
+            fetch(open).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(buf => {
+                try { FS.mkdir("/tmp/open"); } catch (e) {}
+                const name = "/tmp/open/" + decodeURIComponent(open.split("/").pop().split("?")[0]);
+                FS.writeFile(name, new Uint8Array(buf));
+                Module.ccall("fw_ready", null, ["string"], [name]);
+            }).catch(e => {
+                console.warn("fretwork: couldn't open", open, e);
+                Module.ccall("fw_ready", null, ["string"], [null]);
+            });
+        });
+    });
+    emscripten_set_main_loop(frame, 0, false);
+    return 0;
+}

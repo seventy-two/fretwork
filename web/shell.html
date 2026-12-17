@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fretwork</title>
+<meta name="description" content="A Guitar Pro tab player and reader, in your browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2316161a'/%3E%3Cg stroke='%23a78bfa' stroke-linecap='round'%3E%3Cpath d='M7 11h18M7 16h18M7 21h18' stroke-width='2.2'/%3E%3Cpath d='M19 6v20' stroke-width='3'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="/fonts/petrov-sans.css">
+<style>
+  :root { --bg: #16161a; --text: #e6e6eb; --muted: #8b8b96; --accent: #a78bfa; }
+  @media (prefers-color-scheme: light) { :root { --bg: #f6f6f8; --text: #1d1d22; --muted: #6b6b76; --accent: #8250df; } }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
+  canvas { display: block; outline: none; }
+  #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; font: 15px "Petrov Sans", system-ui, sans-serif; color: var(--muted); }
+  #loading b { color: var(--text); font-size: 20px; }
+  #loading .bar { width: 220px; height: 3px; background: color-mix(in srgb, var(--muted) 25%, transparent); }
+  #loading .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  #pick { display: none; }
+</style>
+</head>
+<body>
+<div id="loading"><b>Fretwork</b><span id="status">Loading…</span><div class="bar"><i id="progress"></i></div></div>
+<canvas id="canvas" tabindex="-1"></canvas>
+<input id="pick" type="file" accept=".gp,.gpx,.gp5,.gp4,.gp3">
+<script>
+  const statusEl = document.getElementById("status"), progressEl = document.getElementById("progress");
+  var Module = {
+    canvas: document.getElementById("canvas"),
+    setStatus(text) {
+      const m = text.match(/\((\d+(\.\d+)?)\/(\d+)\)/);
+      if (m) progressEl.style.width = (100 * m[1] / m[3]) + "%";
+      if (text) statusEl.textContent = text.replace(/\(.*\)/, "").trim() || "Loading…";
+    },
+    onRuntimeInitialized() {
+      document.getElementById("loading").remove();
+      Module.canvas.focus();
+    },
+    onAbort() { statusEl.textContent = "Fretwork stopped: reload the page to start it again."; },
+  };
+  document.getElementById("pick").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    const buf = new Uint8Array(await f.arrayBuffer());
+    try { FS.mkdir("/tmp/pick"); } catch (_) {}
+    FS.writeFile("/tmp/pick/" + f.name, buf);
+    Module.ccall("fw_import", null, ["string"], ["/tmp/pick/" + f.name]);
+    Module.canvas.focus();
+  });
+  Module.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  Module.canvas.addEventListener("pointerdown", () => Module.canvas.focus());
+  document.addEventListener("visibilitychange", () => { if (document.hidden && Module._fw_persist) Module._fw_persist(); });
+  addEventListener("pagehide", () => { if (Module._fw_persist) Module._fw_persist(); });
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

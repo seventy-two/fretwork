@@ -40,7 +40,13 @@ From [Releases](https://github.com/seventy-two/fretwork/releases):
   Fedora 39 and later): unpack `-linux-x86_64.tar.gz` and run
   `./fretwork`; SDL3 comes with it.
 
-`tools/release.sh` makes them.
+Or, nothing to install: **[fretwork.0x48.io](https://fretwork.0x48.io)**
+runs it in the browser (any desktop browser with WebGL 2). Open a tab
+with the Open button or drop one on the page; it's kept in the browser
+for next time, with your settings. Saving downloads the `.gp`.
+
+`tools/release.sh` makes the downloads; `make web` (with Emscripten's
+`emsdk_env.sh` sourced) makes the browser build in `build/web`.
 
 ## What it does
 

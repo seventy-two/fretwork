@@ -124,9 +124,19 @@ App::App(Platform* p) : plat_(p) {
     player_.SetClick(state_.metronome);
     player_.SetCountIn(state_.countIn);
     player_.SetMasterVolume(state_.masterVolume);
-    auto dirs = plat_->LibraryDirs();
-    scan_ = std::async(std::launch::async, [dirs] { return ScanTabs(dirs); });
+    Rescan();
     setTitle();
+}
+
+void App::Rescan() {
+    auto dirs = plat_->LibraryDirs();
+#ifdef __EMSCRIPTEN__
+    // No threads in the browser: scanned on the frame after (a few files).
+    scan_ = std::async(std::launch::deferred, [dirs] { return ScanTabs(dirs); });
+#else
+    scan_ = std::async(std::launch::async, [dirs] { return ScanTabs(dirs); });
+#endif
+    scanned_ = false;
 }
 
 App::~App() {
@@ -404,6 +414,7 @@ bool App::save() {
     }
     bytes_ = data;
     savedVersion_ = hist_.Version();
+    plat_->Saved(out, data);
     message("Saved " + u8(fs::u8path(out).filename()));
     setTitle();
     return true;
@@ -696,7 +707,7 @@ void App::Frame() {
         appliedTheme_ = state_.theme;
         appliedScale_ = scale_;
     }
-    if (scan_.valid() && !scanned_ && scan_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    if (scan_.valid() && !scanned_ && scan_.wait_for(std::chrono::seconds(0)) != std::future_status::timeout) {
         files_ = scan_.get();
         scanned_ = true;
     }
@@ -788,6 +799,12 @@ void App::titleBar() {
         dl->AddText(ImVec2(x, o.y + (h - ImGui::GetFontSize()) / 2), U32(p.muted), name.c_str());
     }
     // Window buttons.
+    if (!plat_->WindowButtons()) {
+        captionButtonsX_ = w;
+        ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + h));
+        ImGui::Dummy(ImVec2(0, 0));
+        return;
+    }
     float bw = 46 * k;
     captionButtonsX_ = w - bw * 3;
     ImGui::SetCursorScreenPos(ImVec2(o.x + w - bw * 3, o.y));

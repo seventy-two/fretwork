@@ -1,6 +1,7 @@
 #include "notation.h"
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace fw {
 namespace {
