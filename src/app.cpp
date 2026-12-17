@@ -24,6 +24,8 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr float kTitleH = 36, kToolbarH = 46, kStatusH = 26, kMixerW = 330;
+// How long a typed digit waits for a second one (1 then 2 is fret 12), in seconds.
+constexpr double kDigitWait = 0.9;
 // Score fonts are baked large and drawn smaller, so zooming stays sharp.
 constexpr float kScoreFontBake = 26, kMusicBake = 170;
 
@@ -2280,8 +2282,32 @@ void App::scoreView(ImVec2 size) {
     // The cursor: where playing is, as a written tick.
     double pos = smoothPosition();
     vs_.cursorTick = (player_.Playing() || pos > 0.001) && !seq_.plays.empty() ? seq_.WrittenTick(score_, pos) : -1;
+    vs_.playing = player_.Playing();
     vs_.showCaret = editMode_;
     vs_.caret = caret_;
+    // A digit just typed waits a moment for a second one.
+    vs_.caretWait = editMode_ && pendingDigit_ >= 0 ? float(std::clamp(1 - (now_ - pendingDigitAt_) / kDigitWait, 0.0, 1.0)) : 0;
+    if (vs_.caretWait > 0) moving_ = true;
+    // The caret glides to where it's moved to rather than jumping there
+    // (within a line; onto another line it's simply there).
+    vs_.caretDX = vs_.caretDY = 0;
+    if (editMode_) {
+        ImVec2 target = caretPoint();
+        const int sys = layout_.SystemOf(caret_.bar);
+        if (target.x < 0 || sys != caretSystem_ || caretShown_.x < 0) caretShown_ = target;
+        caretSystem_ = sys;
+        if (target.x >= 0) {
+            const float step = std::min(1.0f, std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) * 32);
+            caretShown_.x += (target.x - caretShown_.x) * step;
+            caretShown_.y += (target.y - caretShown_.y) * step;
+            if (std::fabs(target.x - caretShown_.x) < 0.5f && std::fabs(target.y - caretShown_.y) < 0.5f) caretShown_ = target;
+            else moving_ = true;
+            vs_.caretDX = caretShown_.x - target.x;
+            vs_.caretDY = caretShown_.y - target.y;
+        }
+    } else {
+        caretShown_ = ImVec2(-1, -1);
+    }
 
     ViewStyle st;
     st.bg = U32(p.paper);
@@ -2321,24 +2347,31 @@ void App::scoreView(ImVec2 size) {
             if (name.size() > 14) name = name.substr(0, 14);
             gw = std::max(gw, ImGui::CalcTextSize(name.c_str()).x);
         }
-        gw += 20 * k;
+        gw += 34 * k;
         float sysTop = scoreOrigin_.y + sys.y;
+        // The names' ground floats over the score: it throws a soft
+        // shadow to its right rather than ending in a hard line.
         dl->AddRectFilled(ImVec2(gx, sysTop), ImVec2(gx + gw, sysTop + sys.height), U32(p.paper));
-        dl->AddLine(ImVec2(gx + gw, sysTop), ImVec2(gx + gw, sysTop + sys.height), U32(p.staff), 1);
+        fx::HGradient(dl, ImVec2(gx + gw, sysTop), ImVec2(gx + gw + 14 * k, sysTop + sys.height), IM_COL32(0, 0, 0, int(255 * ShadowOf(state_.theme) * 0.6f)), IM_COL32(0, 0, 0, 0));
+        dl->AddLine(ImVec2(gx + gw, sysTop), ImVec2(gx + gw, sysTop + sys.height), U32(p.staff, 0.6f), 1);
         for (size_t ri = 0; ri < sys.rows.size(); ri++) {
             const Row& r = sys.rows[ri];
             const Track& t = score_.tracks[size_t(r.track)];
-            float y0 = sysTop + r.y + r.top, y1 = sysTop + r.y + r.Bottom();
-            dl->AddRectFilled(ImVec2(gx + 4 * k, y0), ImVec2(gx + 7 * k, y1), U32(trackColour(t)), 1.5f * k);
+            float y0 = sysTop + r.y + r.top, y1 = sysTop + r.y + r.Bottom(), ym = std::round((y0 + y1) / 2);
+            // Each row is washed with its track's colour, as in the
+            // mixer, with a dot of it by the name.
+            const ImU32 tc = U32(trackColour(t));
+            fx::HGradient(dl, ImVec2(gx, y0 - 5 * k), ImVec2(gx + gw, y1 + 5 * k), fx::Fade(tc, state_.theme == Theme::Light ? 0.12f : 0.16f), tc & ~IM_COL32_A_MASK);
             if (ri > 0 && sys.rows[ri - 1].track == r.track) {
                 const char* kind = r.kind == RowKind::Tab ? "TAB" : "";
-                if (*kind) dl->AddText(ImVec2(gx + 11 * k, (y0 + y1) / 2 - ImGui::GetFontSize() / 2), U32(p.muted), kind);
+                if (*kind) dl->AddText(ImVec2(gx + 22 * k, ym - ImGui::GetFontSize() / 2), U32(p.muted), kind);
                 continue;
             }
             std::string name = t.shortName.empty() ? t.name : t.shortName;
             if (name.empty()) name = "Track " + std::to_string(r.track + 1);
             if (name.size() > 14) name = name.substr(0, 14);
-            dl->AddText(ImVec2(gx + 11 * k, (y0 + y1) / 2 - ImGui::GetFontSize() / 2), U32(p.ink), name.c_str());
+            dl->AddCircleFilled(ImVec2(gx + 12 * k, ym), 3.5f * k, tc, 14);
+            dl->AddText(ImVec2(gx + 22 * k, ym - ImGui::GetFontSize() / 2), U32(p.ink), name.c_str());
         }
     }
     scoreMouse(scoreOrigin_, ImGui::IsWindowHovered());
@@ -2423,6 +2456,29 @@ void App::scoreView(ImVec2 size) {
     chromeShadow(dl, clipMin, ImVec2(scoreViewW_, scoreViewH_));
     ImGui::EndChild();
     ImGui::PopStyleColor();
+}
+
+// caretPoint is where the edit caret is on the layout: its beat's x and its
+// string's y (the system's top where the staff has no tab); −1s if it
+// isn't on the page.
+ImVec2 App::caretPoint() const {
+    const BarBox* b = layout_.Box(caret_.bar);
+    const int si = layout_.SystemOf(caret_.bar);
+    if (!b || si < 0 || caret_.track < 0 || caret_.track >= int(score_.tracks.size())) return ImVec2(-1, -1);
+    const Track& t = score_.tracks[size_t(caret_.track)];
+    if (caret_.staff < 0 || caret_.staff >= int(t.staves.size())) return ImVec2(-1, -1);
+    const Staff& st = t.staves[size_t(caret_.staff)];
+    if (size_t(caret_.bar) >= st.bars.size()) return ImVec2(-1, -1);
+    const Bar& bar = st.bars[size_t(caret_.bar)];
+    if (caret_.voice < 0 || caret_.voice >= int(bar.voices.size())) return ImVec2(-1, -1);
+    const auto& beats = bar.voices[size_t(caret_.voice)].beats;
+    if (caret_.beat < 0 || caret_.beat >= int(beats.size())) return ImVec2(-1, -1);
+    const int on = b->OnsetAt(beats[size_t(caret_.beat)].start);
+    const System& sys = layout_.systems[size_t(si)];
+    float y = sys.y;
+    for (const Row& r : sys.rows)
+        if (r.track == caret_.track && r.staff == caret_.staff && r.kind == RowKind::Tab) y = sys.y + r.y + r.top + r.gap * float(st.Strings() - caret_.string);
+    return ImVec2(on >= 0 ? b->onsetX[size_t(on)] : b->notesX, y);
 }
 
 void App::scoreMouse(ImVec2 origin, bool hovered) {
@@ -3489,7 +3545,7 @@ void App::editKeys() {
     for (int d = 0; d <= 9; d++) {
         if (!pressed(ImGuiKey(ImGuiKey_0 + d), false) && !pressed(ImGuiKey(ImGuiKey_Keypad0 + d), false)) continue;
         int fret = d;
-        bool same = pendingDigit_ >= 0 && now_ - pendingDigitAt_ < 0.9 && pendingCaret_.bar == caret_.bar &&
+        bool same = pendingDigit_ >= 0 && now_ - pendingDigitAt_ < kDigitWait && pendingCaret_.bar == caret_.bar &&
                     pendingCaret_.beat == caret_.beat && pendingCaret_.string == caret_.string && pendingCaret_.track == caret_.track;
         if (same && pendingDigit_ * 10 + d <= kMaxFret) {
             fret = pendingDigit_ * 10 + d;

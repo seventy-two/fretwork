@@ -4,6 +4,7 @@
 // finding what's under the mouse.
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "imgui.h"
@@ -31,11 +32,14 @@ struct Caret {
 
 struct ViewState {
     double cursorTick = -1;  // the score's written tick being played, or −1
+    bool playing = false;    // the song is running: notes light as they're struck
     // A selection, in written ticks: [selFrom, selTo).
     bool hasSelection = false;
     int selFrom = 0, selTo = 0;
     bool showCaret = false;
     Caret caret;
+    float caretDX = 0, caretDY = 0;  // the caret drawn this far from its place, while it glides there
+    float caretWait = 0;  // while a typed digit waits for a second one: how much of the wait is left, 1 to 0
     std::vector<bool> badBars;  // bars whose voices don't fill the time signature
     // The x range shown (in layout coordinates): bars outside it aren't drawn.
     float visX0 = -1e9f, visX1 = 1e9f;
@@ -56,6 +60,11 @@ struct Hit {
 };
 
 Hit HitTest(const Score& s, const Layout& L, ImVec2 p);
+
+// OutByText says how far a bar's notes are from filling it, from the
+// difference in ticks (960 to a quarter note): "1/8 over", "1/16 short",
+// or nothing when they fit.
+std::string OutByText(int ticks);
 
 // BeatAt finds the beat of a voice starting at or covering a tick within
 // a bar, or −1.

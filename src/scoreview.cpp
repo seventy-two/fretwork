@@ -172,18 +172,35 @@ private:
         if (!vs_.hasSelection) return;
         for (const auto& b : sys_.bars) {
             const auto& mb = s_.masterBars[size_t(b.bar)];
-            int a = std::max(vs_.selFrom, mb.start), z = std::min(vs_.selTo, mb.start + mb.Duration());
-            if (a >= z) continue;
-            float x0 = a == mb.start ? b.x : b.XAt(a - mb.start, mb.Duration()) - 8 * k_;
-            float x1 = z == mb.start + mb.Duration() ? b.x + b.w : b.XAt(z - mb.start, mb.Duration()) - 8 * k_;
+            int a0 = std::max(vs_.selFrom, mb.start), z0 = std::min(vs_.selTo, mb.start + mb.Duration());
+            if (a0 >= z0) continue;
+            float x0 = a0 == mb.start ? b.x : b.XAt(a0 - mb.start, mb.Duration()) - 8 * k_;
+            float x1 = z0 == mb.start + mb.Duration() ? b.x + b.w : b.XAt(z0 - mb.start, mb.Duration()) - 8 * k_;
             float y0 = sys_.rows.empty() ? 0 : sys_.rows.front().y + sys_.rows.front().top - 10 * k_;
             float y1 = sys_.rows.empty() ? sys_.height : sys_.rows.back().y + sys_.rows.back().Bottom() + 10 * k_;
-            dl_->AddRectFilled(at(x0, y0), at(x1, y1), st_.select);
-            // A fine line where the selection starts and where it ends.
-            const ImU32 edge = fx::Fade(st_.accent, 0.75f);
+            // A wash, a touch deeper towards the foot, with a hairline
+            // along its top and bottom.
             const float w = std::max(1.0f, std::round(k_));
-            if (a == vs_.selFrom) dl_->AddRectFilled(at(std::round(x0), y0), at(std::round(x0) + w, y1), edge);
-            if (z == vs_.selTo) dl_->AddRectFilled(at(std::round(x1) - w, y0), at(std::round(x1), y1), edge);
+            ImVec2 a = at(std::round(x0), std::round(y0)), z = at(std::round(x1), std::round(y1));
+            fx::VGradient(dl_, a, z, fx::Fade(st_.select, 0.8f), st_.select);
+            const ImU32 rule = fx::Fade(st_.accent, 0.3f), edge = fx::Fade(st_.accent, 0.85f);
+            dl_->AddRectFilled(a, ImVec2(z.x, a.y + w), rule);
+            dl_->AddRectFilled(ImVec2(a.x, z.y - w), z, rule);
+            // Where the selection starts and where it ends: a fine line
+            // with a small flag at its head pointing in, as a loop's
+            // markers are drawn, and a little light inside it.
+            const float flag = std::round(7 * k_), reach = 12 * k_;
+            const ImU32 lit = fx::Fade(st_.accent, 0.16f), none = st_.accent & ~IM_COL32_A_MASK;
+            if (a0 == vs_.selFrom) {
+                fx::HGradient(dl_, a, ImVec2(std::min(a.x + reach, z.x), z.y), lit, none);
+                dl_->AddRectFilled(a, ImVec2(a.x + w, z.y), edge);
+                dl_->AddTriangleFilled(a, ImVec2(a.x + flag, a.y), ImVec2(a.x, a.y + flag), edge);
+            }
+            if (z0 == vs_.selTo) {
+                fx::HGradient(dl_, ImVec2(std::max(z.x - reach, a.x), a.y), z, none, lit);
+                dl_->AddRectFilled(ImVec2(z.x - w, a.y), z, edge);
+                dl_->AddTriangleFilled(ImVec2(z.x, a.y), ImVec2(z.x, a.y + flag), ImVec2(z.x - flag, a.y), edge);
+            }
         }
     }
 
@@ -306,10 +323,14 @@ private:
                 bool startsHere = b.bar == 0 || s_.masterBars[size_t(b.bar - 1)].alternateEndings != mb.alternateEndings ||
                                   i == 0;
                 bool endsHere = b.bar + 1 >= s_.Bars() || s_.masterBars[size_t(b.bar + 1)].alternateEndings != mb.alternateEndings;
-                float y0 = y - lane / 2 + 3 * k, x0 = b.x + 2 * k, x1 = b.x + b.w - 3 * k;
-                dl_->AddLine(at(x0, y0), at(x1, y0), st_.text, 1.2f * k);
+                // On whole pixels, so the bracket is a crisp line.
+                const float w = std::max(1.0f, std::round(1.2f * k));
+                ImVec2 a = at(b.x + 2 * k, y - lane / 2 + 3 * k), z = at(b.x + b.w - 3 * k, y + lane / 2);
+                a.x = std::round(a.x), a.y = std::round(a.y), z.x = std::round(z.x), z.y = std::round(z.y);
+                const float x0 = b.x + 2 * k;
+                dl_->AddRectFilled(a, ImVec2(z.x, a.y + w), st_.text);
                 if (startsHere) {
-                    dl_->AddLine(at(x0, y0), at(x0, y + lane / 2), st_.text, 1.2f * k);
+                    dl_->AddRectFilled(a, ImVec2(a.x + w, z.y), st_.text);
                     // "1.", "1. 2.", or a run as "1.–7.".
                     std::string label;
                     for (int e = 0; e < 31; e++) {
@@ -322,9 +343,9 @@ private:
                         else if (f == e + 1) label += " " + std::to_string(f + 1) + ".";
                         e = f;
                     }
-                    text(st_.label, st_.labelSize, x0 + 4 * k, y + 1 * k, st_.text, label, -1);
+                    text(st_.bold, st_.labelSize, x0 + 5 * k, y + 1.5f * k, st_.text, label, -1);
                 }
-                if (endsHere && mb.repeatCount > 0) dl_->AddLine(at(x1, y0), at(x1, y + lane / 2), st_.text, 1.2f * k);
+                if (endsHere && mb.repeatCount > 0) dl_->AddRectFilled(ImVec2(z.x - w, a.y), z, st_.text);
             }
             y += lane;
         }
@@ -361,11 +382,18 @@ private:
             float y = top + r.gap * float(i);
             dl_->AddLine(at(left, y), at(right, y), st_.line, 1);
         }
-        // Track names at the start of a system, when there's more than one track.
+        // Track names at the start of a system, when there's more than one
+        // track: a dot in the track's colour (the mixer's), then the name.
+        labelW_ = 0;
         if (L_.tracks.size() > 1 && (ri == 0 || sys_.rows[ri - 1].track != r.track)) {
             std::string name = t.shortName.empty() ? t.name : t.shortName;
             if (name.size() > 24) name = name.substr(0, 24);
-            text(st_.label, st_.labelSize, left, r.y + 2 * k_, st_.muted, name, -1);
+            const float y = r.y + 3 * k_;
+            const ImU32 dot = IM_COL32(t.color >> 16 & 255, t.color >> 8 & 255, t.color & 255, 255);
+            if (st_.glow >= 1) fx::Glow(dl_, at(left + 4 * k_, y), 9 * k_, 9 * k_, fx::Fade(dot, 0.3f));
+            dl_->AddCircleFilled(at(left + 4 * k_, y), 2.8f * k_, dot, 12);
+            ImVec2 ts = text(st_.label, st_.labelSize, left + 11 * k_, y, fx::Blend(st_.muted, st_.text, 0.45f), name, -1);
+            labelW_ = 11 * k_ + ts.x + 8 * k_;
         }
         for (size_t i = 0; i < sys_.bars.size(); i++) {
             const BarBox& b = sys_.bars[i];
@@ -374,13 +402,67 @@ private:
             if (r.kind == RowKind::Standard) standardBar(r, t, st, b);
             else tabBar(r, t, st, b, ri);
             // A bar that doesn't add up: a mark under the system, clear of
-            // the notes.
+            // the lowest string's frets.
             if (vs_.badBars.size() > size_t(b.bar) && vs_.badBars[size_t(b.bar)] && ri + 1 == sys_.rows.size()) {
-                float y = r.y + r.height - 4 * k_;
-                dl_->AddRectFilled(at(b.x + 3 * k_, y), at(b.x + b.w - 3 * k_, y + 2.5f * k_), st_.warn);
+                badBar(b, std::max(r.y + r.height - 4 * k_, bottom + 12 * k_));
             }
         }
         if (vs_.showCaret && vs_.caret.track == r.track && vs_.caret.staff == r.staff) caret(r, t, st);
+    }
+
+    // badBar marks a bar whose notes don't add up to its time signature:
+    // a warning line under it with a little of its colour rising from
+    // it, and how much is over or missing.
+    void badBar(const BarBox& b, float y) {
+        const float k = k_, x0 = std::round(b.x + 3 * k), x1 = std::round(b.x + b.w - 3 * k);
+        const float w = std::max(2.0f, std::round(2 * k));
+        const ImU32 none = st_.warn & ~IM_COL32_A_MASK;
+        fx::VGradient(dl_, at(x0, std::round(y) - 14 * k), at(x1, std::round(y)), none, fx::Fade(st_.warn, 0.16f + 0.08f * st_.glow));
+        dl_->AddRectFilled(at(x0, std::round(y)), at(x1, std::round(y) + w), st_.warn);
+        // The first voice shown that's out, in fractions of a whole note.
+        const auto& mb = s_.masterBars[size_t(b.bar)];
+        int diff = 0;
+        for (const auto& vt : L_.tracks) {
+            if (diff != 0 || vt.track < 0 || vt.track >= int(s_.tracks.size())) continue;
+            for (const auto& st : s_.tracks[size_t(vt.track)].staves) {
+                if (diff != 0 || size_t(b.bar) >= st.bars.size()) continue;
+                for (const auto& v : st.bars[size_t(b.bar)].voices) {
+                    bool real = false;
+                    for (const auto& beat : v.beats) real |= !beat.empty;
+                    if (real && diff == 0) diff = VoiceTicks(v) - mb.Duration();
+                }
+            }
+        }
+        std::string label = OutByText(diff);
+        if (label.empty()) return;
+        ImVec2 ts = st_.label->CalcTextSizeA(st_.labelSize, 1e9f, 0, label.c_str());
+        if (ts.x + 10 * k > x1 - x0) return;
+        text(st_.label, st_.labelSize, x1 - 1 * k, std::round(y) + w + 8 * k, st_.warn, label, 1);
+    }
+
+    // struck is how freshly a playing beat was struck: 1 as it starts,
+    // falling to nothing over about a beat as it rings on. Nothing while
+    // the song is stopped, so a still page doesn't glare.
+    float struck(int bar, const Beat& beat) const {
+        if (!vs_.playing || vs_.cursorTick < 0) return 0;
+        const double rel = vs_.cursorTick - s_.masterBars[size_t(bar)].start - beat.start;
+        const double ring = std::clamp(double(beat.ticks), 240.0, 960.0);
+        return float(std::clamp(1.0 - rel / ring, 0.0, 1.0));
+    }
+    // hot is the colour of a playing note: the accent, nearer white the
+    // more freshly it was struck (on dark grounds, where that's brighter).
+    ImU32 hot(float strike) const { return st_.glow >= 1 ? fx::Blend(st_.accent, IM_COL32_WHITE, 0.6f * strike) : st_.accent; }
+
+    // litFret draws the fret number being played: its box, a soft light
+    // behind it that flares as it's struck, and the number.
+    ImVec2 litFret(float x, float y, const std::string& s, float strike, float boxH) {
+        ImVec2 ts = st_.fret->CalcTextSizeA(st_.fretSize, 1e9f, 0, s.c_str());
+        ImVec2 p(std::round(x - ts.x / 2), std::round(y - ts.y / 2));
+        dl_->AddRectFilled(at(p.x - 1.5f * k_, y - boxH), at(p.x + ts.x + 1.5f * k_, y + boxH), st_.bg);
+        if (st_.glow > 0)
+            fx::Glow(dl_, at(x, y), ts.x / 2 + (10 + 6 * strike) * k_, boxH * (2.3f + 0.9f * strike), fx::Fade(st_.accent, (0.3f + 0.4f * strike) * st_.glow));
+        dl_->AddText(st_.fret, st_.fretSize, at(p.x, p.y), hot(strike), s.c_str());
+        return ts;
     }
 
     void barLines(const Row& r, const BarBox& b, float top, float bottom, size_t i) {
@@ -416,8 +498,12 @@ private:
         }
         // Bar numbers on the first row, at its top, above notes high over
         // the staff.
-        if (&r == &sys_.rows.front())
-            text(st_.label, st_.labelSize * 0.95f, x0 + 2 * k, std::min(top - 7 * k, r.y + 5 * k), st_.muted, std::to_string(b.bar + 1), -1);
+        // The playing bar's is lit.
+        if (&r == &sys_.rows.front()) {
+            const bool here = vs_.cursorTick >= mb.start && vs_.cursorTick < mb.start + mb.Duration();
+            text(here ? st_.bold : st_.label, st_.labelSize * 0.95f, x0 + 2 * k + (i == 0 ? labelW_ : 0), std::min(top - 7 * k, r.y + 5 * k),
+                 here ? st_.accent : st_.muted, std::to_string(b.bar + 1), -1);
+        }
         if (mb.fermata && &r == &sys_.rows.front()) glyphAt(glyph::Fermata, x1 - 10 * k, top - 10 * k, 6 * k, st_.text, 1, true);
     }
 
@@ -596,7 +682,8 @@ private:
                 auto& p = placed[i];
                 const Beat& beat = *p.beat;
                 bool playing = playingBeat(b.bar, beat);
-                ImU32 col = playing ? st_.accent : st_.text;
+                const float strike = playing ? struck(b.bar, beat) : 0;
+                ImU32 col = playing ? hot(strike) : st_.text;
                 float x = p.x - headW / 2;
                 if (beat.IsRest()) {
                     // A later voice with only rests, under another voice's
@@ -636,6 +723,10 @@ private:
                     auto& h = p.heads[hi];
                     float hx = x + (h.shifted ? (p.up ? headW - 1 : -headW + 1) : 0);
                     ledger(hx, h.line, headW, lineY, g);
+                    // A playing head has a little light behind it.
+                    if (playing && st_.glow > 0 && !(h.note && h.note->ghost))
+                        fx::Glow(dl_, at(hx + headW / 2, h.y), g * (1.9f + 0.7f * strike), g * (1.6f + 0.5f * strike),
+                                 fx::Fade(st_.accent, (0.26f + 0.36f * strike) * st_.glow));
                     glyphAt(h.glyph, hx, h.y, g, h.note && h.note->ghost ? st_.muted : col);
                     if (h.note && h.note->ghost) {
                         text(st_.label, st_.labelSize, hx - 3 * k, h.y, st_.muted, "(", 0);
@@ -709,7 +800,7 @@ private:
                 const auto& p = placed[i];
                 const Beat& beat = *p.beat;
                 if (beat.IsRest() || beat.duration < 2 || p.heads.empty()) continue;
-                ImU32 col = playingBeat(b.bar, beat) ? st_.accent : st_.text;
+                ImU32 col = playingBeat(b.bar, beat) ? hot(struck(b.bar, beat)) : st_.text;
                 float y0 = p.up ? p.heads.front().y - 0.15f * g : p.heads.back().y + 0.15f * g;
                 dl_->AddLine(at(p.x, y0), at(p.x, stemEnd[i]), col, 1.1f * k);
                 // A lone note's flag.
@@ -1061,7 +1152,11 @@ private:
                 const Beat& beat = *placed[i].beat;
                 const float bx = placed[i].x;
                 const bool playing = playingBeat(b.bar, beat);
-                const ImU32 col = playing ? st_.accent : st_.text;
+                const float strike = playing ? struck(b.bar, beat) : 0;
+                const ImU32 col = playing ? hot(strike) : st_.text;
+                const bool atCaret = vs_.showCaret && vs_.caret.track == r.track && vs_.caret.staff == r.staff && vs_.caret.bar == b.bar &&
+                                     vs_.caret.voice == int(v) && vs_.caret.beat >= 0 && vs_.caret.beat < int(beats.size()) &&
+                                     &beats[size_t(vs_.caret.beat)] == &beat;
                 float nx = 0;
                 const Beat* nb = nextBeat(i, nx);
                 for (const auto& n : beat.notes) {
@@ -1071,9 +1166,13 @@ private:
                     // left out of the tab, as Guitar Pro does, except to start
                     // a line or carry a bend.
                     const bool hide = n.tieDestination && standardAbove && !(b.bar == sys_.first && i == 0) && !n.HasBend();
+                    const bool quiet = n.ghost || n.tieDestination;
+                    // The fret in the edit caret's box stays plain and
+                    // bright, whatever's playing: it's the one being typed.
+                    const bool typed = atCaret && n.string == vs_.caret.string;
                     ImVec2 ts = hide ? st_.fret->CalcTextSizeA(st_.fretSize, 1e9f, 0, fretText(n).c_str())
-                                     : text(st_.fret, st_.fretSize, bx, y, n.ghost || n.tieDestination ? st_.muted : col, fretText(n),
-                                            0, true, g * 0.42f);
+                                : playing && !quiet && !typed ? litFret(bx, y, fretText(n), strike, g * 0.42f)
+                                                              : text(st_.fret, st_.fretSize, bx, y, typed ? st_.text : quiet ? st_.muted : col, fretText(n), 0, true, g * 0.42f);
                     // A trill's other fret, small, after the note.
                     if (n.trillFret >= 0 && !n.tieDestination)
                         text(st_.label, st_.labelSize, bx + ts.x / 2 + 1.5f * k, y, st_.muted, "(" + std::to_string(n.trillFret) + ")", -1,
@@ -1272,13 +1371,28 @@ private:
         if (c.voice >= int(bar.voices.size())) return;
         const auto& beats = bar.voices[size_t(c.voice)].beats;
         if (c.beat < 0 || c.beat >= int(beats.size())) return;
-        float x = beatX(b, beats[size_t(c.beat)]);
+        float x = beatX(b, beats[size_t(c.beat)]) + vs_.caretDX;
         float k = k_;
         float top = r.y + r.top, bottom = r.y + r.Bottom();
-        dl_->AddRectFilled(at(x - 11 * k, top - 6 * k), at(x + 11 * k, bottom + 6 * k), st_.accentSoft);
+        // The beat's column: a wash over the staff that fades out above
+        // and below it.
+        const float x0 = std::round(x - 11 * k), x1 = std::round(x + 11 * k), fade = 12 * k;
+        const ImU32 none = st_.accentSoft & ~IM_COL32_A_MASK;
+        fx::VGradient(dl_, at(x0, top - fade), at(x1, top), none, st_.accentSoft);
+        dl_->AddRectFilled(at(x0, top), at(x1, bottom), st_.accentSoft);
+        fx::VGradient(dl_, at(x0, bottom), at(x1, bottom + fade), st_.accentSoft, none);
         if (r.kind == RowKind::Tab) {
-            float y = top + r.gap * float(st.Strings() - c.string);
-            dl_->AddRect(at(x - 10 * k, y - r.gap * 0.5f), at(x + 10 * k, y + r.gap * 0.5f), st_.accent, 0, 0, 1.6f * k);
+            // The string: a lit box round where the fret goes.
+            const float y = top + r.gap * float(st.Strings() - c.string) + vs_.caretDY, w = std::max(1.0f, std::round(1.5f * k));
+            ImVec2 a = at(x0 + 1, std::round(y - r.gap * 0.5f)), z = at(x1 - 1, std::round(y + r.gap * 0.5f));
+            if (st_.glow > 0) fx::Halo(dl_, a, z, 7 * k, fx::Fade(st_.accent, 0.34f * st_.glow));
+            dl_->AddRectFilled(a, z, fx::Fade(st_.accent, 0.12f));
+            dl_->AddRect(ImVec2(a.x + w / 2, a.y + w / 2), ImVec2(z.x - w / 2, z.y - w / 2), st_.accent, 0, 0, w);
+            // Waiting for a second digit (1 then 2 is fret 12): a line
+            // under the box runs down as the wait runs out.
+            if (vs_.caretWait > 0)
+                dl_->AddRectFilled(ImVec2(a.x, z.y + 2 * k), ImVec2(a.x + (z.x - a.x) * std::min(1.0f, vs_.caretWait), z.y + 2 * k + std::max(2.0f, std::round(2 * k))),
+                                   fx::Blend(st_.accent, IM_COL32_WHITE, st_.glow >= 1 ? 0.35f : 0.0f));
         }
         (void)t;
     }
@@ -1306,15 +1420,16 @@ private:
             float w = std::max(1.0f, std::round(1.5f * k_));
             ImVec2 a = at(x, y0), z = at(x, y1);
             a.x = std::round(a.x - w / 2);
-            // A soft light either side: the line stays slim but is easy
-            // to find. It fades out towards the line's ends.
+            // A soft light round it: the line stays slim but is easy to
+            // find. More of it trails behind than runs ahead, so it reads
+            // as moving, and it fades out towards the line's ends.
             if (st_.glow > 0) {
-                const float reach = 11 * k_, cx = a.x + w / 2, mid = (a.y + z.y) / 2;
+                const float behind = (vs_.playing ? 26 : 11) * k_, ahead = (vs_.playing ? 8 : 11) * k_, cx = a.x + w / 2, mid = (a.y + z.y) / 2;
                 const ImU32 lit = fx::Fade(st_.accent, 0.26f * st_.glow), none = st_.accent & ~IM_COL32_A_MASK;
-                dl_->AddRectFilledMultiColor(ImVec2(cx - reach, a.y), ImVec2(cx, mid), none, fx::Fade(lit, 0.35f), lit, none);
-                dl_->AddRectFilledMultiColor(ImVec2(cx - reach, mid), ImVec2(cx, z.y), none, lit, fx::Fade(lit, 0.35f), none);
-                dl_->AddRectFilledMultiColor(ImVec2(cx, a.y), ImVec2(cx + reach, mid), fx::Fade(lit, 0.35f), none, none, lit);
-                dl_->AddRectFilledMultiColor(ImVec2(cx, mid), ImVec2(cx + reach, z.y), lit, none, none, fx::Fade(lit, 0.35f));
+                dl_->AddRectFilledMultiColor(ImVec2(cx - behind, a.y), ImVec2(cx, mid), none, fx::Fade(lit, 0.35f), lit, none);
+                dl_->AddRectFilledMultiColor(ImVec2(cx - behind, mid), ImVec2(cx, z.y), none, lit, fx::Fade(lit, 0.35f), none);
+                dl_->AddRectFilledMultiColor(ImVec2(cx, a.y), ImVec2(cx + ahead, mid), fx::Fade(lit, 0.35f), none, none, lit);
+                dl_->AddRectFilledMultiColor(ImVec2(cx, mid), ImVec2(cx + ahead, z.y), lit, none, none, fx::Fade(lit, 0.35f));
             }
             dl_->AddRectFilled(a, ImVec2(a.x + w, z.y), (st_.accent & 0x00FFFFFF) | 0xE0000000);
         }
@@ -1336,6 +1451,7 @@ private:
     const ViewStyle& st_;
     const ViewState& vs_;
     float k_;
+    float labelW_ = 0;  // the room the track's name takes at the start of the row being drawn
     // The labels drawn along each lane above a staff (by its y): where the
     // last ends and what it said, so labels don't run into each other.
     std::map<int, std::pair<float, std::string>> lanes_;
@@ -1415,6 +1531,24 @@ void DrawSystem(ImDrawList* dl, ImVec2 origin, const Score& s, const Layout& L, 
     if (system < 0 || system >= int(L.systems.size())) return;
     const System& sys = L.systems[size_t(system)];
     Painter(dl, ImVec2(origin.x, origin.y + sys.y), s, L, sys, st, vs).Draw();
+}
+
+std::string OutByText(int ticks) {
+    if (ticks == 0) return {};
+    // As a fraction of a whole note, in its lowest terms.
+    int num = std::abs(ticks), den = kTicksPerQuarter * 4;
+    for (int a = num, b = den;;) {
+        if (b == 0) {
+            num /= a;
+            den /= a;
+            break;
+        }
+        int r = a % b;
+        a = b;
+        b = r;
+    }
+    std::string by = den == 1 ? std::to_string(num) + (num == 1 ? " whole note" : " whole notes") : std::to_string(num) + "/" + std::to_string(den);
+    return by + (ticks > 0 ? " over" : " short");
 }
 
 int BeatAt(const Voice& v, int rel) {

@@ -9,6 +9,7 @@
 #include "layout.h"
 #include "notation.h"
 #include "playorder.h"
+#include "scoreview.h"
 #include "sequence.h"
 #include "tests.h"
 
@@ -237,6 +238,17 @@ void testHarmonics() {
 }
 
 }  // namespace
+
+// How far out a bar that doesn't add up is, as the page says it.
+void testOutBy() {
+    CHECK(OutByText(0).empty());
+    CHECK(OutByText(480) == "1/8 over");
+    CHECK(OutByText(-240) == "1/16 short");
+    CHECK(OutByText(1440) == "3/8 over");
+    CHECK(OutByText(-320) == "1/12 short");      // a triplet eighth
+    CHECK(OutByText(3840) == "1 whole note over");
+    CHECK(OutByText(-7680) == "2 whole notes short");
+}
 
 void RunEditTests();
 void RunWriterTests();
@@ -577,6 +589,7 @@ void testEightString() {
 
 int main() {
     testSpell();
+    testOutBy();
     testStaffLines();
     testBarAccidentals();
     testWritten();

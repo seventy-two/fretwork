@@ -144,6 +144,7 @@ private:
     bool edit(const std::function<bool()>& op);
     void afterEdit();
     void scoreMouse(ImVec2 origin, bool hovered);
+    ImVec2 caretPoint() const;
 
     // --- playback ---
     void loadSequence(bool keepPlace);
@@ -271,6 +272,8 @@ private:
     // Editing.
     bool editMode_ = false;
     Caret caret_;
+    ImVec2 caretShown_{-1, -1};  // where the caret is drawn, on its way to where it is
+    int caretSystem_ = -1;
     int pendingDigit_ = -1;
     double pendingDigitAt_ = 0;
     Caret pendingCaret_;
