@@ -386,9 +386,10 @@ private:
             dl_->AddCircleFilled(at(xs + 10 * k, mid - d), 1.8f * k, st_.text);
             dl_->AddCircleFilled(at(xs + 10 * k, mid + d), 1.8f * k, st_.text);
         }
-        // Bar numbers on the first row.
+        // Bar numbers on the first row, at its top, above notes high over
+        // the staff.
         if (&r == &sys_.rows.front())
-            text(st_.label, st_.labelSize * 0.95f, x0 + 2 * k, top - 7 * k, st_.muted, std::to_string(b.bar + 1), -1);
+            text(st_.label, st_.labelSize * 0.95f, x0 + 2 * k, std::min(top - 7 * k, r.y + 5 * k), st_.muted, std::to_string(b.bar + 1), -1);
         if (mb.fermata && &r == &sys_.rows.front()) glyphAt(glyph::Fermata, x1 - 10 * k, top - 10 * k, 6 * k, st_.text, 1, true);
     }
 
@@ -428,11 +429,17 @@ private:
     }
 
     void timeSignature(float x, float yTop, float yBottom, float g, const MasterBar& mb) {
+        auto widthOf = [&](int v) {
+            float w = 0;
+            for (char c : std::to_string(v)) w += glyphW(glyph::TimeDigit0 + unsigned(c - '0'), g);
+            return w;
+        };
+        // Both numbers centred on one line, moved right as far as the wider
+        // one needs.
+        float centre = x + 7 * k_ + std::max(0.0f, std::max(widthOf(mb.numerator), widthOf(mb.denominator)) - glyphW(glyph::TimeDigit0, g)) / 2;
         auto digits = [&](int v, float y) {
             std::string s = std::to_string(v);
-            float w = 0;
-            for (char c : s) w += glyphW(glyph::TimeDigit0 + unsigned(c - '0'), g);
-            float cx = x + 7 * k_ - w / 2 + (s.size() > 1 ? 4 * k_ : 0);
+            float cx = centre - widthOf(v) / 2;
             for (char c : s) {
                 unsigned cp = glyph::TimeDigit0 + unsigned(c - '0');
                 glyphAt(cp, cx, y, g, st_.text);
@@ -564,6 +571,13 @@ private:
                 ImU32 col = playing ? st_.accent : st_.text;
                 float x = p.x - headW / 2;
                 if (beat.IsRest()) {
+                    // A later voice with only rests, under another voice's
+                    // notes, is clutter: left out.
+                    if (v > 0 && voicesWithNotes > 0) {
+                        bool anyNotes = false;
+                        for (const auto& bt : bar.voices[v].beats) anyNotes |= !bt.IsRest();
+                        if (!anyNotes) continue;
+                    }
                     // A rest filling the bar sits in its middle.
                     float rx = placed.size() == 1 ? (b.notesX + b.x + b.w) / 2 - 4 * k : p.x;
                     rest(beat, rx, lineY, g, voicesWithNotes > 1 ? (v == 0 ? 2 : -2) : 0, col);
@@ -572,7 +586,26 @@ private:
                 // Seconds: the upper of two adjacent notes moves to the stem's other side.
                 for (size_t h = 1; h < p.heads.size(); h++)
                     if (p.heads[h].line - p.heads[h - 1].line == 1 && !p.heads[h - 1].shifted) p.heads[p.up ? h : h - 1].shifted = true;
-                for (auto& h : p.heads) {
+                // Accidentals that would touch go in columns further left,
+                // top note first, as engravers stagger them.
+                std::vector<int> accCol(p.heads.size(), 0);
+                {
+                    std::vector<std::pair<int, int>> placedAcc;  // line, column
+                    for (size_t hi = p.heads.size(); hi-- > 0;) {
+                        if (p.heads[hi].accidental == BarAccidentals::kNone) continue;
+                        int col = 0;
+                        for (bool clash = true; clash && col < 4;) {
+                            clash = false;
+                            for (auto& [line, c] : placedAcc)
+                                if (c == col && std::abs(line - p.heads[hi].line) < 6) clash = true;
+                            if (clash) col++;
+                        }
+                        accCol[hi] = col;
+                        placedAcc.push_back({p.heads[hi].line, col});
+                    }
+                }
+                for (size_t hi = 0; hi < p.heads.size(); hi++) {
+                    auto& h = p.heads[hi];
                     float hx = x + (h.shifted ? (p.up ? headW - 1 : -headW + 1) : 0);
                     ledger(hx, h.line, headW, lineY, g);
                     glyphAt(h.glyph, hx, h.y, g, h.note && h.note->ghost ? st_.muted : col);
@@ -582,7 +615,10 @@ private:
                     }
                     if (h.accidental != BarAccidentals::kNone) {
                         unsigned ag = h.accidental == 1 ? glyph::Sharp : h.accidental == -1 ? glyph::Flat : h.accidental == 2 ? glyph::DoubleSharp : h.accidental == -2 ? glyph::DoubleFlat : glyph::Natural;
-                        glyphAt(ag, hx - glyphW(ag, g) - 2 * k, h.y, g, col);
+                        // Left of the head, and of a ghost note's bracket.
+                        float ax = x - glyphW(ag, g) - 2 * k - (h.note && h.note->ghost ? 5 * k : 0) - float(accCol[hi]) * 8 * k;
+                        if (h.shifted && !p.up) ax -= headW - 1;
+                        glyphAt(ag, ax, h.y, g, col);
                     }
                     for (int d = 0; d < beat.dots; d++) {
                         float dy = h.line % 2 == 0 ? h.y - g / 2 : h.y;
@@ -780,7 +816,20 @@ private:
                         x0 = placed[q].x + (placed[q].up ? 0 : headW);
                         break;
                     }
-                if (x0 < 0) x0 = b.x - 4 * k_;
+                if (x0 < 0 && b.bar > sys_.first) {
+                    // The bar before, on this line: its last note on the string.
+                    const BarBox* pb = nullptr;
+                    for (const auto& bb : sys_.bars)
+                        if (bb.bar == b.bar - 1) pb = &bb;
+                    const Bar& prev = st.bars[size_t(b.bar - 1)];
+                    if (pb && v < prev.voices.size())
+                        for (auto it = prev.voices[v].beats.rbegin(); it != prev.voices[v].beats.rend(); ++it)
+                            if (it->grace == Grace::None && noteOnString(*it, h.note->string)) {
+                                x0 = beatX(*pb, *it) + headW;
+                                break;
+                            }
+                }
+                if (x0 < 0) x0 = b.x - 4 * k_;  // from the line before: half a tie
                 float x1 = placed[i].x - (placed[i].up ? headW : 0);
                 bool below = placed[i].up;
                 float y = h.y + (below ? g * 0.7f : -g * 0.7f);
@@ -789,8 +838,6 @@ private:
                                     at(x1 - 2 * k_, y), st_.text, 1.2f * k_, 16);
             }
         }
-        (void)st;
-        (void)v;
     }
 
     void lyrics(const Row& r, const Track& t, const BarBox& b, const std::vector<Placed>& placed, size_t v) {
@@ -877,7 +924,19 @@ private:
                 size_t j = i;
                 while (j < beats.size() && beats[j].grace != Grace::None) j++;
                 if (j >= beats.size()) continue;
-                float gx = beatX(b, beats[j]) - 12 * k * float(j - i);
+                // Each grace's widest fret and a gap, back from the beat's own.
+                auto widest = [&](const Beat& bt) {
+                    float w = 0;
+                    for (const auto& n : bt.notes) w = std::max(w, st_.label->CalcTextSizeA(st_.labelSize, 1e9f, 0, fretText(n).c_str()).x);
+                    return w;
+                };
+                float main = 0;
+                for (const auto& n : beats[j].notes) main = std::max(main, st_.fret->CalcTextSizeA(st_.fretSize, 1e9f, 0, fretText(n).c_str()).x);
+                float gx = beatX(b, beats[j]) - main / 2 - 3 * k;
+                for (size_t q = j; q-- > i;) {
+                    float w = widest(beats[q]);
+                    gx -= w / 2 + (q + 1 < j ? widest(beats[q + 1]) / 2 + 3 * k : 0);
+                }
                 for (const auto& n : beats[i].notes)
                     if (n.string >= 1 && n.string <= strings)
                         text(st_.label, st_.labelSize, gx, yOf(n.string), st_.muted, fretText(n), 0, true, g * 0.4f);

@@ -106,6 +106,33 @@ Measured measure(const Score& s, const LayoutOptions& o, int b) {
     }
     if (on.empty()) on.insert(0);
     m.onsets.assign(on.begin(), on.end());
+    // Room before an onset for its accidentals: a column each, up to three
+    // (they're staggered when they'd touch).
+    std::map<int, int> accidentals;
+    for (const auto& vt : o.tracks) {
+        if (vt.track < 0 || vt.track >= int(s.tracks.size())) continue;
+        const Track& t = s.tracks[size_t(vt.track)];
+        if (!showsStandard(vt, t) || t.Percussion()) continue;
+        for (const auto& st : t.staves) {
+            if (st.percussion || st.tuning.empty()) continue;
+            const Bar& bar = st.bars[size_t(b)];
+            std::vector<const Beat*> order;
+            for (const auto& v : bar.voices)
+                for (const auto& beat : v.beats)
+                    if (beat.grace == Grace::None && !beat.notes.empty()) order.push_back(&beat);
+            std::stable_sort(order.begin(), order.end(), [](const Beat* a, const Beat* z) { return a->start < z->start; });
+            BarAccidentals accs(mb.keySignature);
+            for (const Beat* beat : order) {
+                int count = 0;
+                for (const auto& n : beat->notes) {
+                    if (n.string < 1) continue;
+                    Spelling sp = Spell(WrittenPitch(st, st.StringPitch(n.string) + st.capo + n.fret), mb.keySignature, n.spell);
+                    if (accs.Show(sp) != BarAccidentals::kNone && !n.tieDestination) count++;
+                }
+                accidentals[beat->start] = std::max(accidentals[beat->start], std::min(count, 3));
+            }
+        }
+    }
     const float minW = (anyStandard ? 17 : 15) * k + (maxDigits > 1 && anyTab ? 3 * k : 0);
     for (size_t i = 0; i < m.onsets.size(); i++) {
         int next = i + 1 < m.onsets.size() ? m.onsets[i + 1] : mb.Duration();
@@ -113,6 +140,7 @@ Measured measure(const Score& s, const LayoutOptions& o, int b) {
         float w = 10 * k + 30 * k * std::pow(q, 0.62f);
         w = std::max(w, minW);
         float g = graces.count(m.onsets[i]) ? graces[m.onsets[i]] * 11 * k : 0;
+        if (auto a = accidentals.find(m.onsets[i]); a != accidentals.end() && a->second > 0) g += 3 * k + 8 * k * float(a->second);
         m.widths.push_back(w + g);
         m.graceW.push_back(g);
     }
