@@ -7,7 +7,8 @@
 //
 // Script lines: wait N | key NAME [ctrl] [shift] [alt] | click X Y |
 // drag X1 Y1 X2 Y2 | move X Y | type TEXT | wheel DY [ctrl] | shot FILE.ppm |
-// theme dark|light|oled | zoom Z | play SECONDS | open FILE | quit
+// theme dark|light|oled | zoom Z | play SECONDS | open FILE | quit |
+// animating (prints whether the app still wants frames: 0 once all is still)
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
 #include <unistd.h>
@@ -238,6 +239,8 @@ struct Script {
             std::string rest;
             std::getline(in, rest);
             app->Open(rest.substr(rest.find_first_not_of(' ')));
+        } else if (cmd == "animating") {
+            std::printf("animating %d\n", app->Animating() ? 1 : 0);
         } else if (cmd == "quit") {
             running = false;
         }

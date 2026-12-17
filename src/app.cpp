@@ -8,6 +8,7 @@
 #include <functional>
 
 #include "gp.h"
+#include "fx.h"
 #include "gpwrite.h"
 #include "highwayview.h"
 #include "imgui_internal.h"
@@ -102,6 +103,11 @@ const char* instrumentName(int program) {
         "Synth Drum", "Reverse Cymbal", "Fret Noise", "Breath Noise", "Seashore", "Bird Tweet", "Telephone",
         "Helicopter", "Applause", "Gunshot"};
     return program >= 0 && program < 128 ? names[program] : "";
+}
+
+// mix4 is a colour a part of the way from a to b.
+ImVec4 mix4(ImVec4 a, ImVec4 b, float t) {
+    return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
 }
 
 ImVec4 trackColour(const Track& t) {
@@ -221,7 +227,7 @@ bool App::InCaption(float x, float y) const {
 }
 
 bool App::Animating() const {
-    return player_.Playing() || dragging_ || (now_ - toastAt_ < 4.5) || (scan_.valid() && !scanned_);
+    return player_.Playing() || dragging_ || moving_ || (now_ - toastAt_ < 4.5) || (scan_.valid() && !scanned_);
 }
 
 void App::message(const std::string& text, bool error) {
@@ -702,6 +708,7 @@ void App::afterEdit() {
 
 void App::Frame() {
     now_ = ImGui::GetTime();
+    moving_ = false;  // set again by whatever is still easing this frame
     if (appliedTheme_ != state_.theme || appliedScale_ != scale_) {
         ApplyStyle(state_.theme, scale_);
         appliedTheme_ = state_.theme;
@@ -774,6 +781,153 @@ void App::Frame() {
     toast();
 }
 
+// --- light, depth and motion ---
+
+float App::ease(ImGuiID id, float target, float rate) {
+    auto it = eased_.find(id);
+    if (it == eased_.end()) {
+        // First seen: where it's wanted, so nothing fades in just for
+        // having been drawn.
+        eased_[id] = target;
+        return target;
+    }
+    float& v = it->second;
+    float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
+    v += (target - v) * std::min(1.0f, dt * rate);
+    if (std::fabs(target - v) < 0.01f) v = target;
+    else moving_ = true;
+    return v;
+}
+
+void App::popupFade(const char* name) {
+    // How far in it is: nothing while it's shut (popupClosed), then
+    // popupBegun brings it up frame by frame.
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (0.25f + 0.75f * eased_[ImHashStr(name)]));
+}
+
+void App::popupClosed(const char* name) {
+    ImGui::PopStyleVar();
+    eased_[ImHashStr(name)] = 0;
+}
+
+void App::popupBegun(const char* name) {
+    if (name) ease(ImHashStr(name), 1, 22);
+    // A soft shadow round it, and a line of light along its top edge.
+    const float k = scale_, fade = ImGui::GetStyle().Alpha;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 a = ImGui::GetWindowPos(), b(a.x + ImGui::GetWindowSize().x, a.y + ImGui::GetWindowSize().y);
+    dl->PushClipRectFullScreen();
+    fx::Shadow(dl, a, b, 30 * k, ShadowOf(state_.theme) * fade);
+    dl->PopClipRect();
+    if (state_.theme != Theme::Light) dl->AddLine(ImVec2(a.x + 1, a.y + 1.5f), ImVec2(b.x - 1, a.y + 1.5f), IM_COL32(255, 255, 255, int(16 * fade)), 1);
+}
+
+void App::chromeShadow(ImDrawList* dl, ImVec2 at, ImVec2 size, bool right) {
+    const float k = scale_, s = ShadowOf(state_.theme) * 0.55f;
+    ImU32 dark = IM_COL32(0, 0, 0, int(255 * s)), none = IM_COL32(0, 0, 0, 0);
+    fx::VGradient(dl, at, ImVec2(at.x + size.x, at.y + 9 * k), dark, none);
+    if (right) fx::HGradient(dl, ImVec2(at.x + size.x - 12 * k, at.y), ImVec2(at.x + size.x, at.y + size.y), none, dark);
+}
+
+float App::keycaps(ImDrawList* dl, ImVec2 at, const char* keys, bool measure) {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_, fade = ImGui::GetStyle().Alpha;
+    const float fs = ImGui::GetFontSize(), h = fs + 6 * k, pad = 6 * k;
+    // "Ctrl+L, F9" is two keys; "H S B V" and "+ / -" are a key each.
+    float x = at.x;
+    const char* s = keys;
+    bool first = true;
+    while (*s) {
+        const char* e = s;
+        bool comma = false;
+        while (*e && *e != ' ' && !(e[0] == ',' && e[1] == ' ')) e++;
+        const char* next = e;
+        if (*next == ',') {
+            comma = true;
+            next += 2;
+        } else if (*next == ' ') {
+            next++;
+            if (next[0] == '/' && next[1] == ' ') next += 2;
+        }
+        if (e > s) {
+            if (!first) x += 4 * k;
+            first = false;
+            float w = std::max(ImGui::CalcTextSize(s, e).x + pad * 2, h);
+            if (!measure) {
+                ImVec2 a(std::round(x), std::round(at.y)), b(std::round(x + w), std::round(at.y + h));
+                // A cap: lit from above, a darker foot under it.
+                dl->AddRectFilled(ImVec2(a.x, a.y + 1), ImVec2(b.x, b.y + 1.5f * k), fx::Blend(U32(p.border, fade), IM_COL32(0, 0, 0, int(255 * fade)), state_.theme == Theme::Light ? 0.18f : 0.45f));
+                fx::VGradient(dl, a, b, U32(p.hover, fade), U32(p.frame, fade));
+                dl->AddRect(a, b, U32(p.border, fade), 0, 0, 1);
+                dl->AddText(ImVec2(std::round(x + (w - ImGui::CalcTextSize(s, e).x) / 2), std::round(at.y + 3 * k)), U32(p.text, 0.92f * fade), s, e);
+            }
+            x += w;
+            if (comma) x += 5 * k;
+        }
+        s = next;
+    }
+    return x - at.x;
+}
+
+bool App::slider(const char* id, float* v, float lo, float hi, float width, ImU32 fill) {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_, h = ImGui::GetFrameHeight();
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton(id, ImVec2(std::max(width, 20 * k), h));
+    const bool hov = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+    const float grabW = 9 * k, run = std::max(1.0f, width - grabW);
+    bool changed = false;
+    // A double-click is the caller's (it resets the value): the drag
+    // waits for the button to come up again.
+    if (held && ImGui::GetIO().MouseClickedLastCount[0] < 2) {
+        float t = std::clamp((ImGui::GetIO().MousePos.x - at.x - grabW / 2) / run, 0.0f, 1.0f);
+        float nv = lo + (hi - lo) * t;
+        if (nv != *v) {
+            *v = nv;
+            changed = true;
+        }
+    }
+    const float lit = ease(ImGui::GetItemID(), hov || held ? 1.0f : 0.0f);
+    const float t = std::clamp((*v - lo) / (hi - lo), 0.0f, 1.0f);
+    const float y = std::round(at.y + h / 2), gx = std::round(at.x + t * run);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    // The track, sunk a little; what's below the grab filled in.
+    ImU32 track = fx::Blend(U32(p.frame), IM_COL32(0, 0, 0, 255), state_.theme == Theme::Light ? 0.08f : 0.3f);
+    dl->AddRectFilled(ImVec2(at.x, y - 2 * k), ImVec2(at.x + width, y + 2 * k), track);
+    if (gx > at.x) dl->AddRectFilled(ImVec2(at.x, y - 2 * k), ImVec2(gx + grabW / 2, y + 2 * k), fx::Fade(fill, 0.55f + 0.4f * lit));
+    // The grab: a small raised bar.
+    ImVec2 ga(gx, y - 8 * k), gb(gx + grabW, y + 8 * k);
+    fx::Halo(dl, ga, gb, 5 * k, IM_COL32(0, 0, 0, int(255 * ShadowOf(state_.theme) * 0.6f)));
+    ImU32 top = fx::Blend(U32(p.muted), U32(p.text), 0.55f + 0.45f * lit), foot = fx::Blend(U32(p.muted), U32(p.text), 0.2f + 0.45f * lit);
+    if (state_.theme == Theme::Light) top = U32(p.card), foot = fx::Blend(U32(p.card), U32(p.border), 0.6f);
+    fx::VGradient(dl, ga, gb, top, foot);
+    if (state_.theme == Theme::Light) dl->AddRect(ga, gb, fx::Blend(U32(p.staff), U32(p.accent), held ? 1.0f : lit * 0.6f), 0, 0, 1);
+    else if (held) dl->AddRect(ga, gb, U32(p.accent), 0, 0, 1);
+    return changed;
+}
+
+bool App::check(const char* label, bool* v) {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_, fade = ImGui::GetStyle().Alpha, box = std::round(18 * k);
+    ImVec2 ts = ImGui::CalcTextSize(label, nullptr, true), at = ImGui::GetCursorScreenPos();
+    const float h = std::max(box, ImGui::GetFrameHeight());
+    bool clicked = ImGui::InvisibleButton(label, ImVec2(box + (ts.x > 0 ? 9 * k + ts.x : 0), h));
+    if (clicked) *v = !*v;
+    ImGuiID item = ImGui::GetItemID();
+    const float lit = ease(item, ImGui::IsItemHovered() ? 1.0f : 0.0f, 20), on = ease(item + 1, *v ? 1.0f : 0.0f, 18);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 a(std::round(at.x), std::round(at.y + (h - box) / 2)), b(a.x + box, a.y + box);
+    dl->AddRectFilled(a, b, fx::Blend(U32(p.frame, fade), U32(p.hover, fade), lit));
+    if (on > 0) {
+        // Ticked: filled with the accent, lit from above.
+        fx::VGradient(dl, a, b, fx::Blend(U32(p.accent, on * fade), IM_COL32(255, 255, 255, int(255 * on * fade)), 0.18f), U32(p.accent, on * fade));
+        drawIcon(dl, Icon::Tick, ImVec2(a.x + box / 2, a.y + box / 2), box * 0.36f * (0.6f + 0.4f * on), U32(p.accentText, on * fade));
+    }
+    dl->AddRect(a, b, fx::Blend(fx::Blend(U32(p.staff, fade), U32(p.muted, fade), lit), U32(p.accent, fade), on), 0, 0, 1);
+    if (ts.x > 0) dl->AddText(ImVec2(b.x + 9 * k, std::round(at.y + (h - ts.y) / 2)), U32(p.text, fade), label, ImGui::FindRenderedTextEnd(label));
+    return clicked;
+}
+
 // --- title bar ---
 
 void App::titleBar() {
@@ -783,20 +937,38 @@ void App::titleBar() {
     ImVec2 o = ImGui::GetCursorScreenPos();
     float w = ImGui::GetContentRegionAvail().x;
     captionH_ = h;
-    // The mark: three strings and a fret.
-    ImVec2 m(o.x + 18 * k, o.y + h / 2);
-    for (int i = -1; i <= 1; i++) dl->AddLine(ImVec2(m.x - 7 * k, m.y + i * 4.5f * k), ImVec2(m.x + 7 * k, m.y + i * 4.5f * k), U32(p.accent), 1.6f * k);
-    dl->AddLine(ImVec2(m.x + 2 * k, m.y - 8 * k), ImVec2(m.x + 2 * k, m.y + 8 * k), U32(p.accent), 2.2f * k);
+    // The bars are lit from above: this one and the toolbar's first row
+    // shade as one from the raised colour down to the window's.
+    const float gap = ImGui::GetStyle().ItemSpacing.y, chromeH = (kTitleH + kToolbarH) * k + gap;
+    fx::VGradient(dl, o, ImVec2(o.x + w, o.y + h + gap), U32(p.raised), fx::Blend(U32(p.raised), U32(p.bg), (h + gap) / chromeH));
+    if (state_.theme == Theme::Dark) dl->AddLine(ImVec2(o.x, o.y + 0.5f), ImVec2(o.x + w, o.y + 0.5f), IM_COL32(255, 255, 255, 14), 1);
+    // The mark: three strings and a fret, with a little light behind.
+    ImVec2 m(std::round(o.x + 19 * k), std::round(o.y + h / 2));
+    if (state_.theme != Theme::Light) fx::Glow(dl, m, 22 * k, 16 * k, U32(p.accent, 0.22f));
+    for (int i = -1; i <= 1; i++) {
+        float y = std::round(m.y + i * 4.5f * k), t = std::max(1.0f, std::round(1.5f * k));
+        fx::HGradient(dl, ImVec2(m.x - 8 * k, y - t / 2), ImVec2(m.x + 8 * k, y + t / 2), U32(p.accent), U32(p.accent, 0.55f));
+    }
+    dl->AddRectFilled(ImVec2(m.x + 1 * k, m.y - 8 * k), ImVec2(m.x + 1 * k + std::max(2.0f, std::round(2.2f * k)), m.y + 8 * k),
+                      fx::Blend(U32(p.accent), U32(p.text), 0.35f), 1 * k);
     ImGui::PushFont(bold_);
     std::string title = "Fretwork";
-    dl->AddText(ImVec2(o.x + 34 * k, o.y + (h - ImGui::GetFontSize()) / 2), U32(p.text), title.c_str());
-    float x = o.x + 34 * k + ImGui::CalcTextSize(title.c_str()).x + 14 * k;
+    const float ty = std::round(o.y + (h - ImGui::GetFontSize()) / 2);
+    dl->AddText(ImVec2(o.x + 36 * k, ty), U32(p.text), title.c_str());
+    float x = o.x + 36 * k + ImGui::CalcTextSize(title.c_str()).x + 14 * k;
     ImGui::PopFont();
     if (loaded_) {
+        // The artist quietly, then the song.
         std::string name = score_.title.empty() ? u8(fs::u8path(path_).stem()) : score_.title;
-        if (!score_.artist.empty()) name = score_.artist + "  \xC2\xB7  " + name;
-        if (modified()) name += "  \xE2\x80\xA2";
-        dl->AddText(ImVec2(x, o.y + (h - ImGui::GetFontSize()) / 2), U32(p.muted), name.c_str());
+        if (!score_.artist.empty()) {
+            std::string by = score_.artist + "  \xC2\xB7  ";
+            dl->AddText(ImVec2(x, ty), U32(p.muted), by.c_str());
+            x += ImGui::CalcTextSize(by.c_str()).x;
+        }
+        dl->AddText(ImVec2(x, ty), U32(p.text, 0.82f), name.c_str());
+        x += ImGui::CalcTextSize(name.c_str()).x;
+        // Unsaved changes: a dot in the accent colour.
+        if (modified()) dl->AddCircleFilled(ImVec2(x + 10 * k, o.y + h / 2 + 1 * k), 3 * k, U32(p.accent), 12);
     }
     // Window buttons.
     if (!plat_->WindowButtons()) {
@@ -813,8 +985,10 @@ void App::titleBar() {
         ImVec2 at = ImGui::GetCursorScreenPos();
         bool clicked = ImGui::InvisibleButton(id, ImVec2(bw, h));
         bool hov = ImGui::IsItemHovered();
-        if (hov) dl->AddRectFilled(at, ImVec2(at.x + bw, at.y + h), danger ? IM_COL32(196, 43, 28, 255) : U32(p.hover));
-        drawIcon(dl, icon, ImVec2(at.x + bw / 2, at.y + h / 2), 10 * k, hov && danger ? IM_COL32_WHITE : U32(p.text));
+        float lit = ease(ImGui::GetItemID(), hov ? 1.0f : 0.0f, 20);
+        if (lit > 0) dl->AddRectFilled(at, ImVec2(at.x + bw, at.y + h), danger ? IM_COL32(196, 43, 28, int(255 * lit)) : U32(p.hover, lit));
+        drawIcon(dl, icon, ImVec2(std::round(at.x + bw / 2), std::round(at.y + h / 2)), 10 * k,
+                 danger ? fx::Blend(U32(p.text, 0.8f), IM_COL32_WHITE, lit) : U32(p.text, 0.8f + 0.2f * lit));
         ImGui::SameLine(0, 0);
         return clicked;
     };
@@ -831,33 +1005,53 @@ void App::titleBar() {
 void App::separator() {
     ImGui::SameLine(0, 8 * scale_);
     ImVec2 p = ImGui::GetCursorScreenPos();
-    ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, p.y + 6 * scale_), ImVec2(p.x, p.y + 26 * scale_),
-                                        U32(PaletteOf(state_.theme).border), 1);
+    // A hairline that fades out at both ends.
+    ImU32 c = U32(PaletteOf(state_.theme).border), none = c & ~IM_COL32_A_MASK;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    float x = std::round(p.x), y0 = p.y + 4 * scale_, y1 = p.y + 28 * scale_, ym = (y0 + y1) / 2;
+    fx::VGradient(dl, ImVec2(x, y0), ImVec2(x + 1, ym), none, c);
+    fx::VGradient(dl, ImVec2(x, ym), ImVec2(x + 1, y1), c, none);
     ImGui::Dummy(ImVec2(1, 1));
     ImGui::SameLine(0, 8 * scale_);
 }
 
 void App::tooltip(const char* text) {
     if (text && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8 * scale_, 6 * scale_));
-        ImGui::SetTooltip("%s", text);
-        ImGui::PopStyleVar();
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(9 * scale_, 6 * scale_));
+        // Never dimmed, even on a button that's switched off.
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);
+        if (ImGui::BeginTooltip()) {
+            popupBegun();
+            ImGui::TextUnformatted(text);
+            ImGui::EndTooltip();
+        }
+        ImGui::PopStyleVar(2);
     }
 }
 
 bool App::iconButton(const char* id, Icon icon, bool active, const char* tip, bool enabled) {
     const Palette& p = PaletteOf(state_.theme);
-    float s = 32 * scale_;
+    const float k = scale_, s = 32 * k, fade = ImGui::GetStyle().Alpha;
     ImVec2 at = ImGui::GetCursorScreenPos();
     ImGui::BeginDisabled(!enabled);
     bool clicked = ImGui::InvisibleButton(id, ImVec2(s, s));
-    bool hov = ImGui::IsItemHovered();
+    bool hov = ImGui::IsItemHovered() && enabled, held = ImGui::IsItemActive() && enabled;
+    ImGuiID item = ImGui::GetItemID();
     ImGui::EndDisabled();
+    // Hover and being switched on both come up over a moment.
+    const float lit = ease(item, hov ? 1.0f : 0.0f, 20), on = ease(item + 1, active ? 1.0f : 0.0f, 14);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (active) dl->AddRectFilled(at, ImVec2(at.x + s, at.y + s), U32(p.accent, 0.16f));
-    else if (hov && enabled) dl->AddRectFilled(at, ImVec2(at.x + s, at.y + s), U32(p.hover));
-    ImU32 col = !enabled ? U32(p.muted, 0.5f) : active ? U32(p.accent) : hov ? U32(p.text) : U32(p.text, 0.7f);
-    drawIcon(dl, icon, ImVec2(at.x + s / 2, at.y + s / 2), 8 * scale_, col);
+    ImVec2 b(at.x + s, at.y + s);
+    if (lit > 0) dl->AddRectFilled(at, b, U32(p.hover, lit * (held ? 1.0f : 0.8f) * (1 - 0.6f * on) * fade));
+    if (on > 0) {
+        // On: a wash of the accent, deeper towards a line of it underneath.
+        fx::VGradient(dl, at, b, U32(p.accent, 0.05f * on * fade), U32(p.accent, (0.2f + 0.06f * lit) * on * fade));
+        float inset = (1 - on) * s * 0.3f + 5 * k;
+        dl->AddRectFilled(ImVec2(at.x + inset, b.y - std::max(1.0f, std::round(2 * k))), ImVec2(b.x - inset, b.y), U32(p.accent, on * fade));
+    }
+    ImU32 col = !enabled ? U32(p.muted, 0.5f * fade) : fx::Blend(U32(p.text, (0.68f + 0.32f * lit) * fade), U32(p.accent, fade), on);
+    ImVec2 c(std::round(at.x + s / 2), std::round(at.y + s / 2) + (held ? std::round(1 * k) : 0));
+    drawIcon(dl, icon, c, 8 * k, col);
     tooltip(tip);
     return clicked && enabled;
 }
@@ -866,109 +1060,152 @@ bool App::pill(const char* label, bool active, const char* tip) {
     const Palette& p = PaletteOf(state_.theme);
     // Flat and quiet, as kitchensink's: no fill until hovered, muted text,
     // and a faint accent wash with accent text when on.
-    ImGui::PushStyleColor(ImGuiCol_Button, active ? U32(p.accent, 0.14f) : IM_COL32(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, active ? U32(p.accent, 0.22f) : U32(p.hover));
-    ImGui::PushStyleColor(ImGuiCol_Text, active ? p.accent : p.muted);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10 * scale_, 7 * scale_));
-    bool clicked = ImGui::Button(label);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor(3);
+    const float k = scale_, fade = ImGui::GetStyle().Alpha;
+    ImVec2 ts = ImGui::CalcTextSize(label, nullptr, true);
+    ImVec2 size(ts.x + 20 * k, ts.y + 14 * k), at = ImGui::GetCursorScreenPos();
+    bool clicked = ImGui::InvisibleButton(label, size);
+    bool hov = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+    ImGuiID item = ImGui::GetItemID();
+    const float lit = ease(item, hov ? 1.0f : 0.0f, 20), on = ease(item + 1, active ? 1.0f : 0.0f, 14);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 b(at.x + size.x, at.y + size.y);
+    if (lit > 0) dl->AddRectFilled(at, b, U32(p.hover, lit * (held ? 1.0f : 0.8f) * (1 - 0.7f * on) * fade));
+    if (on > 0) fx::VGradient(dl, at, b, U32(p.accent, (0.1f + 0.04f * lit) * on * fade), U32(p.accent, (0.2f + 0.06f * lit) * on * fade));
+    ImU32 col = fx::Blend(fx::Blend(U32(p.muted, fade), U32(p.text, fade), lit * 0.8f), U32(p.accent, fade), on);
+    dl->AddText(ImVec2(std::round(at.x + 10 * k), std::round(at.y + 7 * k) + (held ? std::round(1 * k) : 0)), col, label, ImGui::FindRenderedTextEnd(label));
     tooltip(tip);
     return clicked;
 }
 
 void App::drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
-    const float t = std::max(1.3f, 1.5f * scale_);
+    // Upright and level strokes are whole pixels wide on whole pixels, so
+    // they're crisp; slanted and curved ones are smoothed.
+    const float t = std::max(1.3f, 1.5f * scale_), tw = std::max(1.0f, std::round(1.5f * scale_));
     auto L = [&](float x0, float y0, float x1, float y1) { dl->AddLine(ImVec2(c.x + x0 * s, c.y + y0 * s), ImVec2(c.x + x1 * s, c.y + y1 * s), col, t); };
+    auto H = [&](float x0, float x1, float y, float th) {
+        float yy = std::round(c.y + y * s - th / 2);
+        dl->AddRectFilled(ImVec2(std::round(c.x + x0 * s), yy), ImVec2(std::round(c.x + x1 * s), yy + th), col);
+    };
+    auto V = [&](float x, float y0, float y1, float th) {
+        float xx = std::round(c.x + x * s - th / 2);
+        dl->AddRectFilled(ImVec2(xx, std::round(c.y + y0 * s)), ImVec2(xx + th, std::round(c.y + y1 * s)), col);
+    };
+    auto box = [&](float x0, float y0, float x1, float y1, float rounding, float th) {
+        ImVec2 a(std::round(c.x + x0 * s), std::round(c.y + y0 * s)), b(std::round(c.x + x1 * s), std::round(c.y + y1 * s));
+        float off = int(th) % 2 == 0 ? 0.5f : 0.0f;  // AddRect draws half a pixel in, right for odd widths
+        dl->AddRect(ImVec2(a.x + off, a.y + off), ImVec2(b.x - off, b.y - off), col, rounding, 0, th);
+    };
+    auto fill = [&](float x0, float y0, float x1, float y1, float rounding = 0) {
+        dl->AddRectFilled(ImVec2(std::round(c.x + x0 * s), std::round(c.y + y0 * s)), ImVec2(std::round(c.x + x1 * s), std::round(c.y + y1 * s)), col, rounding);
+    };
+    auto P = [&](float x, float y) { return ImVec2(c.x + x * s, c.y + y * s); };
+    // An arrowhead with its point at tip, facing along (dx, dy).
+    auto head = [&](ImVec2 tip, float dx, float dy, float size) {
+        float len = std::sqrt(dx * dx + dy * dy);
+        dx /= len, dy /= len;
+        ImVec2 back(tip.x - dx * size * s, tip.y - dy * size * s);
+        dl->AddTriangleFilled(tip, ImVec2(back.x - dy * size * 0.62f * s, back.y + dx * size * 0.62f * s),
+                              ImVec2(back.x + dy * size * 0.62f * s, back.y - dx * size * 0.62f * s), col);
+    };
     switch (icon) {
-    case Icon::Open:
-        dl->AddRect(ImVec2(c.x - s, c.y - 0.55f * s), ImVec2(c.x + s, c.y + 0.8f * s), col, 2 * scale_, 0, t);
-        L(-1, -0.55f, -0.3f, -0.55f);
-        dl->AddLine(ImVec2(c.x - s, c.y - 0.55f * s), ImVec2(c.x - 0.6f * s, c.y - 0.9f * s), col, t);
-        dl->AddLine(ImVec2(c.x - 0.6f * s, c.y - 0.9f * s), ImVec2(c.x - 0.1f * s, c.y - 0.9f * s), col, t);
-        dl->AddLine(ImVec2(c.x - 0.1f * s, c.y - 0.9f * s), ImVec2(c.x + 0.2f * s, c.y - 0.55f * s), col, t);
-        break;
-    case Icon::Save:
-        dl->AddRect(ImVec2(c.x - 0.9f * s, c.y - 0.9f * s), ImVec2(c.x + 0.9f * s, c.y + 0.9f * s), col, 2 * scale_, 0, t);
-        dl->AddRect(ImVec2(c.x - 0.5f * s, c.y - 0.9f * s), ImVec2(c.x + 0.4f * s, c.y - 0.3f * s), col, 0, 0, t);
-        dl->AddRect(ImVec2(c.x - 0.5f * s, c.y + 0.2f * s), ImVec2(c.x + 0.5f * s, c.y + 0.9f * s), col, 0, 0, t);
-        break;
-    case Icon::Play:
-        dl->AddTriangleFilled(ImVec2(c.x - 0.6f * s, c.y - 0.9f * s), ImVec2(c.x + 0.9f * s, c.y), ImVec2(c.x - 0.6f * s, c.y + 0.9f * s), col);
-        break;
-    case Icon::Pause:
-        dl->AddRectFilled(ImVec2(c.x - 0.75f * s, c.y - 0.85f * s), ImVec2(c.x - 0.2f * s, c.y + 0.85f * s), col, 1.5f * scale_);
-        dl->AddRectFilled(ImVec2(c.x + 0.2f * s, c.y - 0.85f * s), ImVec2(c.x + 0.75f * s, c.y + 0.85f * s), col, 1.5f * scale_);
-        break;
-    case Icon::Stop: dl->AddRectFilled(ImVec2(c.x - 0.75f * s, c.y - 0.75f * s), ImVec2(c.x + 0.75f * s, c.y + 0.75f * s), col, 2 * scale_); break;
-    case Icon::Start:
-        dl->AddRectFilled(ImVec2(c.x - 0.9f * s, c.y - 0.8f * s), ImVec2(c.x - 0.6f * s, c.y + 0.8f * s), col);
-        dl->AddTriangleFilled(ImVec2(c.x + 0.8f * s, c.y - 0.8f * s), ImVec2(c.x - 0.5f * s, c.y), ImVec2(c.x + 0.8f * s, c.y + 0.8f * s), col);
-        break;
-    case Icon::Loop: {
-        dl->PathArcTo(c, 0.8f * s, -2.6f, 1.2f, 16);
-        dl->PathStroke(col, 0, t);
-        ImVec2 tip(c.x + 0.8f * s * std::cos(1.2f), c.y + 0.8f * s * std::sin(1.2f));
-        dl->AddTriangleFilled(ImVec2(tip.x - 0.55f * s, tip.y - 0.05f * s), ImVec2(tip.x + 0.25f * s, tip.y - 0.45f * s), ImVec2(tip.x + 0.25f * s, tip.y + 0.4f * s), col);
+    case Icon::Open: {
+        // A folder: its tab, then its front.
+        ImVec2 tab[4] = {P(-0.95f, -0.4f), P(-0.95f, -0.85f), P(-0.25f, -0.85f), P(0.05f, -0.5f)};
+        dl->AddPolyline(tab, 4, col, 0, t);
+        box(-1, -0.5f, 1, 0.85f, 2 * scale_, tw);
         break;
     }
-    case Icon::Metronome:
-        dl->AddTriangle(ImVec2(c.x - 0.75f * s, c.y + 0.9f * s), ImVec2(c.x + 0.75f * s, c.y + 0.9f * s), ImVec2(c.x, c.y - 0.95f * s), col, t);
-        L(0, 0.55f, 0.65f, -0.75f);
+    case Icon::Save:
+        box(-0.9f, -0.9f, 0.9f, 0.9f, 2 * scale_, tw);
+        box(-0.45f, -0.9f, 0.4f, -0.3f, 0, tw);
+        box(-0.5f, 0.15f, 0.5f, 0.9f, 0, tw);
         break;
+    case Icon::Play: dl->AddTriangleFilled(P(-0.6f, -0.9f), P(0.9f, 0), P(-0.6f, 0.9f), col); break;
+    case Icon::Pause:
+        fill(-0.75f, -0.85f, -0.2f, 0.85f, 1.5f * scale_);
+        fill(0.2f, -0.85f, 0.75f, 0.85f, 1.5f * scale_);
+        break;
+    case Icon::Stop: fill(-0.75f, -0.75f, 0.75f, 0.75f, 2 * scale_); break;
+    case Icon::Start:
+        fill(-0.9f, -0.8f, -0.55f, 0.8f);
+        dl->AddTriangleFilled(P(0.8f, -0.8f), P(-0.5f, 0), P(0.8f, 0.8f), col);
+        break;
+    case Icon::Loop: {
+        // Round and back to the start: most of a circle, with an arrowhead.
+        const float r = 0.78f * s, a0 = 0.45f, a1 = 5.35f;
+        dl->PathArcTo(c, r, a0, a1, 20);
+        dl->PathStroke(col, 0, t);
+        ImVec2 end(c.x + r * std::cos(a1), c.y + r * std::sin(a1));
+        head(ImVec2(end.x - std::sin(a1) * 0.42f * s, end.y + std::cos(a1) * 0.42f * s), -std::sin(a1), std::cos(a1), 0.62f);
+        break;
+    }
+    case Icon::Metronome: {
+        ImVec2 body[4] = {P(-0.72f, 0.9f), P(-0.28f, -0.9f), P(0.28f, -0.9f), P(0.72f, 0.9f)};
+        dl->AddPolyline(body, 4, col, ImDrawFlags_Closed, t);
+        L(0, 0.5f, 0.62f, -0.72f);
+        break;
+    }
     case Icon::CountIn: {
-        for (int i = 0; i < 4; i++) dl->AddCircleFilled(ImVec2(c.x - 0.75f * s + i * 0.5f * s, c.y), 0.17f * s + (i == 0 ? 0.08f * s : 0), col);
+        for (int i = 0; i < 4; i++) dl->AddCircleFilled(ImVec2(c.x - 0.78f * s + i * 0.52f * s, c.y), 0.17f * s + (i == 0 ? 0.09f * s : 0), col, 12);
         break;
     }
     case Icon::Mixer:
         for (int i = -1; i <= 1; i++) {
-            L(i * 0.6f, -0.9f, i * 0.6f, 0.9f);
+            V(i * 0.62f, -0.9f, 0.9f, tw > 1 ? tw - 1 : 1);
             float y = i == -1 ? 0.3f : i == 0 ? -0.4f : 0.1f;
-            dl->AddRectFilled(ImVec2(c.x + i * 0.6f * s - 0.25f * s, c.y + (y - 0.15f) * s), ImVec2(c.x + i * 0.6f * s + 0.25f * s, c.y + (y + 0.15f) * s), col, 1);
+            fill(i * 0.62f - 0.27f, y - 0.17f, i * 0.62f + 0.27f, y + 0.17f, 1);
         }
         break;
     case Icon::Tracks:
-        for (int i = 0; i < 3; i++) dl->AddRect(ImVec2(c.x - 0.9f * s, c.y - 0.9f * s + i * 0.65f * s), ImVec2(c.x + 0.9f * s, c.y - 0.5f * s + i * 0.65f * s), col, 1.5f * scale_, 0, t * 0.9f);
+        for (int i = 0; i < 3; i++) box(-0.9f, -0.95f + i * 0.7f, 0.9f, -0.45f + i * 0.7f, 1 * scale_, std::max(1.0f, tw - 1));
         break;
     case Icon::Page:
-        for (int i = 0; i < 3; i++) L(-0.9f, -0.7f + i * 0.7f, 0.9f, -0.7f + i * 0.7f);
+        for (int i = 0; i < 3; i++) H(-0.9f, 0.9f, -0.7f + i * 0.7f, tw);
         break;
     case Icon::Line:
-        L(-1, 0, 1, 0);
-        dl->AddTriangleFilled(ImVec2(c.x + 1.05f * s, c.y), ImVec2(c.x + 0.6f * s, c.y - 0.35f * s), ImVec2(c.x + 0.6f * s, c.y + 0.35f * s), col);
-        L(-1, -0.6f, -1, 0.6f);
+        H(-1, 0.7f, 0, tw);
+        head(P(1.05f, 0), 1, 0, 0.5f);
+        V(-1, -0.6f, 0.6f, tw);
         break;
     case Icon::Theme:
-        dl->AddCircle(c, 0.85f * s, col, 20, t);
-        dl->PathArcTo(c, 0.85f * s, -1.5708f, 1.5708f, 12);
+        dl->AddCircle(c, 0.85f * s, col, 24, t);
+        dl->PathArcTo(c, 0.85f * s, -1.5708f, 1.5708f, 14);
         dl->PathFillConvex(col);
         break;
-    case Icon::Edit:
-        L(-0.8f, 0.8f, 0.6f, -0.6f);
-        L(-0.55f, 0.95f, 0.85f, -0.45f);
-        L(0.6f, -0.6f, 0.85f, -0.45f);
-        L(-0.8f, 0.8f, -0.9f, 1.0f);
-        break;
-    case Icon::Undo:
-    case Icon::Redo: {
-        float d = icon == Icon::Undo ? 1.0f : -1.0f;
-        dl->PathArcTo(ImVec2(c.x, c.y + 0.2f * s), 0.7f * s, icon == Icon::Undo ? -3.1f : -0.04f, icon == Icon::Undo ? 0.3f : 3.14f - 0.3f + 0.04f, 14);
-        dl->PathStroke(col, 0, t);
-        ImVec2 tip(c.x - d * 0.7f * s, c.y + 0.2f * s);
-        dl->AddTriangleFilled(ImVec2(tip.x - 0.4f * s, tip.y - 0.05f * s), ImVec2(tip.x + 0.4f * s, tip.y - 0.05f * s), ImVec2(tip.x, tip.y + 0.45f * s), col);
+    case Icon::Edit: {
+        // A pencil, point down and to the left.
+        ImVec2 body[5] = {P(-0.92f, 0.92f), P(-0.78f, 0.3f), P(0.42f, -0.9f), P(0.9f, -0.42f), P(-0.3f, 0.78f)};
+        dl->AddPolyline(body, 5, col, ImDrawFlags_Closed, t);
+        dl->AddLine(P(0.12f, -0.6f), P(0.6f, -0.12f), col, t * 0.85f);
         break;
     }
-    case Icon::Help: dl->AddText(scoreBold_, 18 * scale_, ImVec2(c.x - 4 * scale_, c.y - 9 * scale_), col, "?"); break;
-    case Icon::Minimise: L(-0.6f, 0, 0.6f, 0); break;
-    case Icon::Maximise: dl->AddRect(ImVec2(c.x - 0.55f * s, c.y - 0.55f * s), ImVec2(c.x + 0.55f * s, c.y + 0.55f * s), col, 0, 0, 1); break;
+    case Icon::Undo:
+    case Icon::Redo: {
+        // An arrow bent back over the top, its head at the lower end.
+        const float d = icon == Icon::Undo ? 1.0f : -1.0f, r = 0.72f * s;
+        ImVec2 o(c.x + d * 0.08f * s, c.y + 0.22f * s);
+        if (icon == Icon::Undo) dl->PathArcTo(o, r, 3.14159f, 6.9f, 16);
+        else dl->PathArcTo(o, r, -3.758f, 0.0f, 16);
+        dl->PathStroke(col, 0, t);
+        head(ImVec2(o.x - d * r, o.y + 0.5f * s), 0, 1, 0.62f);
+        break;
+    }
+    case Icon::Help: {
+        ImFont* f = scoreBold_ ? scoreBold_ : ImGui::GetFont();
+        ImVec2 ts = f->CalcTextSizeA(18 * scale_, 1e9f, 0, "?");
+        dl->AddText(f, 18 * scale_, ImVec2(std::round(c.x - ts.x / 2), std::round(c.y - ts.y / 2)), col, "?");
+        break;
+    }
+    case Icon::Minimise: H(-0.6f, 0.6f, 0, 1); break;
+    case Icon::Maximise: box(-0.55f, -0.55f, 0.55f, 0.55f, 0, 1); break;
     case Icon::Restore:
-        dl->AddRect(ImVec2(c.x - 0.6f * s, c.y - 0.35f * s), ImVec2(c.x + 0.35f * s, c.y + 0.6f * s), col, 0, 0, 1);
-        L(-0.35f, -0.6f, 0.6f, -0.6f);
-        L(0.6f, -0.6f, 0.6f, 0.35f);
+        box(-0.6f, -0.35f, 0.35f, 0.6f, 0, 1);
+        H(-0.35f, 0.6f, -0.55f, 1);
+        V(0.55f, -0.6f, 0.35f, 1);
         break;
     case Icon::Close:
-        L(-0.55f, -0.55f, 0.55f, 0.55f);
-        L(-0.55f, 0.55f, 0.55f, -0.55f);
+        dl->AddLine(P(-0.55f, -0.55f), P(0.55f, 0.55f), col, 1.1f);
+        dl->AddLine(P(-0.55f, 0.55f), P(0.55f, -0.55f), col, 1.1f);
         break;
     case Icon::Speed: {
         dl->PathArcTo(ImVec2(c.x, c.y + 0.3f * s), 0.9f * s, 3.14159f, 6.28318f, 16);
@@ -976,6 +1213,19 @@ void App::drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
         L(0, 0.3f, 0.5f, -0.35f);
         break;
     }
+    case Icon::Search:
+        dl->AddCircle(P(-0.15f, -0.15f), 0.62f * s, col, 20, t);
+        dl->AddLine(P(0.32f, 0.32f), P(0.92f, 0.92f), col, t * 1.15f);
+        break;
+    case Icon::Tick: {
+        ImVec2 pts[3] = {P(-0.7f, 0.05f), P(-0.2f, 0.55f), P(0.75f, -0.5f)};
+        dl->AddPolyline(pts, 3, col, 0, t * 1.2f);
+        break;
+    }
+    case Icon::Warn:
+        fill(-0.12f, -0.7f, 0.12f, 0.2f, 1);
+        dl->AddCircleFilled(P(0, 0.62f), 0.16f * s, col, 10);
+        break;
     }
 }
 
@@ -985,6 +1235,11 @@ void App::toolbar() {
     ImVec2 o = ImGui::GetCursorScreenPos();
     float w = ImGui::GetContentRegionAvail().x;
     ImDrawList* dl = ImGui::GetWindowDrawList();
+    // The title bar's shading carries on down the first row.
+    {
+        const float above = kTitleH * k + ImGui::GetStyle().ItemSpacing.y;
+        fx::VGradient(dl, o, ImVec2(o.x + w, o.y + h), fx::Blend(U32(p.raised), U32(p.bg), above / (above + h)), U32(p.bg));
+    }
     ImGui::SetCursorScreenPos(ImVec2(o.x + 10 * k, o.y + (h - 32 * k) / 2));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4 * k, 4 * k));
     // A narrow window wraps the toolbar's groups onto more rows: group
@@ -1016,51 +1271,88 @@ void App::toolbar() {
             if (t.Main().capo > 0) tuneBar += "   Capo " + std::to_string(t.Main().capo);
         }
     }
-    const float tuneW = tuneBar.empty() ? 0 : ImGui::CalcTextSize(tuneBar.c_str()).x + 26 * k;
-    group(300 + tuneW / k);
+    // Where we are, as a small display: the bar and the time, what's now
+    // bright and the totals quiet, then the tuning. Each number has the
+    // room its widest takes in this song (every digit an 8), so nothing
+    // shifts as it plays.
+    std::string barNow = "\xE2\x80\x94", barAll, timeNow, timeAll;
+    if (loaded_ && !seq_.plays.empty()) {
+        double pos = player_.Position();
+        int play = std::clamp(seq_.PlayAt(pos), 0, int(seq_.plays.size()) - 1);
+        barNow = std::to_string(seq_.plays[size_t(play)].bar + 1);
+        barAll = " / " + std::to_string(score_.Bars());
+        timeNow = clock(pos);
+        timeAll = " / " + clock(seq_.length);
+    }
+    auto widest = [](std::string t) {
+        for (char& c : t)
+            if (c >= '0' && c <= '9') c = '8';
+        return t;
+    };
+    ImGui::PushFont(bold_);
+    const float barNowW = ImGui::CalcTextSize(barAll.empty() ? barNow.c_str() : widest(std::to_string(score_.Bars())).c_str()).x;
+    const float timeNowW = timeAll.empty() ? 0 : ImGui::CalcTextSize(widest(clock(seq_.length)).c_str()).x;
+    ImGui::PopFont();
+    const float barLabelW = ImGui::CalcTextSize("Bar ").x, barAllW = ImGui::CalcTextSize(barAll.c_str()).x;
+    const float timeAllW = ImGui::CalcTextSize(widest(timeAll).c_str()).x;
+    const float tuneW = tuneBar.empty() ? 0 : ImGui::CalcTextSize(tuneBar.c_str()).x + 25 * k;
+    const float readW = 12 * k + barLabelW + barNowW + barAllW + (timeAll.empty() ? 0 : 18 * k + timeNowW + timeAllW) + 12 * k + tuneW;
+    group(3 * 32 + 2 * 4 + 8 + readW / k);
     if (iconButton("##start", Icon::Start, false, "To the start (Home)", loaded_)) {
         player_.Seek(selectionStart());
         wantScrollY_ = vs_.hasSelection ? -1.0f : 0.0f;
     }
     ImGui::SameLine();
     bool playing = player_.Playing();
+    {
+        // Playing: a little light behind the button.
+        ImVec2 at = ImGui::GetCursorScreenPos();
+        float glow = ease(ImGui::GetID("##playglow"), playing ? 1.0f : 0.0f, 8);
+        if (glow > 0 && state_.theme != Theme::Light) fx::Glow(dl, ImVec2(at.x + 16 * k, at.y + 16 * k), 34 * k, 26 * k, U32(p.accent, 0.2f * glow));
+    }
     if (iconButton("##play", playing ? Icon::Pause : Icon::Play, playing, playing ? "Pause (Space)" : "Play (Space)", loaded_)) togglePlay();
     ImGui::SameLine();
     if (iconButton("##stop", Icon::Stop, false, "Stop", loaded_)) stop();
-    ImGui::SameLine(0, 10 * k);
-    // Where we are.
+    ImGui::SameLine(0, 8 * k);
     {
-        double pos = player_.Position();
-        std::string where = "\xE2\x80\x94";
-        if (loaded_ && !seq_.plays.empty()) {
-            int play = std::clamp(seq_.PlayAt(pos), 0, int(seq_.plays.size()) - 1);
-            char buf[96];
-            std::snprintf(buf, sizeof buf, "Bar %d / %d   %s / %s", seq_.plays[size_t(play)].bar + 1, score_.Bars(),
-                          clock(pos).c_str(), clock(seq_.length).c_str());
-            where = buf;
-        }
-        ImGui::AlignTextToFramePadding();
         ImVec2 at = ImGui::GetCursorScreenPos();
+        const float top = std::round(at.y + 2 * k), bottom = std::round(at.y + 30 * k);
+        ImVec2 a(std::round(at.x), top), b(std::round(at.x + readW), bottom);
+        // Sunk into the bar: darker than it, shaded at its top edge.
+        ImU32 well = fx::Blend(U32(p.bg), IM_COL32(0, 0, 0, 255), state_.theme == Theme::Light ? 0.045f : 0.32f);
+        if (state_.theme == Theme::Oled) well = U32(p.card);
+        dl->AddRectFilled(a, b, well);
+        fx::VGradient(dl, ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, a.y + 5 * k), IM_COL32(0, 0, 0, state_.theme == Theme::Light ? 14 : 60), IM_COL32(0, 0, 0, 0));
+        dl->AddRect(a, b, U32(p.border, state_.theme == Theme::Light ? 0.9f : 0.75f), 0, 0, 1);
+        const float ty = std::round(at.y + (32 * k - ImGui::GetFontSize()) / 2);
+        float x = a.x + 12 * k;
+        dl->AddText(ImVec2(x, ty), U32(p.muted), "Bar ");
+        x += barLabelW;
         ImGui::PushFont(bold_);
-        // Room for the widest this song's position gets (every digit an 8),
-        // so the tuning after it sits close without shifting as it plays.
-        std::string widest = where;
-        if (loaded_ && !seq_.plays.empty()) {
-            char buf[96];
-            std::snprintf(buf, sizeof buf, "Bar %d / %d   %s / %s", score_.Bars(), score_.Bars(), clock(seq_.length).c_str(),
-                          clock(seq_.length).c_str());
-            widest = buf;
-            for (char& c : widest)
-                if (c >= '0' && c <= '9') c = '8';
-        }
-        float tw = ImGui::CalcTextSize(widest.c_str()).x;
-        dl->AddText(ImVec2(at.x, at.y + (32 * k - ImGui::GetFontSize()) / 2), U32(p.text), where.c_str());
+        // The numbers that change are set to the right of their room.
+        dl->AddText(ImVec2(std::round(x + barNowW - ImGui::CalcTextSize(barNow.c_str()).x), ty), U32(loaded_ ? p.text : p.muted), barNow.c_str());
         ImGui::PopFont();
-        if (!tuneBar.empty())
-            dl->AddText(ImVec2(at.x + tw + 16 * k, at.y + (32 * k - ImGui::GetFontSize()) / 2), U32(p.text, 0.75f), tuneBar.c_str());
-        ImGui::Dummy(ImVec2(tw + tuneW, 32 * k));
-        if (!tuneBar.empty() && ImGui::IsMouseHoveringRect(ImVec2(at.x + tw, at.y), ImVec2(at.x + tw + tuneW, at.y + 32 * k)))
+        x += barNowW;
+        dl->AddText(ImVec2(x, ty), U32(p.muted), barAll.c_str());
+        x += barAllW;
+        if (!timeAll.empty()) {
+            x += 18 * k;
+            ImGui::PushFont(bold_);
+            dl->AddText(ImVec2(std::round(x + timeNowW - ImGui::CalcTextSize(timeNow.c_str()).x), ty), U32(p.text), timeNow.c_str());
+            ImGui::PopFont();
+            x += timeNowW;
+            dl->AddText(ImVec2(x, ty), U32(p.muted), timeAll.c_str());
+            x += timeAllW;
+        }
+        x += 12 * k;
+        if (!tuneBar.empty()) {
+            dl->AddLine(ImVec2(std::round(x) + 0.5f, a.y + 6 * k), ImVec2(std::round(x) + 0.5f, b.y - 6 * k), U32(p.border), 1);
+            dl->AddText(ImVec2(x + 12 * k, ty), U32(p.text, 0.78f), tuneBar.c_str());
+        }
+        ImGui::Dummy(ImVec2(readW, 32 * k));
+        if (!tuneBar.empty() && ImGui::IsMouseHoveringRect(ImVec2(x, at.y), ImVec2(a.x + readW, at.y + 32 * k))) {
             tooltip(("Tuning of " + score_.tracks[size_t(view_.tracks[0].track)].name + ", low string first").c_str());
+        }
     }
     group(230);
     if (iconButton("##loop", Icon::Loop, loop_, vs_.hasSelection ? "Loop the selection (Ctrl+L)" : "Loop the song (Ctrl+L)", loaded_)) {
@@ -1090,17 +1382,31 @@ void App::toolbar() {
         std::snprintf(buf, sizeof buf, "%+d st##tr", transpose_);
         if (transpose_ == 0) std::snprintf(buf, sizeof buf, "Pitch##tr");
         if (pill(buf, transpose_ != 0, "Transpose playback (semitones)")) ImGui::OpenPopup("transpose");
-        if (ImGui::BeginPopup("transpose")) {
+        popupFade("transpose");
+        if (!ImGui::BeginPopup("transpose")) {
+            popupClosed("transpose");
+        } else {
+            popupBegun("transpose");
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * k, 6 * k));
             ImGui::TextDisabled("Transpose playback");
-            ImGui::SetNextItemWidth(180 * k);
-            if (ImGui::SliderInt("##trs", &transpose_, -12, 12, "%+d semitones")) player_.SetTranspose(transpose_);
+            {
+                float f = float(transpose_);
+                if (slider("##trs", &f, -12, 12, 180 * k, IM_COL32(0, 0, 0, 0))) {
+                    transpose_ = int(std::lround(f));
+                    player_.SetTranspose(transpose_);
+                }
+                ImGui::SameLine(0, 10 * k);
+                ImGui::AlignTextToFramePadding();
+                ImGui::Text(transpose_ == 0 ? "no change" : std::abs(transpose_) == 1 ? "%+d semitone" : "%+d semitones", transpose_);
+                ImGui::Dummy(ImVec2(190 * k + ImGui::CalcTextSize("+12 semitones").x, 0));
+            }
             if (ImGui::Button("Reset")) {
                 transpose_ = 0;
                 player_.SetTranspose(0);
             }
             ImGui::PopStyleVar();
             ImGui::EndPopup();
+            ImGui::PopStyleVar();
         }
     }
     {
@@ -1115,11 +1421,11 @@ void App::toolbar() {
         }
         label += "##trk";
         float w = ImGui::CalcTextSize(label.c_str(), nullptr, true).x + 28 * k;
-        group(w + 150 + 8 + 74);
+        group(w + 150 + 12 + 74);
         if (pill(label.c_str(), false, "Tracks shown (Tab / Shift+Tab: next / previous, F3: all)") && loaded_) ImGui::OpenPopup("tracks");
         tracksPopup();
         // Tab, both, or standard notation, for the stringed tracks shown.
-        ImGui::SameLine();
+        ImGui::SameLine(0, 7 * k);
         int mode = -1;
         if (loaded_)
             for (const auto& v : view_.tracks) {
@@ -1128,19 +1434,28 @@ void App::toolbar() {
                 int m = v.standard && v.tab ? 1 : v.tab ? 0 : 2;
                 mode = mode == -1 || mode == m ? m : 3;
             }
-        const char* names[3] = {"Tab##vm", "Both##vm", "Notation##vm"};
+        const char* names[4] = {"Tab##vm", "Both##vm", "Notation##vm", "Highway##vm"};
         const char* tips[3] = {"Tab only", "Notation above tab", "Standard notation only"};
+        // The four views are one control: a faint frame holds them together.
+        {
+            ImVec2 at = ImGui::GetCursorScreenPos();
+            float cw = 0;
+            for (const char* nm : names) cw += ImGui::CalcTextSize(nm, nullptr, true).x + 20 * k;
+            ImVec2 a(std::round(at.x - 1), std::round(at.y - 1)), b(std::round(at.x + cw + 1), std::round(at.y + ImGui::GetFontSize() + 14 * k + 1));
+            dl->AddRectFilled(a, b, U32(p.frame, state_.theme == Theme::Light ? 0.7f : 0.45f));
+            dl->AddRect(a, b, U32(p.border, 0.7f), 0, 0, 1);
+        }
         ImGui::BeginDisabled(mode == -1);
         for (int m = 0; m < 3; m++) {
-            if (m) ImGui::SameLine(0, 2 * k);
+            if (m) ImGui::SameLine(0, 0);
             if (pill(names[m], mode == m && !view_.highway, tips[m])) {
                 setHighway(false);
                 setNotation(m);
             }
         }
         ImGui::EndDisabled();
-        ImGui::SameLine(0, 2 * k);
-        if (pill("Highway##vm", view_.highway, "Highway: notes coming towards you (H; Shift+H for its style)") && loaded_) setHighway(!view_.highway);
+        ImGui::SameLine(0, 0);
+        if (pill(names[3], view_.highway, "Highway: notes coming towards you (H; Shift+H for its style)") && loaded_) setHighway(!view_.highway);
     }
     group(80);
     if (iconButton("##view", view_.horizontal ? Icon::Line : Icon::Page, false,
@@ -1182,13 +1497,31 @@ void App::toolbar() {
 }
 
 void App::speedPopup() {
-    if (!ImGui::BeginPopup("speed")) return;
+    popupFade("speed");
+    if (!ImGui::BeginPopup("speed")) {
+        popupClosed("speed");
+        return;
+    }
+    popupBegun("speed");
     const float k = scale_;
+    const Palette& p = PaletteOf(state_.theme);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * k, 7 * k));
+    // A slider with what it's set to beside it.
+    const float sw = 190 * k;
+    auto row = [&](const char* id, int& v, int lo, int hi, const char* fmt) {
+        float f = float(v);
+        bool changed = slider(id, &f, float(lo), float(hi), sw, U32(p.accent));
+        if (changed) v = int(std::lround(f));
+        ImGui::SameLine(0, 10 * k);
+        ImGui::AlignTextToFramePadding();
+        char buf[48];
+        std::snprintf(buf, sizeof buf, fmt, v);
+        ImGui::TextUnformatted(buf);
+        return changed;
+    };
     ImGui::TextDisabled("Speed");
     int pct = int(std::lround(speed_ * 100));
-    ImGui::SetNextItemWidth(220 * k);
-    if (ImGui::SliderInt("##sp", &pct, 25, 150, "%d%%")) {
+    if (row("##sp", pct, 25, 150, "%d%%")) {
         speed_ = pct / 100.0;
         player_.SetSpeed(speed_);
     }
@@ -1203,19 +1536,19 @@ void App::speedPopup() {
     }
     ImGui::NewLine();
     ImGui::Separator();
-    ImGui::Checkbox("Speed up each time round the loop", &rampOn_);
+    check("Speed up each time round the loop", &rampOn_);
     ImGui::BeginDisabled(!rampOn_);
     int a = int(std::lround(rampStart_ * 100)), st = int(std::lround(rampStep_ * 100)), t = int(std::lround(rampTarget_ * 100));
-    ImGui::SetNextItemWidth(220 * k);
-    if (ImGui::SliderInt("##rs", &a, 25, 150, "from %d%%")) rampStart_ = a / 100.0;
-    ImGui::SetNextItemWidth(220 * k);
-    if (ImGui::SliderInt("##rst", &st, 1, 20, "by %d%% a loop")) rampStep_ = st / 100.0;
-    ImGui::SetNextItemWidth(220 * k);
-    if (ImGui::SliderInt("##rt", &t, 25, 150, "up to %d%%")) rampTarget_ = t / 100.0;
+    if (row("##rs", a, 25, 150, "from %d%%")) rampStart_ = a / 100.0;
+    if (row("##rst", st, 1, 20, "by %d%% a loop")) rampStep_ = st / 100.0;
+    if (row("##rt", t, 25, 150, "up to %d%%")) rampTarget_ = t / 100.0;
     ImGui::EndDisabled();
+    // Room for the widest line, so the popup doesn't change width.
+    ImGui::Dummy(ImVec2(sw + 10 * k + ImGui::CalcTextSize("by 20% a loop").x, 0));
     if (rampOn_ && !loop_) ImGui::TextDisabled("Turn the loop on to use this.");
     ImGui::PopStyleVar();
     ImGui::EndPopup();
+    ImGui::PopStyleVar();
 }
 
 ViewTrack App::defaultView(int t) const {
@@ -1276,7 +1609,12 @@ void App::setNotation(int mode) {
 }
 
 void App::tracksPopup() {
-    if (!ImGui::BeginPopup("tracks")) return;
+    popupFade("tracks");
+    if (!ImGui::BeginPopup("tracks")) {
+        popupClosed("tracks");
+        return;
+    }
+    popupBegun("tracks");
     const Palette& p = PaletteOf(state_.theme);
     const float k = scale_;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * k, 6 * k));
@@ -1290,7 +1628,7 @@ void App::tracksPopup() {
             ImGui::TableNextColumn();
             auto it = std::find_if(view_.tracks.begin(), view_.tracks.end(), [&](const ViewTrack& v) { return v.track == int(t); });
             bool shown = it != view_.tracks.end();
-            if (ImGui::Checkbox("##show", &shown)) {
+            if (check("##show", &shown)) {
                 if (shown) {
                     ViewTrack v;
                     v.track = int(t);
@@ -1380,6 +1718,7 @@ void App::tracksPopup() {
         }
     }
     ImGui::EndPopup();
+    ImGui::PopStyleVar();
 }
 
 // --- the score ---
@@ -1387,43 +1726,152 @@ void App::tracksPopup() {
 void App::emptyState(ImVec2 size) {
     const Palette& p = PaletteOf(state_.theme);
     const float k = scale_;
+    const bool light = state_.theme == Theme::Light;
     ImGui::BeginChild("empty", size, 0, ImGuiWindowFlags_NoScrollbar);
     ImVec2 o = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImGui::PushFont(title_);
-    const char* t = "Open a tab to start";
-    ImVec2 ts = ImGui::CalcTextSize(t);
-    float cx = o.x + size.x / 2;
-    float y = o.y + size.y * 0.3f;
-    dl->AddText(ImVec2(cx - ts.x / 2, y), U32(p.text), t);
-    ImGui::PopFont();
-    const char* s = "Ctrl+O to search your tabs, or drop a Guitar Pro file here.";
-    ImVec2 ss = ImGui::CalcTextSize(s);
-    dl->AddText(ImVec2(cx - ss.x / 2, y + ts.y + 10 * k), U32(p.muted), s);
-    ImGui::SetCursorScreenPos(ImVec2(cx - 70 * k, y + ts.y + 44 * k));
-    ImGui::PushStyleColor(ImGuiCol_Button, U32(p.accent));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, U32(p.accent, 0.85f));
-    ImGui::PushStyleColor(ImGuiCol_Text, p.accentText);
-    if (ImGui::Button("Open a tab", ImVec2(140 * k, 36 * k))) openRequested_ = true;
-    ImGui::PopStyleColor(3);
-    // Recent files.
-    float ry = y + ts.y + 110 * k;
-    int shown = 0;
+    // It comes in over half a second the first time it's shown.
+    if (emptySince_ < 0) emptySince_ = now_;
+    const float in = fx::EaseOut(float((now_ - emptySince_) / 0.7));
+    if (in < 1) moving_ = true;
+
+    // Recent files that are still there.
+    std::vector<const std::string*> recent;
     for (const auto& r : state_.recent) {
-        if (shown >= 8) break;
-        if (!fs::exists(fs::u8path(r))) continue;
-        if (shown == 0) {
-            const char* h = "Recent";
-            dl->AddText(ImVec2(cx - 200 * k, ry), U32(p.muted), h);
-            ry += 24 * k;
-        }
-        ImGui::SetCursorScreenPos(ImVec2(cx - 200 * k, ry));
-        ImGui::PushID(shown);
-        if (ImGui::Selectable(u8(fs::u8path(r).stem()).c_str(), false, 0, ImVec2(400 * k, 26 * k))) Open(r);
-        ImGui::PopID();
-        ry += 28 * k;
-        shown++;
+        if (recent.size() >= 6) break;
+        if (fs::exists(fs::u8path(r))) recent.push_back(&r);
     }
+    const float neckH = 100 * k, rowH = 30 * k;
+    const float total = neckH + 44 * k + 50 * k + 34 * k + 40 * k + (recent.empty() ? 0 : 46 * k + rowH * float(recent.size()));
+    const float cx = std::round(o.x + size.x / 2);
+    float y = std::round(o.y + std::max(26 * k, (size.y - total) * 0.4f));
+
+    // A stretch of neck across the top: six strings in the highway's
+    // colours, fading out at both ends, frets, and a run of notes on it.
+    {
+        const float W = std::min(820 * k, size.x - 48 * k), half = W / 2 * (0.25f + 0.75f * in), gap = neckH / 5;
+        const float mid = y + neckH / 2;
+        fx::Glow(dl, ImVec2(cx, mid), W * 0.5f, 150 * k, U32(p.accent, (light ? 0.07f : 0.13f) * in));
+        const int frets = 12;
+        const float fretW = W / frets;
+        auto fretX = [&](float f) { return cx - W / 2 + f * fretW; };
+        // How much shows at x: all of it in the middle, nothing at the ends.
+        auto shows = [&](float x) { return std::clamp(1 - std::fabs(x - cx) / std::max(1.0f, half), 0.0f, 1.0f); };
+        for (int f = 1; f < frets; f++) {
+            float x = std::round(fretX(float(f))), a = std::pow(shows(x), 0.7f) * in;
+            ImU32 c = U32(p.staff, (light ? 0.7f : 0.8f) * a), none = c & ~IM_COL32_A_MASK;
+            fx::VGradient(dl, ImVec2(x, y - 12 * k), ImVec2(x + 1, mid), none, c);
+            fx::VGradient(dl, ImVec2(x, mid), ImVec2(x + 1, y + neckH + 12 * k), c, none);
+        }
+        for (int f : {3, 5, 7, 9}) {
+            float x = fretX(float(f) - 0.5f);
+            dl->AddCircleFilled(ImVec2(x, mid), 4 * k, U32(p.muted, 0.28f * shows(x) * in), 16);
+        }
+        for (int s = 1; s <= 6; s++) {  // the highest string at the top, as tab has it
+            float sy = std::round(y + gap * float(6 - s)), th = std::max(1.0f, std::round((1.0f + 0.3f * float(6 - s)) * k));
+            ImU32 c = U32(LaneColour(s, 6, state_.theme), light ? 0.85f : 0.8f), none = c & ~IM_COL32_A_MASK;
+            fx::HGradient(dl, ImVec2(cx - half, sy - th / 2), ImVec2(cx, sy + th / 2), none, c);
+            fx::HGradient(dl, ImVec2(cx, sy - th / 2), ImVec2(cx + half, sy + th / 2), c, none);
+        }
+        // The notes: a run climbing the neck, each lit as on the highway.
+        struct Dot {
+            int string, fret;
+        };
+        static const Dot run[] = {{1, 3}, {2, 2}, {2, 5}, {3, 4}, {3, 7}, {4, 6}, {5, 5}, {5, 8}, {6, 7}, {6, 10}};
+        ImFont* nf = scoreBold_ ? scoreBold_ : ImGui::GetFont();
+        int i = 0;
+        for (const Dot& d : run) {
+            // One after another as the screen comes in.
+            float t = std::clamp(in * 2.2f - float(i++) * 0.12f, 0.0f, 1.0f);
+            if (t <= 0) continue;
+            ImVec2 c(std::round(fretX(float(d.fret) - 0.5f)), std::round(y + gap * float(6 - d.string)));
+            ImVec4 col = LaneColour(d.string, 6, state_.theme);
+            const float hw = 13 * k * (0.7f + 0.3f * t), hh = 10 * k * (0.7f + 0.3f * t);
+            ImVec2 a(c.x - hw, c.y - hh), b(c.x + hw, c.y + hh);
+            if (!light) fx::Halo(dl, a, b, 9 * k, U32(col, 0.3f * t));
+            fx::VGradient(dl, a, b, U32(mix4(col, ImVec4(1, 1, 1, 1), 0.28f), t), U32(mix4(col, ImVec4(0, 0, 0, 1), 0.1f), t));
+            char num[8];
+            std::snprintf(num, sizeof num, "%d", d.fret);
+            ImVec2 ts = nf->CalcTextSizeA(15 * k, 1e9f, 0, num);
+            dl->AddText(nf, 15 * k, ImVec2(std::round(c.x - ts.x / 2), std::round(c.y - ts.y / 2)), IM_COL32(17, 17, 20, int(255 * t)), num);
+        }
+        y += neckH + 44 * k;
+    }
+
+    // The name, large, with a little of the accent in its lower half.
+    {
+        ImFont* tf = highwayFont_ ? highwayFont_ : title_;
+        const float fsz = 40 * k;
+        ImVec2 ts = tf->CalcTextSizeA(fsz, 1e9f, 0, "Fretwork");
+        ImVec2 at(std::round(cx - ts.x / 2), std::round(y - 6 * k + (1 - in) * 8 * k));
+        int from = dl->VtxBuffer.Size;
+        dl->AddText(tf, fsz, at, U32(p.text, in), "Fretwork");
+        fx::Shade(dl, from, at.y + fsz * 0.25f, at.y + fsz, U32(p.text), fx::Blend(U32(p.text), U32(p.accent), light ? 0.75f : 0.6f));
+        y += 50 * k;
+    }
+    // What to do: the key as a cap, then the rest.
+    {
+        const char* before = "Open a tab to start:";
+        const char* after = "searches your tabs, or drop a Guitar Pro file here.";
+        const float capW = keycaps(dl, ImVec2(0, 0), "Ctrl+O", true);
+        const float w = ImGui::CalcTextSize(before).x + 8 * k + capW + 8 * k + ImGui::CalcTextSize(after).x;
+        float x = std::round(cx - w / 2);
+        dl->AddText(ImVec2(x, y), U32(p.muted, in), before);
+        x += ImGui::CalcTextSize(before).x + 8 * k;
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, in);
+        x += keycaps(dl, ImVec2(x, y - 3 * k), "Ctrl+O") + 8 * k;
+        ImGui::PopStyleVar();
+        dl->AddText(ImVec2(x, y), U32(p.muted, in), after);
+        y += 34 * k;
+    }
+    // The one bright button in the app.
+    {
+        ImVec2 bs(150 * k, 38 * k), a(std::round(cx - bs.x / 2), std::round(y)), b(a.x + bs.x, a.y + bs.y);
+        ImGui::SetCursorScreenPos(a);
+        if (ImGui::InvisibleButton("##openbig", bs)) openRequested_ = true;
+        const bool held = ImGui::IsItemActive();
+        const float lit = ease(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.0f : 0.0f, 16);
+        fx::Halo(dl, a, b, (10 + 8 * lit) * k, U32(p.accent, (light ? 0.18f : 0.26f) * (0.6f + 0.4f * lit) * in));
+        ImU32 top = fx::Blend(U32(p.accent), IM_COL32_WHITE, 0.14f + 0.12f * lit), foot = fx::Blend(U32(p.accent), IM_COL32_BLACK, held ? 0.16f : 0.06f);
+        fx::VGradient(dl, a, b, fx::Fade(top, in), fx::Fade(foot, in));
+        dl->AddLine(ImVec2(a.x + 1, a.y + 0.5f), ImVec2(b.x - 1, a.y + 0.5f), IM_COL32(255, 255, 255, int(70 * in)), 1);
+        ImGui::PushFont(bold_);
+        ImVec2 ts = ImGui::CalcTextSize("Open a tab");
+        dl->AddText(ImVec2(std::round(cx - ts.x / 2), std::round(a.y + (bs.y - ts.y) / 2) + (held ? 1 : 0)), U32(p.accentText, in), "Open a tab");
+        ImGui::PopFont();
+        y += 40 * k;
+    }
+    // Recent files.
+    if (!recent.empty()) {
+        const float rw = std::min(460 * k, size.x - 40 * k), rx = std::round(cx - rw / 2);
+        y += 22 * k;
+        dl->AddText(ui_, 12 * k, ImVec2(rx + 10 * k, y), U32(p.muted, in), "RECENT");
+        const float labelW = ui_->CalcTextSizeA(12 * k, 1e9f, 0, "RECENT").x;
+        ImU32 rule = U32(p.border, in);
+        fx::HGradient(dl, ImVec2(rx + 20 * k + labelW, std::round(y + 7 * k)), ImVec2(rx + rw, std::round(y + 7 * k) + 1), rule, rule & ~IM_COL32_A_MASK);
+        y += 24 * k;
+        int n = 0;
+        for (const std::string* r : recent) {
+            ImVec2 a(rx, std::round(y)), b(rx + rw, std::round(y) + rowH);
+            ImGui::SetCursorScreenPos(a);
+            ImGui::PushID(n++);
+            if (ImGui::InvisibleButton("##recent", ImVec2(rw, rowH))) Open(*r);
+            const float lit = ease(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.0f : 0.0f, 22);
+            ImGui::PopID();
+            // Under the pointer: a wash of the accent, fading to the right.
+            if (lit > 0) fx::HGradient(dl, a, b, U32(p.accent, 0.2f * lit), U32(p.accent, 0.03f * lit));
+            const float ty = std::round(a.y + (rowH - ImGui::GetFontSize()) / 2);
+            std::string ext = lowerExt(*r);
+            if (!ext.empty()) ext = ext.substr(1);
+            for (char& ch : ext) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+            const float es = ui_->CalcTextSizeA(12 * k, 1e9f, 0, ext.c_str()).x;
+            dl->AddText(ui_, 12 * k, ImVec2(std::round(b.x - es - 10 * k), std::round(a.y + (rowH - 12 * k) / 2 - 1)), U32(p.muted, in), ext.c_str());
+            ImVec4 clip(a.x, a.y, b.x - es - 22 * k, b.y);
+            dl->AddText(nullptr, 0, ImVec2(a.x + 10 * k, ty), fx::Blend(U32(p.text, 0.86f * in), U32(p.text, in), lit), u8(fs::u8path(*r).stem()).c_str(), nullptr, 0, &clip);
+            y += rowH;
+        }
+    }
+    chromeShadow(dl, o, size);
     ImGui::EndChild();
 }
 
@@ -1579,32 +2027,45 @@ void App::highwayView(ImVec2 size) {
         }
         ImGui::SameLine(0, 2 * k);
         if (pill("View##hv", false, "How far ahead, perspective, strings")) ImGui::OpenPopup("hwview");
-        if (ImGui::BeginPopup("hwview")) {
+        popupFade("hwview");
+        if (!ImGui::BeginPopup("hwview")) {
+            popupClosed("hwview");
+        } else {
+            popupBegun("hwview");
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * k, 8 * k));
+            auto beside = [&](const char* fmt, float v) {
+                ImGui::SameLine(0, 10 * k);
+                ImGui::AlignTextToFramePadding();
+                ImGui::Text(fmt, v);
+            };
             if (state_.highwayStyle == 2) {
                 ImGui::TextDisabled("Scroll speed (Ctrl+wheel)");
-                ImGui::SetNextItemWidth(220 * k);
-                ImGui::SliderFloat("##ss", &state_.scrollSpeed, 0.4f, 3.0f, "%.1f\xC3\x97");
+                slider("##ss", &state_.scrollSpeed, 0.4f, 3.0f, 220 * k, U32(p.accent));
+                beside("%.1f\xC3\x97", state_.scrollSpeed);
             } else {
                 ImGui::TextDisabled("Shows ahead (Ctrl+wheel)");
-                ImGui::SetNextItemWidth(220 * k);
-                ImGui::SliderFloat("##ha", &state_.highwayAhead, 0.8f, 6.0f, "%.1f s");
+                slider("##ha", &state_.highwayAhead, 0.8f, 6.0f, 220 * k, U32(p.accent));
+                beside("%.1f s", state_.highwayAhead);
                 ImGui::TextDisabled("Perspective");
-                ImGui::SetNextItemWidth(220 * k);
-                ImGui::SliderFloat("##hd", &state_.highwayDepth, 1.5f, 10.0f, state_.highwayDepth < 3 ? "gentle" : state_.highwayDepth < 6 ? "medium" : "steep");
+                slider("##hd", &state_.highwayDepth, 1.5f, 10.0f, 220 * k, U32(p.accent));
+                ImGui::SameLine(0, 10 * k);
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(state_.highwayDepth < 3 ? "gentle" : state_.highwayDepth < 6 ? "medium" : "steep");
             }
+            ImGui::Dummy(ImVec2(230 * k + ImGui::CalcTextSize("medium").x, 0));
             const char* flipText = state_.highwayStyle == 0 ? "Lowest string on the right" : state_.highwayStyle == 1 ? "Lowest string at the bottom (as tab)"
                                                                                                                  : "Lowest string at the top";
-            ImGui::Checkbox(flipText, &state_.highwayFlip);
+            check(flipText, &state_.highwayFlip);
             if (partner >= 0) {
                 const Track& pt = score_.tracks[size_t(partner)];
                 std::string lbl = "Join with \"" + (pt.name.empty() ? "Track " + std::to_string(partner + 1) : pt.name) + "\" as one " +
                                   std::to_string(score_.tracks[size_t(track)].Main().Strings() + 1) + "-string";
                 bool on = pair >= 0;
-                if (ImGui::Checkbox(lbl.c_str(), &on)) view_.highwayPair = on ? 1 : 2;
+                if (check(lbl.c_str(), &on)) view_.highwayPair = on ? 1 : 2;
             }
             ImGui::PopStyleVar();
             ImGui::EndPopup();
+            ImGui::PopStyleVar();
         }
     }
     // The wheel moves through the song a beat at a time; Ctrl+wheel shows
@@ -1621,6 +2082,7 @@ void App::highwayView(ImVec2 size) {
             player_.Seek(std::clamp(player_.Position() - double(io.MouseWheel) * beat, 0.0, seq_.length));
         }
     }
+    chromeShadow(ImGui::GetWindowDrawList(), at, size);
     ImGui::EndChild();
     ImGui::PopStyleColor();
 }
@@ -1711,6 +2173,7 @@ void App::scoreView(ImVec2 size) {
     st.boldSize = 13 * k;
     st.music = music_;
     st.scale = k;
+    st.glow = state_.theme == Theme::Light ? 0.4f : 1.0f;
     ImVec2 clipMin = ImGui::GetWindowPos(), clipMax(clipMin.x + scoreViewW_, clipMin.y + scoreViewH_);
     vs_.visX0 = clipMin.x - scoreOrigin_.x - 40 * k;
     vs_.visX1 = clipMax.x - scoreOrigin_.x + 40 * k;
@@ -1829,6 +2292,7 @@ void App::scoreView(ImVec2 size) {
         state_.zoom = std::clamp(state_.zoom * (ImGui::GetIO().MouseWheel > 0 ? 1.1f : 1 / 1.1f), 0.5f, 2.5f);
         layoutDirty_ = true;
     }
+    chromeShadow(dl, clipMin, ImVec2(scoreViewW_, scoreViewH_));
     ImGui::EndChild();
     ImGui::PopStyleColor();
 }
@@ -1931,52 +2395,85 @@ void App::mixer(ImVec2 size) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14 * k, 12 * k));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * k, 6 * k));
     ImGui::BeginChild("mixer", size, ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 panel = ImGui::GetWindowPos();
+    {
+        // The panel stands a little proud of the score: its shadow falls
+        // to the left, over the score's edge.
+        ImU32 dark = IM_COL32(0, 0, 0, int(255 * ShadowOf(state_.theme) * 0.6f));
+        dl->PushClipRectFullScreen();
+        fx::HGradient(dl, ImVec2(panel.x - 14 * k, panel.y), ImVec2(panel.x, panel.y + size.y), dark & ~IM_COL32_A_MASK, dark);
+        dl->PopClipRect();
+        dl->AddLine(ImVec2(panel.x + 0.5f, panel.y), ImVec2(panel.x + 0.5f, panel.y + size.y), U32(p.border), 1);
+    }
     ImGui::PushFont(bold_);
     ImGui::TextUnformatted("Mixer");
     ImGui::PopFont();
     ImGui::SameLine();
     ImGui::TextDisabled("  changes playback only");
-    ImGui::Spacing();
+    ImGui::Dummy(ImVec2(0, 2 * k));
     float master = state_.masterVolume;
-    ImGui::TextDisabled("Master");
-    ImGui::SetNextItemWidth(-1);
     // Values beside the sliders, where the grab can't cover them.
     auto valueBeside = [&](const char* text) {
-        ImGui::SameLine(0, 6 * k);
+        ImGui::SameLine(0, 8 * k);
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("%s", text);
     };
-    const float valueW = ImGui::CalcTextSize("R 100").x + 6 * k;
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - valueW);
-    if (ImGui::SliderFloat("##master", &master, 0, 1, "", ImGuiSliderFlags_AlwaysClamp)) {
+    const float valueW = ImGui::CalcTextSize("R 100").x + 8 * k;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("Master");
+    ImGui::SameLine(0, 10 * k);
+    if (slider("##master", &master, 0, 1, ImGui::GetContentRegionAvail().x - valueW, U32(p.accent))) {
         state_.masterVolume = master;
         player_.SetMasterVolume(master);
     }
     char mv[16];
     std::snprintf(mv, sizeof mv, "%.0f%%", master * 100);
     valueBeside(mv);
-    ImGui::Separator();
+    ImGui::Dummy(ImVec2(0, 2 * k));
+    bool anySolo = false;
+    for (const auto& [t, m] : view_.mix) anySolo |= m.solo && t >= 0 && t < int(score_.tracks.size());
     for (size_t t = 0; t < score_.tracks.size(); t++) {
         const Track& tr = score_.tracks[t];
         Mix& m = view_.mix[int(t)];
         ImGui::PushID(int(t));
+        const ImVec4 tc = trackColour(tr);
+        // Silent just now (muted, or another track is soloed): drawn quieter.
+        const bool silent = m.mute || (anySolo && !m.solo);
+        const float live = ease(ImGui::GetID("##live"), silent ? 0.0f : 1.0f, 12);
+        // Each track is a strip: a hairline above and a wash of its
+        // colour that fades out to the right, drawn under the controls
+        // once their height is known.
+        const ImVec2 stripAt = ImGui::GetCursorScreenPos();
+        const float cw = ImGui::GetContentRegionAvail().x;
+        dl->ChannelsSplit(2);
+        dl->ChannelsSetCurrent(1);
+        ImGui::Dummy(ImVec2(0, 3 * k));
         ImVec2 c = ImGui::GetCursorScreenPos();
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddCircleFilled(ImVec2(c.x + 5 * k, c.y + 9 * k), 4.5f * k, U32(trackColour(tr)));
+        if (state_.theme != Theme::Light && !silent) fx::Glow(dl, ImVec2(c.x + 5 * k, c.y + 9 * k), 12 * k, 12 * k, U32(tc, 0.35f));
+        dl->AddCircleFilled(ImVec2(c.x + 5 * k, c.y + 9 * k), 4.5f * k, U32(tc, 0.45f + 0.55f * live), 16);
         ImGui::Dummy(ImVec2(14 * k, 18 * k));
         ImGui::SameLine();
         std::string name = tr.name.empty() ? "Track " + std::to_string(t + 1) : tr.name;
         ImGui::PushFont(bold_);
-        ImGui::TextUnformatted(name.c_str());
+        ImGui::TextColored(ImVec4(p.text.x, p.text.y, p.text.z, 0.55f + 0.45f * live), "%s", name.c_str());
         ImGui::PopFont();
         float right = ImGui::GetWindowContentRegionMax().x;
         ImGui::SameLine(right - 2 * (26 * k) - 4 * k);
         auto toggle = [&](const char* label, bool& v, ImVec4 on, const char* tip) {
-            ImGui::PushStyleColor(ImGuiCol_Button, v ? U32(on, 0.85f) : U32(p.frame));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, v ? U32(on) : U32(p.hover));
-            ImGui::PushStyleColor(ImGuiCol_Text, v ? ImVec4(1, 1, 1, 1) : p.muted);
-            bool clicked = ImGui::Button(label, ImVec2(26 * k, 22 * k));
-            ImGui::PopStyleColor(3);
+            ImVec2 at = ImGui::GetCursorScreenPos(), sz(26 * k, 22 * k), b(at.x + sz.x, at.y + sz.y);
+            bool clicked = ImGui::InvisibleButton(label, sz);
+            ImGuiID item = ImGui::GetItemID();
+            const float lit = ease(item, ImGui::IsItemHovered() ? 1.0f : 0.0f, 20), lamp = ease(item + 1, v ? 1.0f : 0.0f, 16);
+            // Off: a quiet key. On: lit in its colour, with a glow.
+            dl->AddRectFilled(at, b, fx::Blend(U32(p.frame), U32(p.hover), lit));
+            if (lamp > 0) {
+                if (state_.theme != Theme::Light) fx::Halo(dl, at, b, 7 * k, U32(on, 0.3f * lamp));
+                fx::VGradient(dl, at, b, U32(mix4(on, ImVec4(1, 1, 1, 1), 0.2f), 0.95f * lamp), U32(on, 0.9f * lamp));
+            }
+            ImVec2 ts = ImGui::CalcTextSize(label);
+            dl->AddText(ImVec2(std::round(at.x + (sz.x - ts.x) / 2), std::round(at.y + (sz.y - ts.y) / 2)),
+                        fx::Blend(fx::Blend(U32(p.muted), U32(p.text), lit), IM_COL32_WHITE, lamp), label);
             tooltip(tip);
             if (clicked) v = !v;
             return clicked;
@@ -1987,8 +2484,8 @@ void App::mixer(ImVec2 size) {
         ImGui::TextDisabled("%s", tr.Percussion() ? "Drums" : instrumentName(tr.program));
         float vol = m.volume * 100;
         float half = (ImGui::GetContentRegionAvail().x - 2 * valueW - 12 * k) / 2;
-        ImGui::SetNextItemWidth(half);
-        if (ImGui::SliderFloat("##vol", &vol, 0, 150, "", ImGuiSliderFlags_AlwaysClamp)) {
+        const ImU32 fill = fx::Blend(U32(p.muted), U32(tc), 0.25f + 0.75f * live);
+        if (slider("##vol", &vol, 0, 150, half, fill)) {
             m.volume = vol / 100;
             changed = true;
         }
@@ -2001,13 +2498,18 @@ void App::mixer(ImVec2 size) {
         std::snprintf(vt, sizeof vt, "%.0f%%", m.volume * 100);
         valueBeside(vt);
         ImGui::SameLine(0, 6 * k);
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, valueW - ImGui::CalcTextSize(vt).x - 6 * k));
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, valueW - ImGui::CalcTextSize(vt).x - 8 * k));
         float pan = m.pan < 0 ? tr.balance / 16.0f : m.pan;
         int panPct = int(std::lround((pan - 0.5f) * 200));
         char fmt[32];
         std::snprintf(fmt, sizeof fmt, panPct == 0 ? "C" : panPct < 0 ? "L %d" : "R %d", std::abs(panPct));
-        ImGui::SetNextItemWidth(half);
-        if (ImGui::SliderFloat("##pan", &pan, 0, 1, "", ImGuiSliderFlags_AlwaysClamp)) {
+        {
+            // Pan: the track is plain, with a mark at the centre.
+            ImVec2 at = ImGui::GetCursorScreenPos();
+            float mx = std::round(at.x + half / 2), my = std::round(at.y + ImGui::GetFrameHeight() / 2);
+            dl->AddRectFilled(ImVec2(mx, my - 5 * k), ImVec2(mx + 1, my + 5 * k), U32(p.muted, 0.7f));
+        }
+        if (slider("##pan", &pan, 0, 1, half, IM_COL32(0, 0, 0, 0))) {
             m.pan = pan;
             changed = true;
         }
@@ -2018,9 +2520,18 @@ void App::mixer(ImVec2 size) {
         tooltip("Pan. Double-click to reset.");
         valueBeside(fmt);
         if (changed) player_.SetMix(int(t), m);
-        ImGui::Spacing();
+        ImGui::Dummy(ImVec2(0, 2 * k));
+        {
+            ImVec2 a(stripAt.x - 14 * k, stripAt.y - 3 * k), b(stripAt.x + cw + 14 * k, ImGui::GetCursorScreenPos().y - 3 * k);
+            dl->ChannelsSetCurrent(0);
+            dl->AddLine(ImVec2(a.x, a.y + 0.5f), ImVec2(b.x, a.y + 0.5f), U32(p.border, 0.8f), 1);
+            float wash = (state_.theme == Theme::Light ? 0.10f : 0.13f) * (0.3f + 0.7f * live);
+            fx::HGradient(dl, ImVec2(a.x, a.y + 1), ImVec2(a.x + (b.x - a.x) * 0.8f, b.y), U32(tc, wash), U32(tc, 0));
+            dl->ChannelsMerge();
+        }
         ImGui::PopID();
     }
+    chromeShadow(dl, panel, size);
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
@@ -2038,9 +2549,12 @@ void App::goToBar() {
         goToFocus_ = true;
     }
     const float k = scale_;
+    popupFade("Go to bar");
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16 * k, 14 * k));
-    if (ImGui::BeginPopupModal("Go to bar", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
+    const bool open = ImGui::BeginPopupModal("Go to bar", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar);
+    if (open) {
+        popupBegun("Go to bar");
         ImGui::TextDisabled("Go to bar (1\xE2\x80\x93%d)", score_.Bars());
         ImGui::SetNextItemWidth(160 * k);
         if (goToFocus_) {
@@ -2060,6 +2574,8 @@ void App::goToBar() {
         ImGui::EndPopup();
     }
     ImGui::PopStyleVar();
+    if (open) ImGui::PopStyleVar();
+    else popupClosed("Go to bar");
 }
 
 void App::overview() {
@@ -2071,8 +2587,16 @@ void App::overview() {
     dl->AddRectFilled(o, ImVec2(o.x + w, o.y + h), U32(p.bg));
     const int bars = score_.Bars();
     const float x0 = o.x + 12 * k, x1 = o.x + w - 12 * k, bw = (x1 - x0) / float(bars);
-    const float top = o.y + 3 * k, bottom = o.y + h - 4 * k;
+    const float top = std::round(o.y + 3 * k), bottom = std::round(o.y + h - 4 * k);
     auto xOf = [&](double bar) { return x0 + float(bar) * bw; };
+    const bool light = state_.theme == Theme::Light;
+
+    // The strip is sunk into the bar, as the position display is.
+    {
+        ImU32 well = state_.theme == Theme::Oled ? U32(p.card) : fx::Blend(U32(p.bg), IM_COL32(0, 0, 0, 255), light ? 0.045f : 0.32f);
+        dl->AddRectFilled(ImVec2(x0, top), ImVec2(x1, bottom), well);
+        fx::VGradient(dl, ImVec2(x0, top), ImVec2(x1, top + 5 * k), IM_COL32(0, 0, 0, light ? 12 : 56), IM_COL32(0, 0, 0, 0));
+    }
 
     // Sections: alternate bands, a tick and the name where each starts.
     std::vector<int> starts;
@@ -2080,10 +2604,19 @@ void App::overview() {
         if (score_.masterBars[size_t(b)].hasSection) starts.push_back(b);
     for (size_t i = 0; i < starts.size(); i++) {
         int a = starts[i], z = i + 1 < starts.size() ? starts[i + 1] : bars;
-        if (i % 2 == 1) dl->AddRectFilled(ImVec2(xOf(a), top), ImVec2(xOf(z), bottom), U32(p.frame, 0.7f));
+        if (i % 2 == 1) dl->AddRectFilled(ImVec2(xOf(a), top), ImVec2(xOf(z), bottom), U32(p.frame, light ? 0.9f : 0.75f));
     }
 
-    // How busy each bar is in the shown track: a quiet sketch of the song.
+    // Where playing is, in bars (and parts of one), or −1.
+    double playBar = -1;
+    if (vs_.cursorTick >= 0) {
+        int b = barOfTick(int(vs_.cursorTick));
+        const auto& mb = score_.masterBars[size_t(b)];
+        playBar = b + (vs_.cursorTick - mb.start) / std::max(1, mb.Duration());
+    }
+
+    // How busy each bar is in the shown track: a quiet sketch of the
+    // song, the part already played in the accent colour.
     const Track& t = score_.tracks[size_t(view_.tracks.empty() ? 0 : view_.tracks[0].track)];
     std::vector<float> busy(size_t(bars), 0);
     float most = 1e-6f;
@@ -2095,40 +2628,49 @@ void App::overview() {
         most = std::max(most, busy[size_t(b)]);
     }
     const float barTop = top + 13 * k;
+    const ImU32 quiet = U32(p.muted, light ? 0.5f : 0.42f), played = fx::Blend(U32(p.muted, 0.9f), U32(p.accent, 0.9f), 0.72f);
     for (int b = 0; b < bars; b++) {
         if (busy[size_t(b)] <= 0) continue;
         float f = std::sqrt(busy[size_t(b)] / most);
-        float y = bottom - (bottom - barTop) * std::max(0.12f, f);
-        dl->AddRectFilled(ImVec2(xOf(b) + (bw > 3 * k ? 0.5f * k : 0), y), ImVec2(xOf(b + 1) - (bw > 3 * k ? 0.5f * k : 0), bottom), U32(p.muted, 0.45f));
+        float y = std::round(bottom - (bottom - barTop) * std::max(0.12f, f));
+        float l = xOf(b) + (bw > 3 * k ? 0.5f * k : 0), r = xOf(b + 1) - (bw > 3 * k ? 0.5f * k : 0);
+        // The bar being played fills with the accent as it goes.
+        float done = playBar < 0 ? 0 : float(std::clamp(playBar - b, 0.0, 1.0));
+        float mid = l + (r - l) * done;
+        if (done > 0) fx::VGradient(dl, ImVec2(l, y), ImVec2(mid, bottom), played, fx::Fade(played, 0.6f));
+        if (done < 1) fx::VGradient(dl, ImVec2(mid, y), ImVec2(r, bottom), quiet, fx::Fade(quiet, 0.6f));
     }
 
     // The selection, what's on screen, and what's playing.
     if (vs_.hasSelection) {
         double a = barOfTick(vs_.selFrom), z = barOfTick(std::max(vs_.selFrom, vs_.selTo - 1)) + 1;
         dl->AddRectFilled(ImVec2(xOf(a), top), ImVec2(xOf(z), bottom), U32(p.accent, 0.22f));
+        dl->AddRectFilled(ImVec2(std::round(xOf(a)), top), ImVec2(std::round(xOf(a)) + 1, bottom), U32(p.accent, 0.8f));
+        dl->AddRectFilled(ImVec2(std::round(xOf(z)) - 1, top), ImVec2(std::round(xOf(z)), bottom), U32(p.accent, 0.8f));
     }
-    if (view_.highway && hwFirstBar_ >= 0) {
-        int first = std::min(hwFirstBar_, hwLastBar_), last = std::max(hwFirstBar_, hwLastBar_);
-        dl->AddRect(ImVec2(xOf(first), top), ImVec2(xOf(last + 1), bottom), U32(p.text, 0.45f), 0, 0, 1);
-    } else if (!layout_.systems.empty()) {
+    {
         int first = -1, last = -1;
-        float hh = headerHeight();
-        for (const auto& sys : layout_.systems) {
-            for (const auto& bb : sys.bars) {
-                bool on = view_.horizontal ? bb.x + bb.w > scoreScrollX_ && bb.x < scoreScrollX_ + scoreViewW_
-                                           : hh + sys.y + sys.height > scoreScrollY_ && hh + sys.y < scoreScrollY_ + scoreViewH_;
-                if (!on) continue;
-                if (first < 0) first = bb.bar;
-                last = bb.bar;
+        if (view_.highway && hwFirstBar_ >= 0) {
+            first = std::min(hwFirstBar_, hwLastBar_);
+            last = std::max(hwFirstBar_, hwLastBar_);
+        } else if (!view_.highway && !layout_.systems.empty()) {
+            float hh = headerHeight();
+            for (const auto& sys : layout_.systems) {
+                for (const auto& bb : sys.bars) {
+                    bool on = view_.horizontal ? bb.x + bb.w > scoreScrollX_ && bb.x < scoreScrollX_ + scoreViewW_
+                                               : hh + sys.y + sys.height > scoreScrollY_ && hh + sys.y < scoreScrollY_ + scoreViewH_;
+                    if (!on) continue;
+                    if (first < 0) first = bb.bar;
+                    last = bb.bar;
+                }
             }
         }
-        if (first >= 0) dl->AddRect(ImVec2(xOf(first), top), ImVec2(xOf(last + 1), bottom), U32(p.text, 0.45f), 0, 0, 1);
-    }
-    if (vs_.cursorTick >= 0) {
-        int b = barOfTick(int(vs_.cursorTick));
-        const auto& mb = score_.masterBars[size_t(b)];
-        float x = std::round(xOf(b + (vs_.cursorTick - mb.start) / std::max(1, mb.Duration())));
-        dl->AddRectFilled(ImVec2(x - 1, top - 1 * k), ImVec2(x + 1, bottom + 1 * k), U32(p.accent));
+        if (first >= 0) {
+            // What's on screen: lifted a little, with a fine frame.
+            ImVec2 a(std::round(xOf(first)), top), b(std::round(xOf(last + 1)), bottom);
+            dl->AddRectFilled(a, b, U32(p.text, light ? 0.05f : 0.07f));
+            dl->AddRect(a, b, U32(p.text, light ? 0.5f : 0.42f), 0, 0, 1);
+        }
     }
     ImFont* f = ui_;
     const float fs = 12 * k;
@@ -2136,11 +2678,22 @@ void App::overview() {
         int a = starts[i], z = i + 1 < starts.size() ? starts[i + 1] : bars;
         const auto& mb = score_.masterBars[size_t(a)];
         std::string name = mb.section.empty() ? mb.sectionLetter : mb.section;
-        dl->AddLine(ImVec2(xOf(a), top), ImVec2(xOf(a), bottom), U32(p.muted, 0.8f), 1);
+        float sx = std::round(xOf(a));
+        if (a > 0) dl->AddRectFilled(ImVec2(sx, top), ImVec2(sx + 1, bottom), U32(p.muted, 0.7f));
         float room = xOf(z) - xOf(a) - 5 * k;
         if (room < 14 * k || name.empty()) continue;
         ImVec4 clip(xOf(a) + 3 * k, top, xOf(a) + 3 * k + room, bottom);
-        dl->AddText(f, fs, ImVec2(xOf(a) + 4 * k, top), U32(p.text, 0.8f), name.c_str(), nullptr, 0, &clip);
+        // The section being played is named in the accent colour.
+        bool here = playBar >= a && playBar < z;
+        dl->AddText(f, fs, ImVec2(sx + 5 * k, top + 1 * k), here ? U32(p.accent) : U32(p.text, 0.78f), name.c_str(), nullptr, 0, &clip);
+    }
+    if (playBar >= 0) {
+        // The playhead: a fine line with a soft light round it and a
+        // marker on top.
+        float x = std::round(xOf(playBar));
+        if (!light) fx::GlowV(dl, x, top, bottom, 7 * k, U32(p.accent, 0.4f));
+        dl->AddRectFilled(ImVec2(x - 1, top - 1 * k), ImVec2(x + 1, bottom + 1 * k), U32(p.accent));
+        dl->AddTriangleFilled(ImVec2(x - 4 * k, top - 2 * k), ImVec2(x + 4 * k, top - 2 * k), ImVec2(x, top + 3 * k), U32(p.accent));
     }
 
     // A click or drag jumps there; hovering names the bar and its section.
@@ -2163,9 +2716,14 @@ void App::overview() {
                 const auto& mb = score_.masterBars[size_t(a)];
                 sec = mb.section.empty() ? mb.sectionLetter : mb.section;
             }
-        dl->AddLine(ImVec2(xOf(bar + 0.5), top), ImVec2(xOf(bar + 0.5), bottom), U32(p.text, 0.6f), 1);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8 * k, 6 * k));
-        ImGui::SetTooltip("Bar %d%s%s", bar + 1, sec.empty() ? "" : "  \xC2\xB7  ", sec.c_str());
+        // The bar under the pointer lights up.
+        dl->AddRectFilled(ImVec2(xOf(bar), top), ImVec2(std::max(xOf(bar) + 1, xOf(bar + 1)), bottom), U32(p.text, light ? 0.12f : 0.16f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(9 * k, 6 * k));
+        if (ImGui::BeginTooltip()) {
+            popupBegun();
+            ImGui::Text("Bar %d%s%s", bar + 1, sec.empty() ? "" : "  \xC2\xB7  ", sec.c_str());
+            ImGui::EndTooltip();
+        }
         ImGui::PopStyleVar();
     }
     if (!ImGui::IsItemActive()) overviewBar_ = -1;
@@ -2228,25 +2786,48 @@ void App::openDialog() {
     const Palette& p = PaletteOf(state_.theme);
     const float k = scale_;
     ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImVec2 size(std::min(640 * k, vp->Size.x - 40 * k), std::min(560 * k, vp->Size.y - 80 * k));
-    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x / 2, vp->Pos.y + 70 * k), ImGuiCond_Always, ImVec2(0.5f, 0));
+    ImVec2 size(std::min(660 * k, vp->Size.x - 40 * k), std::min(580 * k, vp->Size.y - 80 * k));
+    popupFade("Open a tab");
+    // It settles into place as it fades in.
+    const float in = eased_[ImHashStr("Open a tab")];
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x / 2, vp->Pos.y + (70 - 10 * (1 - in)) * k), ImGuiCond_Always, ImVec2(0.5f, 0));
     ImGui::SetNextWindowSize(size);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14 * k, 14 * k));
     if (!ImGui::BeginPopupModal("Open a tab", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) {
         ImGui::PopStyleVar();
+        popupClosed("Open a tab");
         return;
     }
     ImGui::PopStyleVar();
-    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-    char buf[256];
-    std::snprintf(buf, sizeof buf, "%s", query_.c_str());
-    ImGui::SetNextItemWidth(-1);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10 * k, 9 * k));
-    if (ImGui::InputTextWithHint("##q", "Search your tabs: artist, song\xE2\x80\xA6", buf, sizeof buf)) {
-        query_ = buf;
-        openSel_ = 0;
+    popupBegun("Open a tab");
+    const float fade = ImGui::GetStyle().Alpha;
+    ImDrawList* wdl = ImGui::GetWindowDrawList();
+    // The search box: a magnifying glass, then what's typed, in one frame
+    // with the accent round it.
+    {
+        ImVec2 at = ImGui::GetCursorScreenPos();
+        const float bw = ImGui::GetContentRegionAvail().x, bh = ImGui::GetFontSize() + 20 * k;
+        ImVec2 a(std::round(at.x), std::round(at.y)), b(std::round(at.x + bw), std::round(at.y + bh));
+        if (state_.theme != Theme::Light) fx::Halo(wdl, a, b, 7 * k, U32(p.accent, 0.16f * fade));
+        wdl->AddRectFilled(a, b, U32(p.frame, fade));
+        wdl->AddRect(a, b, U32(p.accent, 0.7f * fade), 0, 0, 1);
+        drawIcon(wdl, Icon::Search, ImVec2(std::round(a.x + 20 * k), std::round(a.y + bh / 2)), 7.5f * k, U32(p.muted, fade));
+        ImGui::SetCursorScreenPos(ImVec2(a.x + 30 * k, a.y));
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        char buf[256];
+        std::snprintf(buf, sizeof buf, "%s", query_.c_str());
+        ImGui::SetNextItemWidth(bw - 34 * k);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8 * k, 10 * k));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0, 0, 0, 0));
+        if (ImGui::InputTextWithHint("##q", "Search your tabs: artist, song\xE2\x80\xA6", buf, sizeof buf)) {
+            query_ = buf;
+            openSel_ = 0;
+        }
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
+        ImGui::SetCursorScreenPos(ImVec2(at.x, b.y));
+        ImGui::Dummy(ImVec2(0, 0));
     }
-    ImGui::PopStyleVar();
     // What to list: matches, best first; or recent files then everything.
     std::vector<const TabFile*> list;
     std::vector<TabFile> recent;
@@ -2273,74 +2854,121 @@ void App::openDialog() {
     std::string chosen;
     if ((ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) && openSel_ >= 0 && openSel_ < int(list.size()))
         chosen = list[size_t(openSel_)]->path;
-    ImGui::Spacing();
-    float listH = ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() - 6 * k;
+    ImGui::Dummy(ImVec2(0, 4 * k));
+    const float footH = ImGui::GetFrameHeightWithSpacing() + 8 * k;
+    float listH = ImGui::GetContentRegionAvail().y - footH;
     ImGui::BeginChild("files", ImVec2(0, listH));
     if (!scanned_) ImGui::TextDisabled("Looking for tabs\xE2\x80\xA6");
     else if (list.empty()) ImGui::TextDisabled(query_.empty() ? "No tabs found in your Documents\\guitar or Downloads folders." : "Nothing matches.");
+    const float rowH = 32 * k;
     ImGuiListClipper clip;
-    clip.Begin(int(list.size()), 34 * k);
+    clip.Begin(int(list.size()), rowH + ImGui::GetStyle().ItemSpacing.y);
     while (clip.Step()) {
         for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) {
             const TabFile& f = *list[size_t(i)];
             ImGui::PushID(i);
             ImVec2 at = ImGui::GetCursorScreenPos();
+            const float rw = ImGui::GetContentRegionAvail().x;
             bool sel = i == openSel_;
-            if (ImGui::Selectable("##f", sel, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, 30 * k))) {
-                openSel_ = i;
-                if (ImGui::IsMouseDoubleClicked(0)) chosen = f.path;
-            }
+            if (ImGui::InvisibleButton("##f", ImVec2(rw, rowH))) openSel_ = i;
+            bool hov = ImGui::IsItemHovered();
+            if (hov && ImGui::IsMouseDoubleClicked(0)) chosen = f.path;
             if (sel && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow) ||
                         ImGui::IsKeyPressed(ImGuiKey_PageDown) || ImGui::IsKeyPressed(ImGuiKey_PageUp)))
                 ImGui::SetScrollHereY();
             ImDrawList* dl = ImGui::GetWindowDrawList();
-            dl->AddText(ImVec2(at.x + 8 * k, at.y + (30 * k - ImGui::GetFontSize()) / 2), U32(p.text), f.name.c_str());
+            ImVec2 b(at.x + rw, at.y + rowH);
+            // The one chosen has a wash of the accent, strongest at the
+            // left; the one under the pointer a plain lift.
+            const float lit = ease(ImGui::GetItemID(), hov ? 1.0f : 0.0f, 24);
+            if (sel) fx::HGradient(dl, at, b, U32(p.accent, 0.30f * fade), U32(p.accent, 0.07f * fade));
+            else if (lit > 0) dl->AddRectFilled(at, b, U32(p.hover, 0.7f * lit * fade));
+            const float ty = std::round(at.y + (rowH - ImGui::GetFontSize()) / 2);
+            // The kind of file, as a small tag at the right; its folder before it.
             std::string ext = lowerExt(f.path).substr(1);
-            std::string right = f.folder + "  " + ext;
-            ImVec2 rs = ImGui::CalcTextSize(right.c_str());
-            dl->AddText(ImVec2(at.x + ImGui::GetContentRegionAvail().x - rs.x - 8 * k, at.y + (30 * k - ImGui::GetFontSize()) / 2),
-                        U32(p.muted), right.c_str());
+            for (char& ch : ext) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+            const float tagW = ImGui::CalcTextSize("GPX").x + 12 * k, tagX = std::round(b.x - tagW - 10 * k);
+            ImVec2 ta(tagX, std::round(at.y + (rowH - ImGui::GetFontSize() - 4 * k) / 2)), tb(tagX + tagW, ta.y + ImGui::GetFontSize() + 4 * k);
+            dl->AddRect(ta, tb, U32(sel ? p.accent : p.border, (sel ? 0.7f : 1.0f) * fade), 0, 0, 1);
+            ImVec2 es = ImGui::CalcTextSize(ext.c_str());
+            dl->AddText(ui_, 12 * k, ImVec2(std::round(tagX + (tagW - es.x * 12 / 15) / 2), std::round(ta.y + (tb.y - ta.y - 12 * k) / 2 - 1)), U32(sel ? p.text : p.muted, fade), ext.c_str());
+            ImVec2 fsz = ImGui::CalcTextSize(f.folder.c_str());
+            dl->AddText(ImVec2(tagX - fsz.x - 12 * k, ty), U32(f.folder == "Recent" ? p.accent : p.muted, (f.folder == "Recent" ? 0.85f : 0.9f) * fade), f.folder.c_str());
+            ImVec4 clipName(at.x, at.y, tagX - fsz.x - 24 * k, b.y);
+            dl->AddText(nullptr, 0, ImVec2(at.x + 12 * k, ty), U32(p.text, (sel || hov ? 1.0f : 0.9f) * fade), f.name.c_str(), nullptr, 0, &clipName);
             ImGui::PopID();
         }
     }
     ImGui::EndChild();
-    ImGui::Spacing();
+    // The foot: a hairline, then browse, the count, the keys and cancel.
+    {
+        ImVec2 at = ImGui::GetCursorScreenPos();
+        wdl->AddLine(ImVec2(at.x - 14 * k, at.y + 3 * k), ImVec2(at.x + ImGui::GetContentRegionAvail().x + 14 * k, at.y + 3 * k), U32(p.border, fade), 1);
+        ImGui::Dummy(ImVec2(0, 8 * k - ImGui::GetStyle().ItemSpacing.y));
+    }
     if (ImGui::Button("Browse\xE2\x80\xA6")) {
         std::string path;
         if (plat_->PickFile(path)) chosen = path;
     }
     ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%d tabs", int(files_.size()));
+    {
+        // What the keys do, if there's room for it.
+        const float right = ImGui::GetWindowContentRegionMax().x - 80 * k - 16 * k;
+        struct Hint {
+            const char* keys;
+            const char* what;
+        };
+        static const Hint hints[] = {{"\xE2\x86\x91 \xE2\x86\x93", "move"}, {"Enter", "open"}};
+        float need = 0;
+        for (const Hint& h : hints) need += keycaps(wdl, ImVec2(0, 0), h.keys, true) + 6 * k + ImGui::CalcTextSize(h.what).x + 14 * k;
+        ImGui::SameLine();
+        if (ImGui::GetCursorPosX() + 20 * k + need < right) {
+            ImVec2 base = ImGui::GetWindowPos();
+            float x = base.x + right - need + 14 * k, y = ImGui::GetCursorScreenPos().y + (ImGui::GetFrameHeight() - ImGui::GetFontSize() - 6 * k) / 2;
+            for (const Hint& h : hints) {
+                x += keycaps(wdl, ImVec2(x, y), h.keys) + 6 * k;
+                wdl->AddText(ImVec2(x, y + 3 * k), U32(p.muted, fade), h.what);
+                x += ImGui::CalcTextSize(h.what).x + 14 * k;
+            }
+        }
+    }
     ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 80 * k);
     bool close = ImGui::Button("Cancel", ImVec2(80 * k, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape);
     if (!chosen.empty()) {
         ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
+        ImGui::PopStyleVar();
         Open(chosen);
         return;
     }
     if (close) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
+    ImGui::PopStyleVar();
 }
 
 void App::savePrompt() {
     const float k = scale_;
     ImGuiViewport* vp = ImGui::GetMainViewport();
+    popupFade("Save changes?");
     ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x / 2, vp->Pos.y + vp->Size.y / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18 * k, 16 * k));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20 * k, 18 * k));
     if (!ImGui::BeginPopupModal("Save changes?", nullptr,
                                 ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar)) {
         ImGui::PopStyleVar();
+        popupClosed("Save changes?");
         return;
     }
     ImGui::PopStyleVar();
+    popupBegun("Save changes?");
     const Palette& pal = PaletteOf(state_.theme);
     ImGui::PushFont(bold_);
     ImGui::TextColored(pal.accent, "Save changes?");
     ImGui::PopFont();
     ImGui::TextUnformatted("This tab has changes that aren't saved.");
     ImGui::TextDisabled("They'd be saved to %s", u8(fs::u8path(savePath()).filename()).c_str());
-    ImGui::Spacing();
+    ImGui::Dummy(ImVec2(0, 4 * k));
     auto proceed = [&] {
         After a = after_;
         after_ = After::Nothing;
@@ -2374,22 +3002,34 @@ void App::savePrompt() {
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
+    ImGui::PopStyleVar();
 }
 
 void App::helpSheet() {
     const float k = scale_;
     ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x / 2, vp->Pos.y + vp->Size.y / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20 * k, 16 * k));
+    popupFade("Keyboard");
+    const float in = eased_[ImHashStr("Keyboard")];
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x / 2, vp->Pos.y + vp->Size.y / 2 - 10 * (1 - in) * k), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24 * k, 20 * k));
     if (!ImGui::BeginPopupModal("Keyboard", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar)) {
         ImGui::PopStyleVar();
+        popupClosed("Keyboard");
         return;
     }
     ImGui::PopStyleVar();
+    popupBegun("Keyboard");
     const Palette& p = PaletteOf(state_.theme);
+    const float fade = ImGui::GetStyle().Alpha;
+    ImGui::PushFont(title_);
+    ImGui::TextUnformatted("Keyboard");
+    ImGui::PopFont();
+    ImGui::Dummy(ImVec2(0, 4 * k));
     using Rows = std::initializer_list<std::pair<const char*, const char*>>;
     // Two columns of sections, each a key and what it does: one table, so
-    // nothing stretches the window or clips a column.
+    // nothing stretches the window or clips a column. The keys are drawn
+    // as caps.
+    const float capH = ImGui::GetFontSize() + 6 * k, rowH = capH + 5 * k;
     auto column = [&](std::initializer_list<std::pair<const char*, Rows>> sections) {
         for (const auto& [title, rows] : sections) {
             ImGui::TableNextRow();
@@ -2397,19 +3037,26 @@ void App::helpSheet() {
             ImGui::PushFont(bold_);
             ImGui::TextColored(p.accent, "%s", title);
             ImGui::PopFont();
+            ImGui::Dummy(ImVec2(1, 5 * k));
             for (const auto& [key, what] : rows) {
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(key);
+                ImVec2 at = ImGui::GetCursorScreenPos();
+                float w = keycaps(ImGui::GetWindowDrawList(), at, key);
+                ImGui::Dummy(ImVec2(w + 10 * k, rowH));
                 ImGui::TableNextColumn();
-                ImGui::TextDisabled("%s", what);
+                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3 * k);
+                ImGui::TextColored(ImVec4(p.text.x, p.text.y, p.text.z, 0.8f), "%s", what);
             }
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::Dummy(ImVec2(1, 4 * k));
+            ImGui::Dummy(ImVec2(1, 8 * k));
         }
     };
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * k, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4 * k, 0));
     const ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX;
+    ImVec2 colTop = ImGui::GetCursorScreenPos();
     if (ImGui::BeginTable("keysL", 2, flags)) {
         column({{"Playing", {{"Space", "play / pause"},
                              {"Home", "back to the start (of the selection)"},
@@ -2434,7 +3081,10 @@ void App::helpSheet() {
                           {"Ctrl+O", "open a tab"}}}});
         ImGui::EndTable();
     }
-    ImGui::SameLine(0, 30 * k);
+    ImVec2 leftEnd = ImGui::GetItemRectMax();
+    ImGui::SameLine(0, 44 * k);
+    // A hairline between the columns.
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(std::round(leftEnd.x + 22 * k) + 0.5f, colTop.y), ImVec2(std::round(leftEnd.x + 22 * k) + 0.5f, leftEnd.y - 8 * k), U32(p.border, fade), 1);
     if (ImGui::BeginTable("keysR", 2, flags)) {
         column({{"Editing (E to start and stop)",
                  {{"\xE2\x86\x90 \xE2\x86\x92, Ctrl+\xE2\x86\x90 \xE2\x86\x92", "beat, bar"},
@@ -2452,10 +3102,12 @@ void App::helpSheet() {
                   {"Ctrl+S", "save as .gp"}}}});
         ImGui::EndTable();
     }
+    ImGui::PopStyleVar(2);
     if ((ImGui::Button("Close", ImVec2(100 * k, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_F1)) &&
         ImGui::GetFrameCount() != helpOpenedFrame_)
         ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
+    ImGui::PopStyleVar();
 }
 
 void App::toast() {
@@ -2463,15 +3115,26 @@ void App::toast() {
     if (toast_.empty() || age > 4.5) return;
     const Palette& p = PaletteOf(state_.theme);
     const float k = scale_;
-    float alpha = float(std::min(1.0, (4.5 - age) / 0.4));
+    // It rises into place and fades in, and fades out at the end.
+    const float in = fx::EaseOut(float(age / 0.22));
+    float alpha = float(std::min(1.0, (4.5 - age) / 0.4)) * in;
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImVec2 ts = ImGui::CalcTextSize(toast_.c_str());
-    ImVec2 size(ts.x + 32 * k, ts.y + 18 * k);
-    ImVec2 at(vp->Pos.x + (vp->Size.x - size.x) / 2, vp->Pos.y + vp->Size.y - size.y - (kStatusH + 18) * k);
+    const float iconW = 26 * k;
+    ImVec2 size(ts.x + iconW + 34 * k, ts.y + 20 * k);
+    ImVec2 at(std::round(vp->Pos.x + (vp->Size.x - size.x) / 2), std::round(vp->Pos.y + vp->Size.y - size.y - (kStatusH + 22) * k + (1 - in) * 14 * k));
+    ImVec2 b(at.x + size.x, at.y + size.y);
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), U32(p.card, alpha));
-    dl->AddRect(at, ImVec2(at.x + size.x, at.y + size.y), U32(toastError_ ? p.warn : p.border, alpha), 0, 0, 1);
-    dl->AddText(ImVec2(at.x + 16 * k, at.y + 9 * k), U32(p.text, alpha), toast_.c_str());
+    const ImVec4 tone = toastError_ ? p.warn : p.accent;
+    fx::Shadow(dl, at, b, 24 * k, ShadowOf(state_.theme) * alpha);
+    dl->AddRectFilled(at, b, U32(p.card, alpha));
+    // A wash of its colour from the left, where its sign is.
+    fx::HGradient(dl, at, ImVec2(at.x + size.x * 0.6f, b.y), U32(tone, 0.16f * alpha), U32(tone, 0));
+    dl->AddRect(at, b, fx::Blend(U32(p.border, alpha), U32(tone, alpha), toastError_ ? 0.7f : 0.35f), 0, 0, 1);
+    ImVec2 ic(std::round(at.x + 22 * k), std::round(at.y + size.y / 2));
+    dl->AddCircleFilled(ic, 9 * k, U32(tone, 0.22f * alpha), 20);
+    drawIcon(dl, toastError_ ? Icon::Warn : Icon::Tick, ic, 6 * k, U32(tone, alpha));
+    dl->AddText(ImVec2(at.x + 18 * k + iconW, at.y + 10 * k), U32(p.text, alpha), toast_.c_str());
 }
 
 // --- keys ---

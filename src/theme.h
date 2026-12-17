@@ -19,12 +19,17 @@ struct Palette {
     ImVec4 ink;      // notes, numbers
     ImVec4 select;   // the selection, translucent
     ImVec4 warn;
+    ImVec4 raised;   // the top of the bars and panels, lit from above: they shade from this down to bg or card
 };
 
 const Palette& PaletteOf(Theme t);
 const char* ThemeName(Theme t);
 Theme ThemeFromName(const char* name);
 Theme NextTheme(Theme t);
+
+// ShadowOf is how dark a theme's soft shadows are where they start (they
+// need more on dark grounds to show at all, and very little on white).
+float ShadowOf(Theme t);
 
 // ApplyStyle sets ImGui's style for a theme at a UI scale.
 void ApplyStyle(Theme t, float scale);

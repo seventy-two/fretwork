@@ -8,6 +8,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "edit.h"
@@ -73,8 +74,9 @@ public:
     float Scale() const { return scale_; }
     // InCaption says whether a point (client pixels) drags the window.
     bool InCaption(float x, float y) const;
-    // Animating is true while something moves (playing), so the main
-    // loop keeps drawing.
+    // Animating is true while something moves (playing, a hover fading
+    // in, a toast), so the main loop keeps drawing; once everything has
+    // settled it's false and the loop can wait for input.
     bool Animating() const;
 
     bool Open(const std::string& path, const StartAt& at = {});
@@ -160,12 +162,35 @@ private:
     bool modified() const { return hist_.Version() != savedVersion_; }
 
     // --- widgets ---
-    enum class Icon { Open, Save, Play, Pause, Stop, Start, Loop, Metronome, CountIn, Mixer, Tracks, Page, Line, Theme, Edit, Undo, Redo, Help, Minimise, Maximise, Restore, Close, Speed };
+    enum class Icon { Open, Save, Play, Pause, Stop, Start, Loop, Metronome, CountIn, Mixer, Tracks, Page, Line, Theme, Edit, Undo, Redo, Help, Minimise, Maximise, Restore, Close, Speed, Search, Tick, Warn };
     bool iconButton(const char* id, Icon icon, bool active = false, const char* tip = nullptr, bool enabled = true);
     void drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col);
     bool pill(const char* label, bool active, const char* tip = nullptr);
     void tooltip(const char* text);
     void separator();
+    // ease moves the value kept under id a part of the way to target each
+    // frame (rate: about how many times a second it closes the gap) and
+    // returns it; the app keeps drawing until it gets there.
+    float ease(ImGuiID id, float target, float rate = 16);
+    // popupFade begins a popup's fade-in: call it before the popup's
+    // Begin, then popupBegun with its name (shadow, sheen, a step of the
+    // fade) if it's open, with a PopStyleVar after its End, or
+    // popupClosed if it isn't. A tooltip calls popupBegun alone.
+    void popupFade(const char* name);
+    void popupBegun(const char* name = nullptr);
+    void popupClosed(const char* name);
+    // chromeShadow is the shadow the bars above throw on a panel: drawn
+    // last in the panel, along its top (and down its right side when the
+    // mixer stands beside it).
+    void chromeShadow(ImDrawList* dl, ImVec2 topLeft, ImVec2 size, bool right = false);
+    // keycaps draws a key or keys ("Ctrl+L, F9") as small caps at a point
+    // (the caps' top left) and returns their width; with measure, it only
+    // measures.
+    float keycaps(ImDrawList* dl, ImVec2 at, const char* keys, bool measure = false);
+    // check is a tick box with its label.
+    bool check(const char* label, bool* v);
+    // slider is the mixer's: a slim track filled up to a grab.
+    bool slider(const char* id, float* v, float lo, float hi, float width, ImU32 fill);
 
     Platform* plat_;
     State state_;
@@ -258,6 +283,11 @@ private:
     double toastAt_ = -10;
     float captionH_ = 0, captionButtonsX_ = 0;
     double now_ = 0;
+    // Things easing (hovers, popups fading in): their values by id, and
+    // whether any is still on its way this frame.
+    std::unordered_map<ImGuiID, float> eased_;
+    bool moving_ = false;
+    double emptySince_ = -1;  // when the start screen came up, for its entrance
 };
 
 }  // namespace fw

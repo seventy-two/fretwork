@@ -21,6 +21,7 @@ struct ViewStyle {
     float boldSize = 12;
     ImFont* music = nullptr;  // Bravura
     float scale = 1;
+    float glow = 0;  // how much light the playing line and section names give off: 0 none, 1 full (dark themes)
 };
 
 // Where editing is: a beat of a voice, on a string.
