@@ -45,6 +45,10 @@ struct Label {
 
 const ImVec4 kWhite(1, 1, 1, 1), kBlack(0, 0, 0, 1);
 
+// A palm-muted note's strike is this much as bright as an open one's: a
+// thud, not a ring.
+const float kMuteLight = 0.45f;
+
 // How brightly a strike still shows, `age` seconds after it: all of it
 // at first, gone in about a third of a second.
 float flashOf(double age) { return age < 0 || age > 0.4 ? 0.0f : std::exp(float(-age) / 0.1f); }
@@ -55,10 +59,35 @@ std::vector<float> flashes(const std::vector<Item>& items, int strings) {
     std::vector<float> f(size_t(strings + 1), 0);
     for (const Item& it : items) {
         if (it.t > 0 || it.g->grace) continue;
-        float v = flashOf(-it.t) * (it.g->legato ? 0.6f : 1.0f) * (it.g->ghost ? 0.5f : 1.0f);
+        float v = flashOf(-it.t) * (it.g->legato ? 0.6f : 1.0f) * (it.g->ghost ? 0.5f : 1.0f) * (it.g->palmMute ? kMuteLight : 1.0f);
         f[size_t(it.g->string)] = std::max(f[size_t(it.g->string)], v);
     }
     return f;
+}
+
+// A palm-muted stretch of a string in view, from a time to a time ahead
+// of the hit line: from a muted note on to the next, or at the end of the
+// stretch over most of that note's own length, where it's `closed`.
+struct Mute {
+    double a, b;
+    const Gem* g;
+    bool closed;
+};
+
+std::vector<Mute> mutesOf(const std::vector<Item>& items, double now, double from, double to, double loopEnd = 1e18) {
+    std::vector<Mute> out;
+    for (const Item& it : items) {
+        const Gem& g = *it.g;
+        if (!g.palmMute || g.grace) continue;
+        double len = g.muteEnd - g.sec;
+        double end = std::min(it.t + (g.muteJoins ? len : len * 0.8), loopEnd + it.o - now);
+        double a = std::max(from, it.t), b = std::min(to, end);
+        // The last of a struck note's own stretch is only a scrap at the
+        // hit line, where the note has its jaws anyway.
+        if (!g.muteJoins && it.t <= from && b - a < 0.03 * (to - from)) continue;
+        if (b > a) out.push_back({a, b, &g, !g.muteJoins && end <= to});
+    }
+    return out;
 }
 
 // The light behind the highway, where it runs off into the distance.
@@ -68,10 +97,57 @@ void backdrop(ImDrawList* dl, ImVec2 centre, float rx, float ry, Theme theme) {
     fx::Glow(dl, centre, rx, ry, U32(PaletteOf(theme).accent, theme == Theme::Light ? 0.07f : 0.13f));
 }
 
-// A note's body: the colour lit from above, when it's tall enough to show.
-void gemFill(ImDrawList* dl, ImVec2 a, ImVec2 b, ImVec4 fill, float alpha, float k) {
-    if (b.y - a.y < 5 * k) dl->AddRectFilled(a, b, U32(fill, alpha));
-    else fx::VGradient(dl, a, b, U32(mix(fill, kWhite, 0.2f), alpha), U32(mix(fill, kBlack, 0.1f), alpha));
+// A note's outline: top left, top right, bottom right, bottom left. Not
+// always a rectangle: on the fretboard it leans with the neck.
+struct Quad {
+    ImVec2 p[4];
+};
+
+Quad rectQ(ImVec2 a, ImVec2 b) { return Quad{{a, ImVec2(b.x, a.y), b, ImVec2(a.x, b.y)}}; }
+
+// A point in a quad: u across it from its left, v down it from its top,
+// each 0 to 1 (or a little beyond, for something beside it).
+ImVec2 inQ(const Quad& q, float u, float v) {
+    ImVec2 t(q.p[0].x + (q.p[1].x - q.p[0].x) * u, q.p[0].y + (q.p[1].y - q.p[0].y) * u);
+    ImVec2 b(q.p[3].x + (q.p[2].x - q.p[3].x) * u, q.p[3].y + (q.p[2].y - q.p[3].y) * u);
+    return ImVec2(t.x + (b.x - t.x) * v, t.y + (b.y - t.y) * v);
+}
+
+// A part of a quad, from (u0, v0) to (u1, v1).
+Quad partQ(const Quad& q, float u0, float v0, float u1, float v1) { return Quad{{inQ(q, u0, v0), inQ(q, u1, v0), inQ(q, u1, v1), inQ(q, u0, v1)}}; }
+
+void fillQ(ImDrawList* dl, const Quad& q, ImU32 col) { dl->AddQuadFilled(q.p[0], q.p[1], q.p[2], q.p[3], col); }
+void lineQ(ImDrawList* dl, const Quad& q, ImU32 col, float th) { dl->AddPolyline(q.p, 4, col, ImDrawFlags_Closed, th); }
+
+// How a note's body is drawn. Light says how it sounds: a picked note has
+// a bright top edge, one that isn't picked has none, and a palm-muted one
+// is matt, with no shine at all.
+struct GemLook {
+    ImVec4 fill;    // its string's colour, or grey for a dead note
+    ImVec4 hollow;  // an open string's middle
+    float alpha = 1;
+    float h = 0;     // its height in pixels: small ones get less detail
+    float line = 1;  // an open string's outline, in pixels
+    bool open = false, plain = false, picked = true, mute = false;
+    float pop = 0;  // how fresh its strike is, 1 fading to 0: it's lit white for a moment
+};
+
+void gemBody(ImDrawList* dl, const Quad& q, const GemLook& l, float k) {
+    if (l.open) {
+        // Open strings: hollow, the string's colour round a dark middle.
+        fillQ(dl, q, U32(mix(l.hollow, l.fill, 0.5f * l.pop), 0.9f * l.alpha));
+        lineQ(dl, q, U32(mix(l.fill, kWhite, 0.5f * l.pop), l.alpha), l.line);
+        return;
+    }
+    const float a = (l.plain ? 0.8f : 1.0f) * l.alpha;
+    const ImVec4 fill = mix(l.fill, kWhite, 0.55f * l.pop);
+    // Lit from above, when it's big enough to show.
+    if (l.h < 5 * k) fillQ(dl, q, U32(fill, a));
+    else if (l.mute) fx::QuadGradient(dl, q.p[0], q.p[1], q.p[2], q.p[3], U32(fill, a), U32(mix(fill, kBlack, 0.14f), a));
+    else fx::QuadGradient(dl, q.p[0], q.p[1], q.p[2], q.p[3], U32(mix(fill, kWhite, 0.22f), a), U32(mix(fill, kBlack, 0.12f), a));
+    if (l.plain || l.h < 3 * k) return;
+    // Picked notes have a lighter top edge, for a little depth.
+    if (l.picked && !l.mute) fillQ(dl, partQ(q, 0, 0, 1, 0.14f), U32(mix(fill, kWhite, 0.5f), l.alpha));
 }
 
 }  // namespace
@@ -244,11 +320,26 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         }
     }
 
+    // Palm mutes: the muted stretch of a string is a channel, a shade
+    // darker than the staff, between two rails in the string's colour
+    // that run from the first muted note to where the mute lets go.
+    // A muted note is a little less tall, so there's ground to see
+    // between it and its jaws.
+    const float railAt = gh / 2 + std::max(1 * k, row * 0.04f), railW = std::max(1 * k, row * 0.03f), muteH = 0.8f;
+    for (const Mute& m : mutesOf(items, d.now, 0, d.ahead, loop ? d.selB : 1e18)) {
+        ImVec4 c = LaneColour(m.g->string, n, d.theme);
+        float y = yOf(m.g->string), xa = xOf(m.a), xb = xOf(m.b);
+        dl->AddRectFilled(ImVec2(xa, y - railAt), ImVec2(xb, y + railAt), IM_COL32(0, 0, 0, int(255 * (light ? 0.07f : 0.26f))));
+        for (float side : {-1.0f, 1.0f}) dl->AddRectFilled(ImVec2(xa, y + side * railAt - railW / 2), ImVec2(xb, y + side * railAt + railW / 2), U32(c, 0.8f));
+        if (m.closed) dl->AddRectFilled(ImVec2(xb - railW, y - railAt - railW), ImVec2(xb, y + railAt + railW), U32(c, 0.8f));
+    }
+
     // Sustains, along their string.
     for (size_t i = 0; i < items.size(); i++) {
         const Item& it = items[i];
         const Gem& g = *it.g;
-        if (it.end - it.t < 0.2 || g.dead || g.grace) continue;
+        // A palm-muted note doesn't ring: its channel shows how long it's held.
+        if (it.end - it.t < 0.2 || g.dead || g.grace || g.palmMute) continue;
         double a = std::max(0.0, it.t), b = std::min(d.ahead, it.end);
         if (b <= a) continue;
         ImVec4 c = LaneColour(g.string, n, d.theme);
@@ -309,12 +400,7 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
 
     // The play line, with a soft light round it; a string just struck
     // flashes in its frame there.
-    std::vector<float> flash(size_t(n + 1), 0);
-    for (const Item& it : items) {
-        if (it.t > 0 || it.g->grace) continue;
-        float f = flashOf(-it.t) * (it.g->legato ? 0.6f : 1.0f) * (it.g->ghost ? 0.5f : 1.0f);
-        flash[size_t(it.g->string)] = std::max(flash[size_t(it.g->string)], f);
-    }
+    const std::vector<float> flash = flashes(items, n);
     if (!light) fx::GlowV(dl, hitX, top - 10 * k, bottom + 10 * k, 14 * k, U32(pal.accent, 0.22f));
     dl->AddRectFilled(ImVec2(hitX - 1.5f * k, top - 10 * k), ImVec2(hitX + 1.5f * k, bottom + 10 * k), U32(pal.accent));
     for (int s = 1; s <= n; s++) {
@@ -337,7 +423,7 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         const Item& it = items[idx];
         const Gem& g = *it.g;
         if (it.t > d.ahead + 0.1 || it.t < past) continue;
-        float w = width[idx], h = g.grace ? gh * 0.7f : gh;
+        float w = width[idx], h = g.grace ? gh * 0.7f : g.palmMute ? gh * muteH : gh;
         double t = it.t;
         float alpha = 1;
         bool lit = false;
@@ -362,17 +448,26 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
             a.y += h * 0.12f;
             b.y -= h * 0.12f;
         }
-        if (lit) fx::Halo(dl, a, b, 13 * k, U32(c, light ? 0.4f : 0.6f));  // struck: it glows
+        // Struck: it glows, a muted note much less. Otherwise it throws a
+        // little shadow on the staff.
+        if (lit) fx::Halo(dl, a, b, (g.palmMute ? 7 : 13) * k, U32(c, (light ? 0.4f : 0.6f) * (g.palmMute ? 0.55f : 1.0f)));
+        else if (alpha > 0.5f) dl->AddRectFilled(ImVec2(a.x + 1 * k, b.y), ImVec2(b.x + 1 * k, b.y + 2.5f * k), IM_COL32(0, 0, 0, int(255 * (light ? 0.14f : 0.4f) * alpha)));
         bool open = g.fret == 0 && !g.dead;
-        if (open) {
-            dl->AddRectFilled(a, b, U32(light ? pal.card : dark, 0.9f * alpha));
-            dl->AddRect(a, b, U32(fill, alpha), 0, 0, 2.5f * k);
-        } else {
-            gemFill(dl, a, b, fill, alpha, k);
-            if (!g.legato) dl->AddRectFilled(a, ImVec2(b.x, a.y + std::max(1.0f, h * 0.13f)), U32(mix(fill, ImVec4(1, 1, 1, 1), 0.45f), alpha));
-            if (g.palmMute) dl->AddRect(a, b, U32(dark, 0.7f * alpha), 0, 0, 2 * k);
-            if (g.tap) dl->AddRect(ImVec2(a.x - 2 * k, a.y - 2 * k), ImVec2(b.x + 2 * k, b.y + 2 * k), U32(pal.ink, alpha), 0, 0, 2 * k);
-        }
+        GemLook look;
+        look.fill = fill;
+        look.hollow = light ? pal.card : dark;
+        look.alpha = alpha;
+        look.h = b.y - a.y;
+        look.line = 2.5f * k;
+        look.open = open;
+        look.picked = !g.legato;
+        look.mute = g.palmMute;
+        if (lit) look.pop = flashOf(-it.t) * (g.palmMute ? kMuteLight : 1.0f);
+        gemBody(dl, rectQ(a, b), look, k);
+        if (!open && g.tap) dl->AddRect(ImVec2(a.x - 2 * k, a.y - 2 * k), ImVec2(b.x + 2 * k, b.y + 2 * k), U32(pal.ink, alpha), 0, 0, 2 * k);
+        // Palm muted: a jaw over and under it, where its string's rails run.
+        if (g.palmMute && !g.grace)
+            for (float side : {-1.0f, 1.0f}) dl->AddRectFilled(ImVec2(a.x, y + side * railAt - railW), ImVec2(b.x, y + side * railAt + railW), U32(mix(c, kWhite, 0.5f * look.pop), alpha));
         if (!g.repeat || lit) {
             float fs = (b.y - a.y) * (label(g, d).size() > 2 ? 0.78f : 0.9f);
             ImVec2 ts = ff->CalcTextSizeA(fs, 1e9f, 0, label(g, d).c_str());
@@ -391,7 +486,7 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
             ImVec2 ts = lf->CalcTextSizeA(12 * k, 1e9f, 0, g.mark.c_str());
             dl->AddText(lf, 12 * k, ImVec2(a.x - ts.x - 2 * k, a.y - ts.y * 0.55f), U32(mix(c, pal.text, 0.5f), alpha), g.mark.c_str());
         }
-        if (!g.detail.empty() && alpha > 0.5f) details.push_back({ImVec2(x, a.y), idx});
+        if (!g.detail.empty() && alpha > 0.5f) details.push_back({ImVec2(x, g.palmMute ? std::min(a.y, y - railAt - railW) : a.y), idx});
     }
     // What's done with each note, above it, nearest first; ones that would
     // run into the one before on the string are left out.
@@ -593,6 +688,10 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
     }
 
     Rounds rounds = roundsOf(d);
+    std::vector<Item> items = itemsInView(d, rounds, past);
+    const std::vector<Mute> mutes = mutesOf(items, d.now, 0, d.ahead, rounds.loop ? rounds.b : 1e18);
+    // How far off something is, for fading it: 1 at the hit line, less far away.
+    auto nearness = [&](double t, float least) { return 1 - (1 - least) * float(std::clamp(t / d.ahead, 0.0, 1.0)); };
 
     // The selection, shaded on the surface.
     if (d.selection) {
@@ -606,6 +705,17 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
                     dl->AddLine(ImVec2(P.X(-1, t), P.Y(t)), ImVec2(P.X(1, t), P.Y(t)), U32(pal.accent, 0.8f), 2.5f * k * P.Scale(t));
             }
         }
+    }
+
+    // Palm mutes: the muted stretch of a string's lane is a channel, a
+    // shade darker than the highway, between two rails (drawn below, over
+    // the lines across).
+    const float railAt = 0.86f / float(n);  // a rail's distance from its string, across the highway
+    for (const Mute& m : mutes) {
+        float x = across(m.g->string);
+        ImU32 shade = IM_COL32(0, 0, 0, int(255 * (light ? 0.08f : 0.36f)));
+        fx::QuadGradient(dl, ImVec2(P.X(x - railAt, m.b), P.Y(m.b)), ImVec2(P.X(x + railAt, m.b), P.Y(m.b)), ImVec2(P.X(x + railAt, m.a), P.Y(m.a)),
+                         ImVec2(P.X(x - railAt, m.a), P.Y(m.a)), fx::Fade(shade, nearness(m.b, 0.3f)), fx::Fade(shade, nearness(m.a, 0.3f)));
     }
 
     // Strings, down the middle of each lane, thicker low.
@@ -671,15 +781,28 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         dl->AddText(lf, fs, ImVec2(x + 12 * k * std::max(0.5f, sc), y + 1 * k), U32(pal.text, 0.3f + 0.6f * fade), buf);
     }
 
-    std::vector<Item> items = itemsInView(d, rounds, past);
     const ImVec4 dark = hex(0x111114);
     bool coming = false;
     std::vector<const Gem*> sounding = soundingOf(items, n, coming);
 
-    // Sustains first, under every gem.
+    // The rails of the palm mutes: they close where the mute lets go.
+    for (const Mute& m : mutes) {
+        ImVec4 c = LaneColour(m.g->string, n, d.theme);
+        float x = across(m.g->string);
+        ImU32 near = U32(c, 0.85f * nearness(m.a, 0.25f)), far = U32(c, 0.85f * nearness(m.b, 0.25f));
+        float wa = std::max(0.6f, laneW * 0.011f * P.Scale(m.a)), wb = std::max(0.6f, laneW * 0.011f * P.Scale(m.b));
+        for (float side : {-1.0f, 1.0f}) {
+            ImVec2 pa(P.X(x + side * railAt, m.a), P.Y(m.a)), pb(P.X(x + side * railAt, m.b), P.Y(m.b));
+            fx::QuadGradient(dl, ImVec2(pb.x - wb, pb.y), ImVec2(pb.x + wb, pb.y), ImVec2(pa.x + wa, pa.y), ImVec2(pa.x - wa, pa.y), far, near);
+        }
+        if (m.closed) dl->AddLine(ImVec2(P.X(x - railAt, m.b) - wb, P.Y(m.b)), ImVec2(P.X(x + railAt, m.b) + wb, P.Y(m.b)), far, std::max(1.0f, 2 * wb));
+    }
+
+    // Sustains first, under every gem. A palm-muted note has none: it
+    // doesn't ring, and its channel shows how long it's held.
     for (const auto& it : items) {
         const Gem& g = *it.g;
-        if (it.end - it.t < 0.22 || g.dead || g.grace) continue;
+        if (it.end - it.t < 0.22 || g.dead || g.grace || g.palmMute) continue;
         double a = std::max(0.0, it.t), b = std::min(d.ahead, it.end);
         if (b <= a) continue;
         ImVec4 c = LaneColour(g.string, n, d.theme);
@@ -758,28 +881,43 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
     std::vector<Label> labels;
     // room is the space up to the next gem on the string: crowded gems
     // get flatter rather than piling up, down to slivers far off.
-    auto gem = [&](const Gem& g, double t, float x, float y, float sc, float alpha, bool lit, float room) {
+    // pop is how fresh its strike is (1 just struck, fading to 0).
+    auto gem = [&](const Gem& g, double t, float x, float y, float sc, float alpha, bool lit, float room, float pop = 0) {
         ImVec4 c = LaneColour(g.string, n, d.theme);
         bool plain = g.repeat && !lit;  // no number: it's the one before again
-        float gw = baseW(g) * sc, gh = baseH * (g.grace ? 0.75f : plain ? 0.5f : 1.0f) * sc;
+        if (g.palmMute) pop *= kMuteLight;
+        const float swell = sc * (1 + 0.1f * pop);  // struck: it swells for a moment
+        float gw = baseW(g) * swell, gh = baseH * (g.grace ? 0.75f : plain ? 0.5f : 1.0f) * swell;
         gh = std::max(std::min(gh, room * 0.84f), std::min(gh, 2.5f * k));
         if (plain) gw *= 0.8f;
         ImVec2 a(x - gw / 2, y - gh / 2), b(x + gw / 2, y + gh / 2);
         bool open = g.fret == 0 && !g.dead;
         ImVec4 fill = g.dead ? mix(pal.muted, ImVec4(0.5f, 0.5f, 0.5f, 1), 0.3f) : c;
         if (g.ghost) alpha *= 0.55f;
-        if (lit) fx::Halo(dl, a, b, 16 * k * sc, U32(c, (light ? 0.4f : 0.6f) * alpha));  // struck: it glows
-        if (open) {
-            // Open strings: hollow, the string's colour round a dark middle.
-            dl->AddRectFilled(a, b, U32(light ? pal.card : dark, 0.9f * alpha));
-            dl->AddRect(a, b, U32(fill, alpha), 0, 0, std::clamp(3 * k * sc, 1.0f, std::max(1.0f, gh * 0.3f)));
-        } else {
-            gemFill(dl, a, b, fill, (plain ? 0.8f : 1.0f) * alpha, k);
-            // Picked notes have a lighter top edge, for a little depth.
-            if (!g.legato && !plain) dl->AddRectFilled(a, ImVec2(b.x, a.y + std::max(1.0f, gh * 0.14f)), U32(mix(fill, ImVec4(1, 1, 1, 1), 0.45f), alpha));
-            if (g.palmMute && gh > 6 * k) dl->AddRect(a, b, U32(dark, 0.7f * alpha), 0, 0, std::max(1.0f, 2 * k * sc));
-            // Tapped notes are ringed: they're the other hand's.
-            if (g.tap && gh > 6 * k) dl->AddRect(a, b, U32(pal.ink, alpha), 0, 0, std::max(1.5f, 2.5f * k * sc));
+        // Struck: it glows, a muted note much less. Coming: it throws a
+        // little shadow on the highway.
+        if (lit) fx::Halo(dl, a, b, (g.palmMute ? 9 : 16) * k * sc, U32(c, (light ? 0.4f : 0.6f) * (g.palmMute ? 0.55f : 1.0f) * alpha));
+        else if (gh > 6 * k) fx::VGradient(dl, ImVec2(a.x, b.y), ImVec2(b.x, b.y + gh * 0.32f), IM_COL32(0, 0, 0, int(255 * (light ? 0.16f : 0.38f) * alpha)), IM_COL32(0, 0, 0, 0));
+        GemLook look;
+        look.fill = fill;
+        look.hollow = light ? pal.card : dark;
+        look.alpha = alpha;
+        look.h = gh;
+        look.line = std::clamp(3 * k * sc, 1.0f, std::max(1.0f, gh * 0.3f));
+        look.open = open;
+        look.plain = plain;
+        look.picked = !g.legato;
+        look.mute = g.palmMute;
+        look.pop = pop;
+        gemBody(dl, rectQ(a, b), look, k);
+        // Tapped notes are ringed: they're the other hand's.
+        if (!open && g.tap && gh > 6 * k) dl->AddRect(a, b, U32(pal.ink, alpha), 0, 0, std::max(1.5f, 2.5f * k * sc));
+        // Palm muted: a jaw either side of it, where its lane's rails run.
+        float jaw = 0;
+        if (g.palmMute && !g.grace) {
+            float jx = railAt * P.halfW * sc, jw = std::max(1.0f, laneW * 0.02f * sc);
+            jaw = jx + jw;
+            for (float side : {-1.0f, 1.0f}) dl->AddRectFilled(ImVec2(x + side * jx - jw, a.y), ImVec2(x + side * jx + jw, b.y), U32(mix(c, kWhite, 0.5f * pop), alpha));
         }
         float fs = gh * (label(g, d).size() > 2 ? 0.78f : 0.92f);
         float textW = open ? std::min(gw, gh * 2.4f) : gw;
@@ -808,7 +946,7 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
             float ls = std::max(12 * k, 15 * k * sc);
             ImVec2 ts = lf->CalcTextSizeA(ls, 1e9f, 0, g.detail.c_str());
             bool beside = room < gh + ts.y + 4 * k;
-            ImVec2 at = beside ? ImVec2(b.x + 4 * k * sc, y - ts.y / 2) : ImVec2(x - ts.x / 2, a.y - ts.y - 2 * k * sc);
+            ImVec2 at = beside ? ImVec2(std::max(b.x, x + jaw) + 4 * k * sc, y - ts.y / 2) : ImVec2(x - ts.x / 2, a.y - ts.y - 2 * k * sc);
             labels.push_back({t, at, ts, ls, lc, &g.detail});
         }
     };
@@ -862,7 +1000,7 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
             const Gem& g = *it.g;
             if (it.t > 0 || sounding[size_t(g.string)] != &g || sameNext[size_t(g.string)] != onTop) continue;
             ImVec2 q = place(g, 0);
-            gem(g, 0, q.x, q.y, 1, 1, true, 1e9f);
+            gem(g, 0, q.x, q.y, 1, 1, true, 1e9f, flashOf(-it.t));
         }
     };
     struck(false);
@@ -1001,9 +1139,6 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
     // with the neck: half a width and height in the world, grown by `grow`
     // pixels, and its top cut down to `top` of its height (for its lit
     // edge). Top left, top right, bottom right, bottom left.
-    struct Quad {
-        ImVec2 p[4];
-    };
     auto quad = [&](float cx, float cy, double t, float hw, float hh, float sc, float grow = 0, float top = 1) {
         float g = grow / std::max(0.05f, sc);
         hw += g;
@@ -1011,8 +1146,6 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
         float y0 = cy + hh, y1 = cy + hh - 2 * hh * top;
         return Quad{{at(cx - hw, y0, t), at(cx + hw, y0, t), at(cx + hw, y1, t), at(cx - hw, y1, t)}};
     };
-    auto fillQ = [&](const Quad& q, ImU32 col) { dl->AddQuadFilled(q.p[0], q.p[1], q.p[2], q.p[3], col); };
-    auto lineQ = [&](const Quad& q, ImU32 col, float th) { dl->AddPolyline(q.p, 4, col, ImDrawFlags_Closed, th); };
     // A note's size at the wall. Notes that aren't picked are narrower,
     // so the ones to pick stand out.
     const float baseH = std::min(gap * 0.8f, fretW * 0.5f);
@@ -1024,6 +1157,11 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
         }
         return std::min(fretW * 0.8f, baseH * 2.4f) * (g.grace ? 0.65f : g.legato ? 0.8f : 1.0f);
     };
+
+    // A palm-muted note has a jaw either side of it: how far from its
+    // middle, and half how thick, in the world.
+    const float jawW = baseH * 0.055f;
+    auto railOf = [&](const Gem& g) { return baseW(g) / 2 + baseH * 0.2f; };
 
     Rounds rounds = roundsOf(d);
     std::vector<Span> spans = handSpans(d, rounds, past);
@@ -1286,15 +1424,42 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
             ImVec4 c = LaneColour(g.string, n, d.theme);
             Camera::Point p = proj(xOf(g), heightOf(g.string), 0);
             float nearness = 1 - float(it.t / reach);
-            lineQ(quad(xOf(g), heightOf(g.string), 0, baseW(g) / 2, baseH / 2, p.scale, 3 * k), U32(c, 0.15f + 0.8f * nearness * nearness),
+            lineQ(dl, quad(xOf(g), heightOf(g.string), 0, baseW(g) / 2, baseH / 2, p.scale, 3 * k), U32(c, 0.15f + 0.8f * nearness * nearness),
                   (1.5f + 1.5f * nearness) * k);
+            // A palm-muted note's frame has its jaws already.
+            if (g.palmMute)
+                for (float side : {-1.0f, 1.0f})
+                    fillQ(dl, quad(xOf(g) + side * railOf(g), heightOf(g.string), 0, jawW, baseH / 2, p.scale, 3 * k), U32(c, 0.15f + 0.8f * nearness * nearness));
         }
     }
 
-    // Sustains first, under every gem: a ribbon at the string's height.
+    // Palm mutes: two rails in the string's colour run back from a muted
+    // note, either side of it at its string's height, to the next muted
+    // note or to where the mute lets go, where they close.
+    for (const Mute& m : mutesOf(items, d.now, 0, d.ahead, rounds.loop ? rounds.b : 1e18)) {
+        const Gem& g = *m.g;
+        ImVec4 c = LaneColour(g.string, n, d.theme);
+        float x = xOf(g), y = heightOf(g.string), off = railOf(g);
+        Camera::Point la = proj(x - off, y, m.a), lb = proj(x - off, y, m.b), ra = proj(x + off, y, m.a), rb = proj(x + off, y, m.b);
+        const float fa = 1 - 0.6f * float(m.a / d.ahead), fb = 1 - 0.6f * float(m.b / d.ahead);
+        ImU32 near = U32(c, 0.85f * fa), far = U32(c, 0.85f * fb);
+        float wa = std::max(0.8f, jawW * 0.7f * la.scale), wb = std::max(0.8f, jawW * 0.7f * lb.scale);
+        // Between them a band of the string's colour, faint, so the stretch
+        // reads as one thing even where its rails are a pixel wide; fainter
+        // still for a chord's, which lie one over another, and an open
+        // string's, which is as wide as the hand.
+        const float band = g.chord || g.fret == 0 ? 0.06f : 0.15f;
+        fx::QuadGradient(dl, ImVec2(lb.x, lb.y), ImVec2(rb.x, rb.y), ImVec2(ra.x, ra.y), ImVec2(la.x, la.y), U32(c, band * fb), U32(c, band * fa));
+        fx::QuadGradient(dl, ImVec2(lb.x - wb, lb.y), ImVec2(lb.x + wb, lb.y), ImVec2(la.x + wa, la.y), ImVec2(la.x - wa, la.y), far, near);
+        fx::QuadGradient(dl, ImVec2(rb.x - wb, rb.y), ImVec2(rb.x + wb, rb.y), ImVec2(ra.x + wa, ra.y), ImVec2(ra.x - wa, ra.y), far, near);
+        if (m.closed) dl->AddLine(ImVec2(lb.x, lb.y), ImVec2(rb.x, rb.y), far, std::max(1.0f, 2 * wb));
+    }
+
+    // Sustains first, under every gem: a ribbon at the string's height
+    // (none for a palm-muted note, which doesn't ring).
     for (const auto& it : items) {
         const Gem& g = *it.g;
-        if (it.end - it.t < 0.22 || g.dead || g.grace) continue;
+        if (it.end - it.t < 0.22 || g.dead || g.grace || g.palmMute) continue;
         // A chord strummed again soon needn't be tied to its last strum
         // by six more lines.
         if (g.repeat && g.chord && it.end - it.t < 0.6) continue;
@@ -1371,30 +1536,38 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
         bool open = g.fret == 0 && !g.dead;
         ImVec4 fill = g.dead ? mix(pal.muted, ImVec4(0.5f, 0.5f, 0.5f, 1), 0.3f) : c;
         if (g.ghost) alpha *= 0.55f;
-        if (lit) {  // struck: it glows on its string, and a ring of light spreads from it
-            const float f = flare;
-            fillQ(shape(16 * k), U32(c, 0.07f * alpha));
-            fillQ(shape(10 * k), U32(c, 0.14f * alpha));
-            fillQ(shape(5 * k), U32(c, 0.28f * alpha));
-            if (f > 0.03f) lineQ(shape((6 + 22 * (1 - f)) * k), U32(mix(c, light ? black : white, 0.3f), 0.8f * f * alpha), std::max(1.0f, 2.5f * k * f));
+        if (lit) {  // struck: it glows on its string, and a ring of light spreads from it; a muted note much less
+            const float f = flare, m = g.palmMute ? 0.5f : 1.0f;
+            if (!g.palmMute) fillQ(dl, shape(16 * k), U32(c, 0.07f * alpha));
+            fillQ(dl, shape(10 * k), U32(c, 0.14f * m * alpha));
+            fillQ(dl, shape(5 * k), U32(c, 0.28f * m * alpha));
+            if (f > 0.03f && !g.palmMute) lineQ(dl, shape((6 + 22 * (1 - f)) * k), U32(mix(c, light ? black : white, 0.3f), 0.8f * f * alpha), std::max(1.0f, 2.5f * k * f));
         }
         Quad body = shape();
-        if (open) {
-            // Open strings: hollow, the string's colour round a dark middle.
-            fillQ(body, U32(light ? pal.card : dark, 0.9f * alpha));
-            lineQ(body, U32(fill, alpha), std::clamp(3 * k * sc, 1.0f, std::max(1.0f, gh * 0.3f)));
-        } else {
-            // Lit from above, when it's big enough to show.
-            const float ba = (plain ? 0.8f : 1.0f) * alpha;
-            if (gh > 6 * k) fx::QuadGradient(dl, body.p[0], body.p[1], body.p[2], body.p[3], U32(mix(fill, white, 0.2f), ba), U32(mix(fill, black, 0.1f), ba));
-            else fillQ(body, U32(fill, ba));
-            // Picked notes have a lighter top edge, for a little depth.
-            if (!g.legato && !plain && gh > 3 * k) fillQ(shape(0, 0.14f), U32(mix(fill, white, 0.45f), alpha));
+        GemLook look;
+        look.fill = fill;
+        look.hollow = light ? pal.card : dark;
+        look.alpha = alpha;
+        look.h = gh;
+        look.line = std::clamp(3 * k * sc, 1.0f, std::max(1.0f, gh * 0.3f));
+        look.open = open;
+        look.plain = plain;
+        look.picked = !g.legato;
+        look.mute = g.palmMute;
+        look.pop = flare * (g.palmMute ? kMuteLight : 1.0f);
+        gemBody(dl, body, look, k);
+        if (!open) {
             // A rim, so gems one behind another keep their edges.
-            if (gh > 8 * k) lineQ(body, U32(mix(fill, light ? black : white, light ? 0.25f : 0.3f), alpha), std::max(1.0f, 1.2f * k * std::min(1.0f, sc)));
-            if (g.palmMute && gh > 6 * k) lineQ(body, U32(dark, 0.7f * alpha), std::max(1.0f, 2 * k * sc));
+            if (gh > 8 * k) lineQ(dl, body, U32(mix(fill, light ? black : white, light ? 0.25f : 0.3f), alpha), std::max(1.0f, 1.2f * k * std::min(1.0f, sc)));
             // Tapped notes are ringed: they're the other hand's.
-            if (g.tap && gh > 6 * k) lineQ(shape(2 * k), U32(pal.ink, alpha), std::max(1.5f, 2.5f * k * sc));
+            if (g.tap && gh > 6 * k) lineQ(dl, shape(2 * k), U32(pal.ink, alpha), std::max(1.5f, 2.5f * k * sc));
+        }
+        // Palm muted: a jaw either side of it, where its rails run.
+        float jaw = 0;
+        if (g.palmMute && !g.grace) {
+            jaw = (railOf(g) + jawW) * sc - gw / 2;
+            for (float side : {-1.0f, 1.0f})
+                fillQ(dl, quad(wx + side * railOf(g), wy, t, jawW, gh / ws / 2, ws), U32(mix(c, white, 0.5f * look.pop), alpha));
         }
         float fs = gh * (label(g, d).size() > 2 ? 0.78f : 0.92f);
         float textW = open ? std::min(gw, gh * 2.4f) : gw;
@@ -1406,7 +1579,7 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
         ImU32 lc = U32(mix(c, pal.text, 0.45f), alpha);
         // How it's reached, to its left, or on the side its wire doesn't
         // come in from.
-        float right = b.x;
+        float right = b.x + std::max(0.0f, jaw);
         if (!g.mark.empty() && gh >= 12 * k) {
             float ms = std::clamp(gh * 0.62f, 12 * k, 22 * k);
             ImVec2 ts = lf->CalcTextSizeA(ms, 1e9f, 0, g.mark.c_str());

@@ -69,7 +69,10 @@ for next time, with your settings. Saving downloads the `.gp`.
   notes that aren't picked (hammer-ons, pull-offs, slides, taps) are
   narrower and wired to the note before, a note or chord struck again is
   left plain so the changes stand out, each move of the fretting hand is
-  marked, and thick runs are spread out. A loop comes round again at its
+  marked, and thick runs are spread out. A palm-muted stretch runs in a
+  darker channel between two rails in its string's colour, with no shine
+  and no ringing tail, so chugs and the open notes between them can be
+  told apart at a glance. A loop comes round again at its
   end; the wheel moves a beat. View (top right) sets how far ahead it
   shows (Ctrl+wheel), the scroll's speed, the perspective and which way
   round the strings go; an eight-string split over two seven-string
