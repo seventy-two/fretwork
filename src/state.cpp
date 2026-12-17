@@ -39,7 +39,7 @@ State LoadState(const std::string& path) {
     s.metronome = j.value("metronome", false);
     s.countIn = j.value("countIn", false);
     s.mixerOpen = j.value("mixerOpen", false);
-    s.fretboard = j.value("fretboard", false);
+    s.highwayStyle = std::clamp(j.value("highwayStyle", j.value("fretboard", false) ? 1 : 0), 0, 2);
     s.masterVolume = std::clamp(j.value("masterVolume", 0.9f), 0.0f, 1.0f);
     if (j.contains("recent") && j["recent"].is_array())
         for (const auto& r : j["recent"])
@@ -103,7 +103,7 @@ void SaveState(const State& s, const std::string& path) {
     j["metronome"] = s.metronome;
     j["countIn"] = s.countIn;
     j["mixerOpen"] = s.mixerOpen;
-    j["fretboard"] = s.fretboard;
+    j["highwayStyle"] = s.highwayStyle;
     j["masterVolume"] = s.masterVolume;
     j["recent"] = s.recent;
     j["window"] = {{"x", s.windowX}, {"y", s.windowY}, {"w", s.windowW}, {"h", s.windowH}, {"maximised", s.maximised}};

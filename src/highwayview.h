@@ -22,6 +22,9 @@ struct HighwayDraw {
     // notes at their fret across the highway and their string's height
     // above it. The frets shown, between these fret wires (0 the nut).
     bool fretboard = false;
+    // Scroll style, as in a classic rhythm game: a flat tab staff, the
+    // notes coming in from the right to a still play line on the left.
+    bool scroll = false;
     float fretLo = 0, fretHi = 6;
     ImFont* fret = nullptr;
     ImFont* fretLarge = nullptr;  // the same, made at a large size, for numbers near the hit line

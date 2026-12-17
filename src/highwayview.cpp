@@ -53,6 +53,309 @@ ImVec4 LaneColour(int string, int strings, Theme theme) {
     return v;
 }
 
+namespace {
+
+// The scrolling style: a tab staff, highest string at the top, the song
+// coming in from the right to a still play line on the left.
+void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
+    const Palette& pal = PaletteOf(d.theme);
+    const float k = d.k;
+    const Highway& hw = *d.hw;
+    const int n = hw.strings;
+    const bool light = d.theme == Theme::Light;
+    ImFont* lf = d.label ? d.label : ImGui::GetFont();
+    ImFont* ff = d.fret ? d.fret : ImGui::GetFont();
+    const ImVec4 dark = hex(0x111114);
+
+    // The staff: rows as tall as fit, the play line a fifth of the way in.
+    const float topRoom = 64 * k, bottomRoom = 40 * k;
+    const float row = std::clamp((size.y - topRoom - bottomRoom) / float(n), 24 * k, 62 * k);
+    const float staffH = row * float(n - 1);
+    const float y0 = pos.y + topRoom + std::max(0.0f, (size.y - topRoom - bottomRoom - staffH) / 2);
+    auto yOf = [&](int s) { return y0 + row * float(n - s); };  // string n (the highest) at the top
+    const float left = pos.x + 56 * k, right = pos.x + size.x - 16 * k;
+    const float hitX = pos.x + std::clamp(size.x * 0.18f, 120 * k, 300 * k);
+    const double past = -(hitX - left) / std::max(1.0f, right - hitX) * d.ahead;
+    const float pps = (right - hitX) / float(d.ahead);  // pixels a second
+    auto xOf = [&](double t) { return hitX + float(t) * pps; };
+    const float top = yOf(n) - row * 0.6f, bottom = yOf(1) + row * 0.6f;
+
+    // Times to draw, as the other styles: a loop comes round again.
+    std::vector<double> offsets{0};
+    bool loop = d.looping && d.selection && d.selB > d.selA + 0.05;
+    if (loop) {
+        double len = d.selB - d.selA;
+        for (int i = 1; i < 16 && i * len < d.ahead + len; i++) offsets.push_back(i * len);
+    }
+    auto inLoop = [&](double sec) { return !loop || (sec >= d.selA - 1e-6 && sec < d.selB - 1e-6); };
+
+    // The staff's ground, and the selection on it.
+    ImVec4 surf = light ? mix(pal.card, ImVec4(0, 0, 0, 1), 0.04f) : mix(pal.paper, ImVec4(1, 1, 1, 1), d.theme == Theme::Oled ? 0.06f : 0.045f);
+    dl->AddRectFilled(ImVec2(left, top), ImVec2(right, bottom), U32(surf));
+    if (d.selection)
+        for (double o : offsets) {
+            double a = std::max(past, d.selA + o - d.now), b = std::min(d.ahead, d.selB + o - d.now);
+            if (b > a) dl->AddRectFilled(ImVec2(xOf(a), top), ImVec2(xOf(b), bottom), U32(pal.select, 0.6f));
+            if (loop && o > 0) {
+                double t = d.selA + o - d.now;
+                if (t > past && t < d.ahead) dl->AddLine(ImVec2(xOf(t), top - 6 * k), ImVec2(xOf(t), bottom + 6 * k), U32(pal.accent, 0.8f), 2.5f * k);
+            }
+        }
+    // Past the play line it dims.
+    dl->AddRectFilled(ImVec2(left, top), ImVec2(hitX, bottom), U32(pal.paper, 0.45f));
+
+    // Strings, thicker low, with their names at the left.
+    for (int s = 1; s <= n; s++) {
+        ImVec4 c = LaneColour(s, n, d.theme);
+        dl->AddLine(ImVec2(left, yOf(s)), ImVec2(right, yOf(s)), U32(c, 0.45f), (1.0f + 0.3f * float(n - s)) * k);
+        int pitch = hw.tuning[size_t(s - 1)];
+        const char* name = kNames[((pitch % 12) + 12) % 12];
+        ImVec2 ts = lf->CalcTextSizeA(15 * k, 1e9f, 0, name);
+        dl->AddText(lf, 15 * k, ImVec2(left - ts.x - 12 * k, yOf(s) - ts.y / 2), U32(c, 0.9f), name);
+    }
+
+    // Bar and beat lines, bar numbers and sections over them, chord names
+    // and hand positions above the staff.
+    float labelY = top - 22 * k, chordY = top - 44 * k;
+    float lastRight = -1e9f;
+    for (double o : offsets) {
+        double lo = d.now - o + past, hi = d.now - o + d.ahead;
+        auto it = std::lower_bound(hw.lines.begin(), hw.lines.end(), lo, [](const HighwayLine& l, double v) { return l.sec < v; });
+        for (; it != hw.lines.end() && it->sec <= hi; ++it) {
+            if (!inLoop(it->sec)) continue;
+            float x = xOf(it->sec + o - d.now);
+            if (it->barStart) {
+                dl->AddLine(ImVec2(x, top), ImVec2(x, bottom), U32(pal.staff, 0.95f), 2 * k);
+                char buf[16];
+                std::snprintf(buf, sizeof buf, "%d", it->bar + 1);
+                dl->AddText(lf, 13 * k, ImVec2(x + 4 * k, top - 17 * k), U32(pal.muted), buf);
+                if (!it->section.empty()) {
+                    ImVec2 ts = lf->CalcTextSizeA(16 * k, 1e9f, 0, it->section.c_str());
+                    float sx = std::max(x + 30 * k, lastRight + 8 * k);
+                    dl->AddText(lf, 16 * k, ImVec2(sx, chordY - 4 * k), U32(pal.accent), it->section.c_str());
+                    lastRight = sx + ts.x;
+                }
+            } else {
+                dl->AddLine(ImVec2(x, top), ImVec2(x, bottom), U32(pal.staff, 0.3f), 1 * k);
+            }
+        }
+        auto ct = std::lower_bound(hw.chords.begin(), hw.chords.end(), lo, [](const HighwayChord& c, double v) { return c.sec < v; });
+        for (; ct != hw.chords.end() && ct->sec <= hi; ++ct)
+            if (inLoop(ct->sec)) dl->AddText(lf, 16 * k, ImVec2(xOf(ct->sec + o - d.now) - 4 * k, labelY - 4 * k), U32(pal.text, 0.9f), ct->name.c_str());
+        for (size_t i = 0; i < hw.positions.size(); i++) {
+            const HandPosition& hp = hw.positions[i];
+            if (hp.sec < lo || hp.sec > hi || !inLoop(hp.sec) || (i > 0 && hw.positions[i - 1].fret == hp.fret)) continue;
+            char buf[16];
+            std::snprintf(buf, sizeof buf, "%dfr", hp.fret);
+            float x = xOf(hp.sec + o - d.now);
+            ImVec2 ts = lf->CalcTextSizeA(13 * k, 1e9f, 0, buf);
+            dl->AddText(lf, 13 * k, ImVec2(x - ts.x / 2, bottom + 6 * k), U32(pal.accent, 0.85f), buf);
+        }
+    }
+
+    // The notes in view.
+    std::vector<Item> items;
+    for (double o : offsets) {
+        double lo = d.now - o + past - hw.longest, hi = d.now - o + d.ahead + 0.2;
+        auto it = std::lower_bound(hw.gems.begin(), hw.gems.end(), lo, [](const Gem& g, double v) { return g.sec < v; });
+        for (; it != hw.gems.end() && it->sec <= hi; ++it) {
+            if (!inLoop(it->sec)) continue;
+            double t = it->sec + o - d.now, e = std::min(it->endSec, loop ? d.selB : it->endSec) + o - d.now;
+            if (e < past && t < past) continue;
+            items.push_back({t, e, o, &*it});
+        }
+    }
+    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.t < b.t; });
+
+    // What's sounding on each string now.
+    std::vector<int> sounding(size_t(n + 1), -1);
+    for (size_t i = 0; i < items.size(); i++)
+        if (items[i].t <= 0.0 && (items[i].end > 0.0 || items[i].t > -0.08)) sounding[size_t(items[i].g->string)] = int(i);
+
+    const float gh = row * 0.74f, baseW = std::max(gh * 1.25f, 30 * k);
+    // Each note's width: no wider than the gap to the next on its string.
+    std::vector<float> width(items.size(), baseW);
+    std::vector<double> nextT(items.size(), 1e9);  // when the next note on the same string comes
+    {
+        std::vector<int> lastOn(size_t(n + 1), -1);
+        for (size_t i = 0; i < items.size(); i++) {
+            int s = items[i].g->string;
+            if (items[i].g->grace) {
+                width[i] = baseW * 0.55f;
+                continue;
+            }
+            if (lastOn[size_t(s)] >= 0) {
+                size_t j = size_t(lastOn[size_t(s)]);
+                float gap = float(items[i].t - items[j].t) * pps;
+                width[j] = std::min(width[j], std::max(6 * k, gap - 3 * k));
+                nextT[j] = items[i].t;
+            }
+            lastOn[size_t(s)] = int(i);
+        }
+    }
+
+    // Sustains, along their string.
+    for (size_t i = 0; i < items.size(); i++) {
+        const Item& it = items[i];
+        const Gem& g = *it.g;
+        if (it.end - it.t < 0.2 || g.dead || g.grace) continue;
+        double a = std::max(0.0, it.t), b = std::min(d.ahead, it.end);
+        if (b <= a) continue;
+        ImVec4 c = LaneColour(g.string, n, d.theme);
+        float y = yOf(g.string), th = gh * 0.32f;
+        if (!g.vibrato) {
+            dl->AddRectFilled(ImVec2(xOf(a), y - th / 2), ImVec2(xOf(b), y + th / 2), U32(c, g.ghost ? 0.25f : 0.45f));
+        } else {
+            std::vector<ImVec2> pts;
+            int steps = std::max(4, int((xOf(b) - xOf(a)) / (3 * k)));
+            for (int j = 0; j <= steps; j++) {
+                float x = xOf(a) + (xOf(b) - xOf(a)) * float(j) / float(steps);
+                float wob = std::sin((x - hitX + float(d.now) * pps) * 0.12f / k) * th * 0.6f;
+                pts.push_back(ImVec2(x, y + wob));
+            }
+            dl->AddPolyline(pts.data(), int(pts.size()), U32(c, 0.7f), 0, std::max(1.5f, th * 0.55f));
+        }
+    }
+
+    // Legato: a wire from the note it comes from.
+    for (const auto& it : items) {
+        const Gem& g = *it.g;
+        if (!g.legato || g.from < 0 || g.from >= int(hw.gems.size())) continue;
+        const Gem& f = hw.gems[size_t(g.from)];
+        float xa = xOf(f.sec + it.o - d.now), xb = xOf(it.t);
+        if (xb < left || xa > right) continue;
+        float ya = yOf(f.string), yb = yOf(g.string);
+        ImVec4 c = LaneColour(g.string, n, d.theme);
+        ImVec2 mid((xa + xb) / 2, std::min(ya, yb) - row * 0.45f);
+        dl->AddBezierQuadratic(ImVec2(xa, ya - gh * 0.3f), mid, ImVec2(xb, yb - gh * 0.3f), U32(c, it.t < 0 ? 0.3f : 0.7f), 1.6f * k);
+    }
+
+    // Chords: a frame round the notes struck together.
+    for (size_t i = 0; i < items.size();) {
+        size_t j = i;
+        int lo = 99, hi = 0;
+        float w = baseW;
+        while (j < items.size() && std::fabs(items[j].t - items[i].t) < 1e-4) {
+            if (!items[j].g->grace) {
+                lo = std::min(lo, items[j].g->string);
+                hi = std::max(hi, items[j].g->string);
+                w = std::min(w, width[j]);
+            }
+            j++;
+        }
+        double t = items[i].t;
+        if (hi > lo && t > past && t <= d.ahead) {
+            float x = xOf(t), pad = 4 * k;
+            float fade = t < 0 ? 0.4f : 1;
+            ImVec2 a(x - w / 2 - pad, yOf(hi) - gh / 2 - pad), b(x + w / 2 + pad, yOf(lo) + gh / 2 + pad);
+            dl->AddRectFilled(a, b, U32(pal.ink, 0.07f * fade));
+            dl->AddRect(a, b, U32(pal.ink, 0.4f * fade), 0, 0, 1.2f * k);
+        }
+        i = j;
+    }
+
+    // The play line.
+    dl->AddRectFilled(ImVec2(hitX - 1.5f * k, top - 10 * k), ImVec2(hitX + 1.5f * k, bottom + 10 * k), U32(pal.accent));
+    for (int s = 1; s <= n; s++) {
+        ImVec4 c = LaneColour(s, n, d.theme);
+        float y = yOf(s), hw2 = baseW / 2 + 3 * k, hh = gh / 2 + 3 * k;
+        dl->AddRect(ImVec2(hitX - hw2, y - hh), ImVec2(hitX + hw2, y + hh), U32(c, sounding[size_t(s)] >= 0 ? 0.95f : 0.35f), 0, 0, 1.5f * k);
+    }
+
+    // The notes, furthest first so nearer ones lie on top.
+    std::vector<float> detailEnd(size_t(n + 1), -1e9f);
+    std::vector<std::pair<ImVec2, size_t>> details;  // drawn after, over the notes
+    for (size_t idx = items.size(); idx-- > 0;) {
+        const Item& it = items[idx];
+        const Gem& g = *it.g;
+        if (it.t > d.ahead + 0.1 || it.t < past) continue;
+        float w = width[idx], h = g.grace ? gh * 0.7f : gh;
+        double t = it.t;
+        float alpha = 1;
+        bool lit = false;
+        if (t <= 0) {
+            // Struck: it waits on the play line while it rings, unless the
+            // next note on the string is already arriving; then it goes.
+            if (sounding[size_t(g.string)] == int(idx) && it.end > 0 && xOf(nextT[idx]) - hitX > w + 2 * k) {
+                t = 0;
+                lit = true;
+            } else {
+                alpha = std::clamp(float(1 - t / past), 0.0f, 1.0f) * 0.45f;
+            }
+        }
+        float x = xOf(t), y = yOf(g.string);
+        if (g.grace) x -= w * 0.6f;
+        ImVec4 c = LaneColour(g.string, n, d.theme);
+        ImVec4 fill = g.dead ? mix(pal.muted, ImVec4(0.5f, 0.5f, 0.5f, 1), 0.3f) : c;
+        if (g.ghost) alpha *= 0.55f;
+        ImVec2 a(x - w / 2, y - h / 2), b(x + w / 2, y + h / 2);
+        if (g.legato) {
+            // Not picked: slimmer, no bright top.
+            a.y += h * 0.12f;
+            b.y -= h * 0.12f;
+        }
+        if (lit) dl->AddRectFilled(ImVec2(a.x - 5 * k, a.y - 5 * k), ImVec2(b.x + 5 * k, b.y + 5 * k), U32(c, 0.3f));
+        bool open = g.fret == 0 && !g.dead;
+        if (open) {
+            dl->AddRectFilled(a, b, U32(light ? pal.card : dark, 0.9f * alpha));
+            dl->AddRect(a, b, U32(fill, alpha), 0, 0, 2.5f * k);
+        } else {
+            dl->AddRectFilled(a, b, U32(fill, alpha));
+            if (!g.legato) dl->AddRectFilled(a, ImVec2(b.x, a.y + std::max(1.0f, h * 0.13f)), U32(mix(fill, ImVec4(1, 1, 1, 1), 0.45f), alpha));
+            if (g.palmMute) dl->AddRect(a, b, U32(dark, 0.7f * alpha), 0, 0, 2 * k);
+            if (g.tap) dl->AddRect(ImVec2(a.x - 2 * k, a.y - 2 * k), ImVec2(b.x + 2 * k, b.y + 2 * k), U32(pal.ink, alpha), 0, 0, 2 * k);
+        }
+        if (!g.repeat || lit) {
+            float fs = (b.y - a.y) * (g.text.size() > 2 ? 0.78f : 0.9f);
+            ImVec2 ts = ff->CalcTextSizeA(fs, 1e9f, 0, g.text.c_str());
+            if (ts.x > w * 0.94f) {
+                fs *= w * 0.94f / ts.x;
+                ts = ff->CalcTextSizeA(fs, 1e9f, 0, g.text.c_str());
+            }
+            if (fs >= 8 * k) {
+                ImFont* tf = d.fretLarge && fs > ff->FontSize * 1.15f ? d.fretLarge : ff;
+                if (tf != ff) ts = tf->CalcTextSizeA(fs, 1e9f, 0, g.text.c_str());
+                dl->AddText(tf, fs, ImVec2(x - ts.x / 2, y - ts.y / 2), open ? U32(c, alpha) : U32(dark, alpha), g.text.c_str());
+            }
+        }
+        // How it's reached, small at its top left.
+        if (!g.mark.empty() && alpha > 0.5f) {
+            ImVec2 ts = lf->CalcTextSizeA(12 * k, 1e9f, 0, g.mark.c_str());
+            dl->AddText(lf, 12 * k, ImVec2(a.x - ts.x - 2 * k, a.y - ts.y * 0.55f), U32(mix(c, pal.text, 0.5f), alpha), g.mark.c_str());
+        }
+        if (!g.detail.empty() && alpha > 0.5f) details.push_back({ImVec2(x, a.y), idx});
+    }
+    // What's done with each note, above it, nearest first; ones that would
+    // run into the one before on the string are left out.
+    std::sort(details.begin(), details.end(), [](const auto& a, const auto& b) { return a.first.x < b.first.x; });
+    for (const auto& [at, idx] : details) {
+        const Gem& g = *items[idx].g;
+        ImVec2 ts = lf->CalcTextSizeA(12 * k, 1e9f, 0, g.detail.c_str());
+        float x = at.x - ts.x / 2;
+        float& end = detailEnd[size_t(g.string)];
+        if (x < end + 4 * k) continue;
+        end = x + ts.x;
+        ImVec4 c = LaneColour(g.string, n, d.theme);
+        dl->AddText(lf, 12 * k, ImVec2(x, at.y - ts.y - 1 * k), U32(mix(c, pal.text, 0.45f)), g.detail.c_str());
+    }
+
+    // Nothing coming: say when the next note is.
+    bool coming = false;
+    for (const auto& it : items)
+        if (it.t > 0) coming = true;
+    if (!coming && !loop)
+        if (const Gem* next = NextGem(hw, d.now)) {
+            int bars = BarsBetween(hw, d.now, next->sec);
+            char buf[64];
+            if (bars > 1) std::snprintf(buf, sizeof buf, "Next note in %d bars, at bar %d", bars, next->bar + 1);
+            else std::snprintf(buf, sizeof buf, "Next note at bar %d", next->bar + 1);
+            ImVec2 ts = lf->CalcTextSizeA(17 * k, 1e9f, 0, buf);
+            dl->AddText(lf, 17 * k, ImVec2((hitX + right) / 2 - ts.x / 2, (top + bottom) / 2 - ts.y / 2), U32(pal.muted), buf);
+        }
+}
+
+}  // namespace
+
 void DrawHighway(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
     const Palette& pal = PaletteOf(d.theme);
     const float k = d.k;
@@ -61,6 +364,13 @@ void DrawHighway(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) 
         const char* msg = "No highway for drums: pick a stringed track (Tab)";
         ImVec2 ts = ImGui::CalcTextSize(msg);
         dl->AddText(ImVec2(pos.x + (size.x - ts.x) / 2, pos.y + (size.y - ts.y) / 2), U32(pal.muted), msg);
+        return;
+    }
+    if (d.scroll) {
+        dl->PushClipRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), true);
+        drawScroll(dl, pos, size, d);
+        if (!d.title.empty()) dl->AddText(d.label ? d.label : ImGui::GetFont(), 15 * d.k, ImVec2(pos.x + 14 * d.k, pos.y + 10 * d.k), U32(pal.muted), d.title.c_str());
+        dl->PopClipRect();
         return;
     }
     const Highway& hw = *d.hw;

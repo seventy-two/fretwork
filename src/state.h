@@ -36,7 +36,7 @@ struct State {
     float zoom = 1;
     bool metronome = false, countIn = false;
     bool mixerOpen = false;
-    bool fretboard = false;  // the highway's style: a lane per string, or the frets (Rocksmith)
+    int highwayStyle = 0;  // the highway's style: 0 a lane per string (Guitar Hero), 1 the frets (Rocksmith), 2 a scrolling staff
     float masterVolume = 0.9f;
     std::vector<std::string> recent;  // newest first
     std::map<std::string, FileState> files;
