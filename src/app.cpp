@@ -181,6 +181,17 @@ void App::ReloadFonts() {
     title_ = load(bold.empty() ? regular : bold, std::round(24 * scale_));
     scoreFont_ = load(regular, kScoreFontBake * std::max(1.0f, scale_));
     scoreBold_ = load(bold.empty() ? regular : bold, kScoreFontBake * std::max(1.0f, scale_));
+    {
+        // Only what a note can say (digits, x, brackets), so a big size
+        // costs little atlas.
+        static const ImWchar digits[] = {0x0020, 0x007E, 0};
+        ImFontConfig hc;
+        hc.OversampleH = 1;
+        hc.OversampleV = 1;
+        std::string f = bold.empty() ? regular : bold;
+        float size = std::round(72 * std::max(1.0f, scale_));
+        highwayFont_ = !f.empty() && fs::exists(fs::u8path(f)) ? io.Fonts->AddFontFromFileTTF(f.c_str(), size, &hc, digits) : nullptr;
+    }
     ImFontConfig mc;
     mc.FontDataOwnedByAtlas = false;
     mc.OversampleH = 1;
@@ -1483,11 +1494,18 @@ void App::highwayView(ImVec2 size) {
     if (fresh || hwAhead_ <= 0 || hwAhead_ > base || hwAhead_ < base * 0.6) hwAhead_ = ahead;
     hwAhead_ += (ahead - hwAhead_) * std::min(1.0f, dt * 1.5f);
     d.ahead = hwAhead_;
+    // For the overview strip: where we are, and the bars coming down.
+    vs_.cursorTick = (player_.Playing() || pos > 0.001) && !seq_.plays.empty() ? seq_.WrittenTick(score_, pos) : -1;
+    if (!seq_.plays.empty()) {
+        hwFirstBar_ = seq_.plays[size_t(std::max(0, seq_.PlayAt(pos)))].bar;
+        hwLastBar_ = seq_.plays[size_t(std::max(0, seq_.PlayAt(std::min(seq_.length, pos + d.ahead))))].bar;
+    }
     if (track >= 0) {
         const Track& t = score_.tracks[size_t(track)];
         d.title = t.name.empty() ? "Track " + std::to_string(track + 1) : t.name;
     }
     d.fret = scoreBold_;
+    d.fretLarge = highwayFont_;
     d.label = ui_;
     d.k = scale_;
     d.theme = state_.theme;
@@ -2027,7 +2045,10 @@ void App::overview() {
         double a = barOfTick(vs_.selFrom), z = barOfTick(std::max(vs_.selFrom, vs_.selTo - 1)) + 1;
         dl->AddRectFilled(ImVec2(xOf(a), top), ImVec2(xOf(z), bottom), U32(p.accent, 0.22f));
     }
-    if (!layout_.systems.empty()) {
+    if (view_.highway && hwFirstBar_ >= 0) {
+        int first = std::min(hwFirstBar_, hwLastBar_), last = std::max(hwFirstBar_, hwLastBar_);
+        dl->AddRect(ImVec2(xOf(first), top), ImVec2(xOf(last + 1), bottom), U32(p.text, 0.45f), 0, 0, 1);
+    } else if (!layout_.systems.empty()) {
         int first = -1, last = -1;
         float hh = headerHeight();
         for (const auto& sys : layout_.systems) {

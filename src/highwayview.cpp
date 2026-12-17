@@ -504,7 +504,10 @@ void DrawHighway(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) 
                 ts = ff->CalcTextSizeA(fs, 1e9f, 0, g.text.c_str());
             }
             ImU32 tc = open ? U32(c, alpha) : U32(dark, alpha);
-            dl->AddText(ff, fs, ImVec2(x - ts.x / 2, y - ts.y / 2), tc, g.text.c_str());
+            // Big numbers from the font made big, so they stay sharp.
+            ImFont* tf = d.fretLarge && fs > (d.fret ? d.fret->FontSize : 26) * 1.15f ? d.fretLarge : ff;
+            if (tf != ff) ts = tf->CalcTextSizeA(fs, 1e9f, 0, g.text.c_str());
+            dl->AddText(tf, fs, ImVec2(x - ts.x / 2, y - ts.y / 2), tc, g.text.c_str());
         }
         ImU32 lc = U32(mix(c, pal.text, 0.45f), alpha);
         // How it's reached, to its left; on the fretboard, on the side

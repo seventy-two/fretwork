@@ -168,6 +168,7 @@ private:
     ImFont* title_ = nullptr;
     ImFont* scoreFont_ = nullptr;
     ImFont* scoreBold_ = nullptr;
+    ImFont* highwayFont_ = nullptr;  // bold, large, digits and signs only: the highway's near notes
     ImFont* music_ = nullptr;
     Theme appliedTheme_ = Theme::Dark;
     float appliedScale_ = 0;
@@ -184,6 +185,7 @@ private:
     float hwLo_ = 0, hwHi_ = 7;  // the fretboard highway's frets, easing to…
     float hwWantLo_ = 0, hwWantHi_ = 0;  // …the ones the coming notes need
     double hwAhead_ = 0;  // how far ahead the highway shows, easing as notes thicken and thin
+    int hwFirstBar_ = -1, hwLastBar_ = -1;  // the bars the highway shows, for the overview strip
     std::vector<BarPlay> songOrder_, selOrder_;  // the song's play order; the bars looped on their own, if any
     FileState view_;
     std::vector<ViewTrack> multiBefore_;  // the tracks shown before going to one

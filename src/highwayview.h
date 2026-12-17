@@ -24,6 +24,7 @@ struct HighwayDraw {
     bool fretboard = false;
     float fretLo = 0, fretHi = 6;
     ImFont* fret = nullptr;
+    ImFont* fretLarge = nullptr;  // the same, made at a large size, for numbers near the hit line
     ImFont* label = nullptr;
     float k = 1;  // UI scale
     Theme theme = Theme::Dark;
