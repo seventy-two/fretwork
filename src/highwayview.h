@@ -18,6 +18,11 @@ struct HighwayDraw {
     bool selection = false, looping = false;
     double selA = 0, selB = 0;
     std::string title;  // the track's name, top left
+    // Fretboard style, as in Rocksmith, in place of a lane per string:
+    // notes at their fret across the highway and their string's height
+    // above it. The frets shown, between these fret wires (0 the nut).
+    bool fretboard = false;
+    float fretLo = 0, fretHi = 6;
     ImFont* fret = nullptr;
     ImFont* label = nullptr;
     float k = 1;  // UI scale

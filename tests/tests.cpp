@@ -304,6 +304,10 @@ void testHighway() {
     }
     CHECK_EQ(h.lines.size(), size_t(8));  // a bar line and three beats, twice
     CHECK(BuildHighway(s, q, 3).gems.empty());
+    float lo = 0, hi = 0;
+    CHECK(FretWindow(h, 0, 1.5, lo, hi));  // frets 5 and 7: wires 3.5 to 7.5, widened to five frets
+    CHECK(std::fabs(lo - 3) < 1e-6 && std::fabs(hi - 8) < 1e-6);
+    CHECK(!FretWindow(h, 10, 12, lo, hi));
 
     Perspective p = MakePerspective(0, 0, 1000, 600, 80, 2);
     CHECK(std::fabs(p.Y(0) - 520) < 1e-3);

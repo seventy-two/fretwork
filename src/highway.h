@@ -77,6 +77,12 @@ struct Perspective {
 // above its foot, the far end at its top.
 Perspective MakePerspective(float left, float top, float width, float height, float bottom, double ahead);
 
+// FretWindow is the frets a fretboard highway should show for the notes
+// between two times, as fret wires (fret 5 lies between wires 4 and 5):
+// at least five frets, a little room either side. False if no fretted
+// notes come then.
+bool FretWindow(const Highway& h, double from, double to, float& lo, float& hi);
+
 // LaneAcross is the centre of a string's lane, -1…1 across the highway,
 // the lowest string on the left.
 float LaneAcross(int string, int strings);

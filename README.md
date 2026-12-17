@@ -25,9 +25,11 @@ The screenshots show `tools/demo.cpp`'s made-up song.
   counts, first and second endings, segno, coda, D.C. and D.S. signs,
   bar numbers, chord names, lyrics and the usual techniques (bends,
   slides, hammer-ons, vibrato, palm muting, harmonics and so on).
-- **Highway** (H): a track's notes coming down a lane per string towards
-  you, as in Guitar Hero, with the fret on each note, sustains, chords,
-  techniques and bar lines. A loop comes round again at its end; the
+- **Highway** (H): a track's notes coming towards you, with the fret on
+  each note, sustains, chords, techniques and bar lines. Two styles
+  (Shift+H): a lane per string, as in Guitar Hero, or the fretboard, as
+  in Rocksmith, with each note at its fret and string and the neck
+  following your hand. A loop comes round again at its end; the
   wheel moves a beat, Ctrl+wheel shows more or less of what's coming.
 - **Playing**: follows repeats, endings and jumps; per-track volume, pan,
   mute and solo; speed (with an optional ramp that speeds up each time
@@ -58,7 +60,7 @@ F1 in the app shows them all.
 | Ctrl+L | loop on / off |
 | M, C | metronome, count-in |
 | V | pages / one long line |
-| H | highway |
+| H, Shift+H | highway; its style (lanes / fretboard) |
 | Ctrl+G | go to a bar |
 | [ ] | slower / faster |
 | Alt+Left / Right | move the loop back / on by its length |

@@ -62,6 +62,29 @@ Perspective MakePerspective(float left, float top, float width, float height, fl
     return p;
 }
 
+bool FretWindow(const Highway& h, double from, double to, float& lo, float& hi) {
+    int a = 1 << 20, b = -1;
+    auto it = std::lower_bound(h.gems.begin(), h.gems.end(), from, [](const Gem& g, double v) { return g.sec < v; });
+    for (; it != h.gems.end() && it->sec <= to; ++it)
+        if (it->fret > 0 && !it->dead) {
+            a = std::min(a, it->fret);
+            b = std::max(b, it->fret);
+        }
+    if (b < 0) return false;
+    lo = float(a) - 1.5f;
+    hi = float(b) + 0.5f;
+    if (hi - lo < 5) {
+        float c = (lo + hi) / 2;
+        lo = c - 2.5f;
+        hi = c + 2.5f;
+    }
+    if (lo < 0) {
+        hi -= lo;
+        lo = 0;
+    }
+    return true;
+}
+
 float LaneAcross(int string, int strings) {
     if (strings <= 0) return 0;
     return -1 + (2.0f * float(string) - 1) / float(strings);

@@ -1112,7 +1112,7 @@ void App::toolbar() {
         }
         ImGui::EndDisabled();
         ImGui::SameLine(0, 2 * k);
-        if (pill("Highway##vm", view_.highway, "Notes coming down a lane per string, as in Guitar Hero (H)") && loaded_) setHighway(!view_.highway);
+        if (pill("Highway##vm", view_.highway, "Highway: notes coming towards you (H; Shift+H for lanes or fretboard)") && loaded_) setHighway(!view_.highway);
     }
     group(80);
     if (iconButton("##view", view_.horizontal ? Icon::Line : Icon::Page, false,
@@ -1482,7 +1482,32 @@ void App::highwayView(ImVec2 size) {
     d.label = ui_;
     d.k = scale_;
     d.theme = state_.theme;
-    DrawHighway(ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), size, d);
+    d.fretboard = state_.fretboard;
+    if (d.fretboard) {
+        // The frets shown follow the hand: where the next notes are,
+        // eased so the neck glides rather than jumps.
+        float lo = hwLo_, hi = hwHi_;
+        if (FretWindow(hw_, pos - 0.05, pos + d.ahead * 0.45, lo, hi)) {
+            float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
+            float ease = std::min(1.0f, dt * 3.5f);
+            if (std::fabs(lo - hwLo_) > 14 || hwHi_ <= hwLo_) ease = 1;
+            hwLo_ += (lo - hwLo_) * ease;
+            hwHi_ += (hi - hwHi_) * ease;
+        }
+        d.fretLo = hwLo_;
+        d.fretHi = hwHi_;
+    }
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    DrawHighway(ImGui::GetWindowDrawList(), at, size, d);
+    // The style, top right.
+    {
+        const float k = scale_;
+        float w = ImGui::CalcTextSize("Lanes").x + ImGui::CalcTextSize("Fretboard").x + 2 * 24 * k + 2 * k;
+        ImGui::SetCursorScreenPos(ImVec2(at.x + size.x - w - 14 * k, at.y + 8 * k));
+        if (pill("Lanes##hs", !state_.fretboard, "A lane per string, as in Guitar Hero (Shift+H)")) state_.fretboard = false;
+        ImGui::SameLine(0, 2 * k);
+        if (pill("Fretboard##hs", state_.fretboard, "Notes at their fret and string, as in Rocksmith (Shift+H)")) state_.fretboard = true;
+    }
     // The wheel moves through the song a beat at a time; Ctrl+wheel shows
     // more or less of what's coming.
     ImGuiIO& io = ImGui::GetIO();
@@ -2297,6 +2322,7 @@ void App::helpSheet() {
                           {"F3", "all tracks / one track"},
                           {"V", "pages / one long line"},
                           {"H", "highway: notes coming down the strings"},
+                          {"Shift+H", "highway: lanes / fretboard"},
                           {"PgUp, PgDn, End", "scroll a screen, to the end"},
                           {"Ctrl+wheel, Ctrl+= / -", "zoom (Ctrl+0: 100%)"},
                           {"Ctrl+T", "theme: dark, OLED, light"},
@@ -2450,7 +2476,14 @@ void App::keys() {
         state_.countIn = !state_.countIn;
         player_.SetCountIn(state_.countIn);
     }
-    if (!ctrl && !alt && pressed(ImGuiKey_H)) setHighway(!view_.highway);
+    if (!ctrl && !alt && pressed(ImGuiKey_H)) {
+        if (ImGui::GetIO().KeyShift) {
+            state_.fretboard = !state_.fretboard;
+            setHighway(true);
+        } else {
+            setHighway(!view_.highway);
+        }
+    }
     if (!ctrl && !alt && pressed(ImGuiKey_V)) {
         view_.horizontal = !view_.horizontal;
         layoutDirty_ = true;
