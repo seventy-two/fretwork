@@ -80,9 +80,10 @@ public:
         redo_.clear();
         pending_ = {};
     }
-    // Version counts the edits and undos, so the app can tell whether
-    // the score is as it was saved.
-    int Version() const { return version_; }
+    // Version names the state the edits have reached: the serial of the
+    // newest edit not undone (0 for none). Every edit gets a new serial, so
+    // undoing a saved edit and making a different one never looks saved.
+    int Version() const { return undo_.empty() ? 0 : undo_.back().serial; }
 
 private:
     struct Entry {
@@ -93,11 +94,12 @@ private:
         std::vector<Bar> before, after;
         Caret caretBefore, caretAfter;
         bool valid = false;
+        int serial = 0;
     };
     Entry pending_;
     const Score* score_ = nullptr;
     std::vector<Entry> undo_, redo_;
-    int version_ = 0;
+    int serials_ = 0;
     static constexpr size_t kMax = 500;
 };
 

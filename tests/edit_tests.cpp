@@ -149,6 +149,12 @@ void RunEditTests() {
         h.Before(s, back);
         h.Commit(false, back);
         CHECK_EQ(h.Version(), 1);
+        // Saved, undone, then a different edit: not the saved state.
+        int saved = h.Version();
+        CHECK(h.Undo(s, back));
+        h.Before(s, back);
+        h.Commit(SetFret(s, back, 9), back);
+        CHECK(h.Version() != saved);
     }
     {
         // Caret moves wrap across bars.

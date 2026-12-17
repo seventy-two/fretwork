@@ -284,11 +284,11 @@ void History::Commit(bool changed, const Caret& after) {
     const auto& bars = score_->tracks[size_t(pending_.track)].staves[size_t(pending_.staff)].bars;
     pending_.after.assign(bars.begin() + pending_.first, bars.begin() + pending_.first + long(pending_.before.size()));
     pending_.caretAfter = after;
+    pending_.serial = ++serials_;
     undo_.push_back(std::move(pending_));
     if (undo_.size() > kMax) undo_.erase(undo_.begin());
     redo_.clear();
     pending_ = {};
-    version_++;
 }
 
 bool History::Undo(Score& s, Caret& c) {
@@ -299,7 +299,6 @@ bool History::Undo(Score& s, Caret& c) {
     Finish(s);
     c = e.caretBefore;
     redo_.push_back(std::move(e));
-    version_--;
     return true;
 }
 
@@ -311,7 +310,6 @@ bool History::Redo(Score& s, Caret& c) {
     Finish(s);
     c = e.caretAfter;
     undo_.push_back(std::move(e));
-    version_++;
     return true;
 }
 
