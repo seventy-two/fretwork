@@ -979,7 +979,17 @@ void App::toolbar() {
     if (iconButton("##open", Icon::Open, false, "Open a tab (Ctrl+O)")) openRequested_ = true;
     ImGui::SameLine();
     if (iconButton("##save", Icon::Save, false, "Save as .gp (Ctrl+S)", loaded_ && modified())) save();
-    group(300);
+    // The shown track's tuning, beside the position.
+    std::string tuneBar;
+    if (loaded_ && !view_.tracks.empty()) {
+        const Track& t = score_.tracks[size_t(view_.tracks[0].track)];
+        if (!t.Percussion() && !t.Main().tuning.empty()) {
+            tuneBar = tuningText(t.Main());
+            if (t.Main().capo > 0) tuneBar += "   Capo " + std::to_string(t.Main().capo);
+        }
+    }
+    const float tuneW = tuneBar.empty() ? 0 : ImGui::CalcTextSize(tuneBar.c_str()).x + 26 * k;
+    group(300 + tuneW / k);
     if (iconButton("##start", Icon::Start, false, "To the start (Home)", loaded_)) {
         player_.Seek(selectionStart());
         wantScrollY_ = vs_.hasSelection ? -1.0f : 0.0f;
@@ -1004,10 +1014,25 @@ void App::toolbar() {
         ImGui::AlignTextToFramePadding();
         ImVec2 at = ImGui::GetCursorScreenPos();
         ImGui::PushFont(bold_);
-        float tw = ImGui::CalcTextSize("Bar 888 / 888   88:88 / 88:88").x;
+        // Room for the widest this song's position gets (every digit an 8),
+        // so the tuning after it sits close without shifting as it plays.
+        std::string widest = where;
+        if (loaded_ && !seq_.plays.empty()) {
+            char buf[96];
+            std::snprintf(buf, sizeof buf, "Bar %d / %d   %s / %s", score_.Bars(), score_.Bars(), clock(seq_.length).c_str(),
+                          clock(seq_.length).c_str());
+            widest = buf;
+            for (char& c : widest)
+                if (c >= '0' && c <= '9') c = '8';
+        }
+        float tw = ImGui::CalcTextSize(widest.c_str()).x;
         dl->AddText(ImVec2(at.x, at.y + (32 * k - ImGui::GetFontSize()) / 2), U32(p.text), where.c_str());
         ImGui::PopFont();
-        ImGui::Dummy(ImVec2(tw, 32 * k));
+        if (!tuneBar.empty())
+            dl->AddText(ImVec2(at.x + tw + 16 * k, at.y + (32 * k - ImGui::GetFontSize()) / 2), U32(p.text, 0.75f), tuneBar.c_str());
+        ImGui::Dummy(ImVec2(tw + tuneW, 32 * k));
+        if (!tuneBar.empty() && ImGui::IsMouseHoveringRect(ImVec2(at.x + tw, at.y), ImVec2(at.x + tw + tuneW, at.y + 32 * k)))
+            tooltip(("Tuning of " + score_.tracks[size_t(view_.tracks[0].track)].name + ", low string first").c_str());
     }
     group(230);
     if (iconButton("##loop", Icon::Loop, loop_, vs_.hasSelection ? "Loop the selection (Ctrl+L)" : "Loop the song (Ctrl+L)", loaded_)) {
