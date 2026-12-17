@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <string>
 
 #include "notation.h"
@@ -56,8 +57,9 @@ int beamsFor(int duration) {
 std::string fretText(const Note& n) {
     std::string f = std::to_string(n.fret);
     if (n.dead) return "x";
+    // Natural harmonics in angle brackets as Guitar Pro; the others are
+    // named above the staff (A.H., S.H. …), so the fret stays plain.
     if (n.harmonic == Harmonic::Natural) return "<" + f + ">";
-    if (n.harmonic != Harmonic::None) return f + "<>";
     if (n.tieDestination || n.ghost) return "(" + f + ")";
     return f;
 }
@@ -773,21 +775,16 @@ private:
                 pm |= n.palmMute;
                 lr |= n.letRing;
                 trill |= n.trillFret >= 0;
-                if (n.harmonic != Harmonic::None) harm = n.harmonic;
+                if (n.harmonic != Harmonic::None && !n.tieDestination) harm = n.harmonic;  // named where struck, not on its ties
             }
             float bx = p.x, ex = bx;
+            float waveW = 0;
             if (vib) {
                 int on = b.OnsetAt(beat.start);
-                float w = std::max(14 * k, (on >= 0 ? b.onsetW[size_t(on)] : 20 * k) * 0.8f);
-                std::vector<ImVec2> pts;
-                for (float tt = 0; tt <= w; tt += 1.5f * k)
-                    pts.push_back(at(bx - 4 * k + tt, effectsY + 2.2f * k * std::sin(tt / (5 * k) * 2 * kPi)));
-                dl_->AddPolyline(pts.data(), int(pts.size()), col, 0, 1.3f * k);
+                waveW = std::max(14 * k, (on >= 0 ? b.onsetW[size_t(on)] : 20 * k) * 0.8f);
             }
-            auto mark = [&](const char* s) {
-                text(st_.label, st_.labelSize, ex, effectsY, col, s);
-                ex += 14 * k;
-            };
+            const float laneBefore = laneEnd(effectsY);
+            auto mark = [&](const char* s) { ex = laneMark(ex, effectsY, col, s); };
             if (beat.tap) mark("T");
             if (trill) glyphAt(glyph::Trill, bx, effectsY + 2 * k, 5 * k, col, 1, true);
             if (harm == Harmonic::Natural) mark("N.H.");
@@ -798,6 +795,7 @@ private:
             if (pm) mark("P.M.");
             else if (lr) mark("l.r.");
             if (!beat.whammy.empty()) mark("w/bar");
+            if (waveW > 0) wave(bx, waveW, effectsY, col, laneBefore);
         }
     }
 
@@ -1080,20 +1078,14 @@ private:
                     pm |= n.palmMute;
                     lr |= n.letRing;
                     trill |= n.trillFret >= 0;
-                    if (n.harmonic != Harmonic::None) harm = n.harmonic;
+                    if (n.harmonic != Harmonic::None && !n.tieDestination) harm = n.harmonic;  // named where struck, not on its ties
                 }
                 float ex = bx;
-                if (vib && !beat.IsRest()) {
-                    float w = std::max(14 * k, (placed[i].onset >= 0 ? b.onsetW[size_t(placed[i].onset)] : 20 * k) * 0.8f);
-                    std::vector<ImVec2> pts;
-                    for (float tt = 0; tt <= w; tt += 1.5f * k)
-                        pts.push_back(at(bx - 4 * k + tt, effectsY + 2.2f * k * std::sin(tt / (5 * k) * 2 * kPi)));
-                    dl_->AddPolyline(pts.data(), int(pts.size()), col, 0, 1.3f * k);
-                }
-                auto mark = [&](const char* s) {
-                    text(st_.label, st_.labelSize, ex, effectsY, col, s);
-                    ex += 14 * k;
-                };
+                float waveW = 0;
+                if (vib && !beat.IsRest())
+                    waveW = std::max(14 * k, (placed[i].onset >= 0 ? b.onsetW[size_t(placed[i].onset)] : 20 * k) * 0.8f);
+                const float laneBefore = laneEnd(effectsY);
+                auto mark = [&](const char* s) { ex = laneMark(ex, effectsY, col, s); };
                 if (beat.tap) mark("T");
                 if (beat.slap) mark("S");
                 if (beat.pop) mark("P");
@@ -1124,6 +1116,7 @@ private:
                     if (stacc) glyphAt(glyph::StaccatoAbove, ex + 2 * k, effectsY + 2 * k, 6 * k, col, 1, true), ex += 10 * k;
                     if (beat.tremoloPicking) mark("tr.p.");
                 }
+                if (waveW > 0) wave(bx, waveW, effectsY, col, laneBefore);
                 // Palm muting and let ring run on as dashes.
                 auto span = [&](bool on, float& start, bool nextOn, const char* label) {
                     if (on && start < 0) start = bx;
@@ -1303,6 +1296,43 @@ private:
     const ViewStyle& st_;
     const ViewState& vs_;
     float k_;
+    // The labels drawn along each lane above a staff (by its y): where the
+    // last ends and what it said, so labels don't run into each other.
+    std::map<int, std::pair<float, std::string>> lanes_;
+
+    // laneMark draws a label centred at cx in the lane at y, moved right
+    // past the previous label if they'd touch, or left out if it's the same
+    // word again (S.H. on each tied note, say). Returns where the next label
+    // on this beat goes.
+    float laneEnd(float y) { return lanes_.try_emplace(int(y), -1e9f, std::string()).first->second.first; }
+
+    // wave draws a beat's vibrato along its lane: from just before the note,
+    // or after the labels the beat put there, then keeps the lane clear of it.
+    void wave(float bx, float w, float y, ImU32 col, float laneBefore) {
+        auto& lane = lanes_.try_emplace(int(y), -1e9f, std::string()).first->second;
+        float x0 = bx - 4 * k_, x1 = x0 + w;
+        if (lane.first > laneBefore) x0 = std::max(x0, lane.first + 3 * k_);
+        x1 = std::max(x1, x0 + 10 * k_);
+        std::vector<ImVec2> pts;
+        for (float tt = 0; x0 + tt <= x1; tt += 1.5f * k_)
+            pts.push_back(at(x0 + tt, y + 2.2f * k_ * std::sin(tt / (5 * k_) * 2 * kPi)));
+        dl_->AddPolyline(pts.data(), int(pts.size()), col, 0, 1.3f * k_);
+        lane.first = std::max(lane.first, x1);
+    }
+
+    float laneMark(float cx, float y, ImU32 col, const char* s) {
+        auto& [end, last] = lanes_.try_emplace(int(y), -1e9f, std::string()).first->second;
+        float w = st_.label->CalcTextSizeA(st_.labelSize, 1e9f, 0, s).x;
+        float left = cx - w / 2;
+        if (left < end + 3 * k_) {
+            if (last == s) return cx;
+            left = end + 3 * k_;
+        }
+        text(st_.label, st_.labelSize, left, y, col, s, -1);
+        end = left + w;
+        last = s;
+        return end + 3 * k_ + 8 * k_;
+    }
 };
 
 }  // namespace

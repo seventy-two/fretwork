@@ -86,6 +86,7 @@ Measured measure(const Score& s, const LayoutOptions& o, int b) {
     std::map<int, int> graces;  // onset → most grace notes before it
     bool anyStandard = false, anyTab = false;
     int maxDigits = 1;
+    std::map<int, float> textW;  // onset → room its widest fret text needs
     for (const auto& vt : o.tracks) {
         if (vt.track < 0 || vt.track >= int(s.tracks.size())) continue;
         const Track& t = s.tracks[size_t(vt.track)];
@@ -105,7 +106,16 @@ Measured measure(const Score& s, const LayoutOptions& o, int b) {
                         if (run) graces[beat.start] = std::max(graces[beat.start], run);
                     }
                     run = 0;
-                    for (const auto& n : beat.notes) maxDigits = std::max(maxDigits, n.fret >= 10 ? 2 : 1);
+                    for (const auto& n : beat.notes) {
+                        maxDigits = std::max(maxDigits, n.fret >= 10 ? 2 : 1);
+                        // Room for the fret as drawn: digits, and brackets
+                        // round natural harmonics, ties and ghost notes.
+                        if (showsTab(vt, t) && !beat.empty) {
+                            bool brackets = n.harmonic == Harmonic::Natural || n.tieDestination || n.ghost;
+                            float w = (n.dead ? 1 : n.fret >= 10 ? 2 : 1) * 9.5f * k + (brackets ? 11 * k : 0) + 8 * k;
+                            textW[beat.start] = std::max(textW[beat.start], w);
+                        }
+                    }
                 }
             }
         }
@@ -145,6 +155,7 @@ Measured measure(const Score& s, const LayoutOptions& o, int b) {
         float q = float(std::max(1, next - m.onsets[i])) / kTicksPerQuarter;
         float w = 10 * k + 30 * k * std::pow(q, 0.62f);
         w = std::max(w, minW);
+        if (auto tw = textW.find(m.onsets[i]); tw != textW.end()) w = std::max(w, tw->second);
         float g = graces.count(m.onsets[i]) ? graces[m.onsets[i]] * 11 * k : 0;
         if (auto a = accidentals.find(m.onsets[i]); a != accidentals.end() && a->second > 0) g += 3 * k + 8 * k * float(a->second);
         m.widths.push_back(w + g);
