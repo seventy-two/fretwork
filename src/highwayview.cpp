@@ -4,6 +4,8 @@
 #include <cmath>
 #include <vector>
 
+#include "fx.h"
+
 namespace fw {
 
 namespace {
@@ -40,6 +42,65 @@ struct Label {
     ImU32 col;
     const std::string* text;
 };
+
+const ImVec4 kWhite(1, 1, 1, 1), kBlack(0, 0, 0, 1);
+
+// How brightly a strike still shows, `age` seconds after it: all of it
+// at first, gone in about a third of a second.
+float flashOf(double age) { return age < 0 || age > 0.4 ? 0.0f : std::exp(float(-age) / 0.1f); }
+
+// How lit each string is from the last note struck on it (index by
+// string, 1 the lowest): notes that aren't picked light it less.
+std::vector<float> flashes(const std::vector<Item>& items, int strings) {
+    std::vector<float> f(size_t(strings + 1), 0);
+    for (const Item& it : items) {
+        if (it.t > 0 || it.g->grace) continue;
+        float v = flashOf(-it.t) * (it.g->legato ? 0.6f : 1.0f) * (it.g->ghost ? 0.5f : 1.0f);
+        f[size_t(it.g->string)] = std::max(f[size_t(it.g->string)], v);
+    }
+    return f;
+}
+
+// A number from 0 to 1 that's always the same for the same two numbers:
+// the sparks' scatter, so they need nothing remembered between frames.
+float scatter(unsigned a, unsigned b) {
+    unsigned h = a * 2654435761u ^ (b + 0x9E3779B9u + (a << 6) + (a >> 2));
+    h ^= h >> 15;
+    h *= 2246822519u;
+    h ^= h >> 13;
+    return float(h & 0xFFFF) / 65535.0f;
+}
+
+// Sparks from a note struck `age` seconds ago: a few specks thrown out
+// sideways from the note's two ends (`half` its width, about the point),
+// falling away under the strike line, so they never cross the note's
+// number or the notes still coming. `seed` is the note's own.
+void sparks(ImDrawList* dl, ImVec2 at, float half, double age, unsigned seed, ImVec4 colour, float k, bool light) {
+    const float life = 0.34f, a = float(age);
+    if (a < 0 || a > life) return;
+    const float fade = (1 - a / life) * (1 - a / life);
+    for (unsigned i = 0; i < 8; i++) {
+        float side = i % 2 ? 1.0f : -1.0f;
+        float vx = side * (40 + 150 * scatter(seed, i * 3)) * k, vy = -(15 + 95 * scatter(seed, i * 3 + 1)) * k;
+        float size = (1.4f + 1.4f * scatter(seed, i * 3 + 2)) * k;
+        // Each a short streak, from where it was a moment ago.
+        auto where = [&](float t) { return ImVec2(at.x + side * (half + 3 * k) + vx * t, at.y + vy * t + 460 * k * t * t); };
+        dl->AddLine(where(std::max(0.0f, a - 0.035f)), where(a), U32(mix(colour, light ? kBlack : kWhite, light ? 0.1f : 0.5f), fade), size);
+    }
+}
+
+// The light behind the highway, where it runs off into the distance.
+// Not on OLED: its ground stays true black.
+void backdrop(ImDrawList* dl, ImVec2 centre, float rx, float ry, Theme theme) {
+    if (theme == Theme::Oled) return;
+    fx::Glow(dl, centre, rx, ry, U32(PaletteOf(theme).accent, theme == Theme::Light ? 0.07f : 0.13f));
+}
+
+// A note's body: the colour lit from above, when it's tall enough to show.
+void gemFill(ImDrawList* dl, ImVec2 a, ImVec2 b, ImVec4 fill, float alpha, float k) {
+    if (b.y - a.y < 5 * k) dl->AddRectFilled(a, b, U32(fill, alpha));
+    else fx::VGradient(dl, a, b, U32(mix(fill, kWhite, 0.2f), alpha), U32(mix(fill, kBlack, 0.1f), alpha));
+}
 
 }  // namespace
 
@@ -90,9 +151,12 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
     }
     auto inLoop = [&](double sec) { return !loop || (sec >= d.selA - 1e-6 && sec < d.selB - 1e-6); };
 
-    // The staff's ground, and the selection on it.
+    // The staff's ground, lit a little from above, and the selection on it.
+    if (!light) backdrop(dl, ImVec2(hitX, (top + bottom) / 2), size.x * 0.3f, (bottom - top) * 0.9f, d.theme);
     ImVec4 surf = light ? mix(pal.card, ImVec4(0, 0, 0, 1), 0.04f) : mix(pal.paper, ImVec4(1, 1, 1, 1), d.theme == Theme::Oled ? 0.06f : 0.045f);
-    dl->AddRectFilled(ImVec2(left, top), ImVec2(right, bottom), U32(surf));
+    fx::VGradient(dl, ImVec2(left, top), ImVec2(right, bottom), U32(mix(surf, kWhite, light ? 0.5f : 0.025f)), U32(mix(surf, kBlack, light ? 0.02f : 0.12f)));
+    dl->AddLine(ImVec2(left, top), ImVec2(right, top), U32(pal.staff, 0.5f), 1);
+    dl->AddLine(ImVec2(left, bottom), ImVec2(right, bottom), U32(pal.staff, 0.5f), 1);
     if (d.selection)
         for (double o : offsets) {
             double a = std::max(past, d.selA + o - d.now), b = std::min(d.ahead, d.selB + o - d.now);
@@ -204,8 +268,11 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         if (b <= a) continue;
         ImVec4 c = LaneColour(g.string, n, d.theme);
         float y = yOf(g.string), th = gh * 0.32f;
+        // While it's held it's lit: brighter, with a soft light round it.
+        const bool held = it.t <= 0 && !g.ghost;
+        if (held && !light) fx::GlowH(dl, y, xOf(a), xOf(b), th * 1.6f, U32(c, 0.22f));
         if (!g.vibrato) {
-            dl->AddRectFilled(ImVec2(xOf(a), y - th / 2), ImVec2(xOf(b), y + th / 2), U32(c, g.ghost ? 0.25f : 0.45f));
+            dl->AddRectFilled(ImVec2(xOf(a), y - th / 2), ImVec2(xOf(b), y + th / 2), U32(c, g.ghost ? 0.25f : held ? 0.75f : 0.45f));
         } else {
             std::vector<ImVec2> pts;
             int steps = std::max(4, int((xOf(b) - xOf(a)) / (3 * k)));
@@ -255,12 +322,27 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         i = j;
     }
 
-    // The play line.
+    // The play line, with a soft light round it; a string just struck
+    // flashes in its frame there.
+    std::vector<float> flash(size_t(n + 1), 0);
+    for (const Item& it : items) {
+        if (it.t > 0 || it.g->grace) continue;
+        float f = flashOf(-it.t) * (it.g->legato ? 0.6f : 1.0f) * (it.g->ghost ? 0.5f : 1.0f);
+        flash[size_t(it.g->string)] = std::max(flash[size_t(it.g->string)], f);
+    }
+    if (!light) fx::GlowV(dl, hitX, top - 10 * k, bottom + 10 * k, 14 * k, U32(pal.accent, 0.22f));
     dl->AddRectFilled(ImVec2(hitX - 1.5f * k, top - 10 * k), ImVec2(hitX + 1.5f * k, bottom + 10 * k), U32(pal.accent));
     for (int s = 1; s <= n; s++) {
         ImVec4 c = LaneColour(s, n, d.theme);
-        float y = yOf(s), hw2 = baseW / 2 + 3 * k, hh = gh / 2 + 3 * k;
-        dl->AddRect(ImVec2(hitX - hw2, y - hh), ImVec2(hitX + hw2, y + hh), U32(c, sounding[size_t(s)] >= 0 ? 0.95f : 0.35f), 0, 0, 1.5f * k);
+        float y = yOf(s), hw2 = baseW / 2 + 3 * k, hh = gh / 2 + 3 * k, f = flash[size_t(s)];
+        ImVec2 fa(hitX - hw2, y - hh), fb(hitX + hw2, y + hh);
+        if (f > 0.02f) {
+            fx::Halo(dl, fa, fb, (6 + 12 * (1 - f)) * k, U32(c, (light ? 0.35f : 0.55f) * f));
+            // Light runs back along the string from the strike (on white
+            // it would only be a smear).
+            if (!light) fx::HGradient(dl, ImVec2(hitX + hw2, y - gh * 0.3f), ImVec2(hitX + hw2 + row * 3.5f, y + gh * 0.3f), U32(c, 0.28f * f), U32(c, 0));
+        }
+        dl->AddRect(fa, fb, U32(c, sounding[size_t(s)] >= 0 ? 0.95f : 0.35f), 0, 0, 1.5f * k);
     }
 
     // The notes, furthest first so nearer ones lie on top.
@@ -295,13 +377,13 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
             a.y += h * 0.12f;
             b.y -= h * 0.12f;
         }
-        if (lit) dl->AddRectFilled(ImVec2(a.x - 5 * k, a.y - 5 * k), ImVec2(b.x + 5 * k, b.y + 5 * k), U32(c, 0.3f));
+        if (lit) fx::Halo(dl, a, b, 13 * k, U32(c, light ? 0.4f : 0.6f));  // struck: it glows
         bool open = g.fret == 0 && !g.dead;
         if (open) {
             dl->AddRectFilled(a, b, U32(light ? pal.card : dark, 0.9f * alpha));
             dl->AddRect(a, b, U32(fill, alpha), 0, 0, 2.5f * k);
         } else {
-            dl->AddRectFilled(a, b, U32(fill, alpha));
+            gemFill(dl, a, b, fill, alpha, k);
             if (!g.legato) dl->AddRectFilled(a, ImVec2(b.x, a.y + std::max(1.0f, h * 0.13f)), U32(mix(fill, ImVec4(1, 1, 1, 1), 0.45f), alpha));
             if (g.palmMute) dl->AddRect(a, b, U32(dark, 0.7f * alpha), 0, 0, 2 * k);
             if (g.tap) dl->AddRect(ImVec2(a.x - 2 * k, a.y - 2 * k), ImVec2(b.x + 2 * k, b.y + 2 * k), U32(pal.ink, alpha), 0, 0, 2 * k);
@@ -499,6 +581,7 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         dl->AddQuadFilled(ImVec2(P.X(l, a), P.Y(a)), ImVec2(P.X(r, a), P.Y(a)), ImVec2(P.X(r, b), P.Y(b)), ImVec2(P.X(l, b), P.Y(b)), col);
     };
 
+    backdrop(dl, ImVec2(P.cx, P.Y(d.ahead)), size.x * 0.42f, size.y * 0.5f, d.theme);
     // The highway's surface, fading into the distance, in strips.
     {
         ImVec4 surf = light ? mix(pal.card, ImVec4(0, 0, 0, 1), 0.05f) : mix(pal.paper, ImVec4(1, 1, 1, 1), d.theme == Theme::Oled ? 0.06f : 0.05f);
@@ -609,8 +692,13 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         ImVec4 c = LaneColour(g.string, n, d.theme);
         float tail = laneW * 0.13f;
         float halfA = tail * P.Scale(a), halfB = tail * P.Scale(b);
-        float alpha = g.ghost ? 0.25f : 0.5f;
+        // While it's held it's lit: brighter, with a soft light round it.
+        const bool held = it.t <= 0 && !g.ghost;
+        float alpha = g.ghost ? 0.25f : held ? 0.8f : 0.5f;
         ImVec2 pa = place(g, a), pb = place(g, b);
+        if (held)
+            dl->AddQuadFilled(ImVec2(pa.x - halfA * 2.4f, pa.y), ImVec2(pa.x + halfA * 2.4f, pa.y), ImVec2(pb.x + halfB * 2.4f, pb.y),
+                              ImVec2(pb.x - halfB * 2.4f, pb.y), U32(c, light ? 0.12f : 0.18f));
         if (!g.vibrato) {
             dl->AddQuadFilled(ImVec2(pa.x - halfA, pa.y), ImVec2(pa.x + halfA, pa.y), ImVec2(pb.x + halfB, pb.y), ImVec2(pb.x - halfB, pb.y), U32(c, alpha));
         } else {
@@ -687,13 +775,13 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         bool open = g.fret == 0 && !g.dead;
         ImVec4 fill = g.dead ? mix(pal.muted, ImVec4(0.5f, 0.5f, 0.5f, 1), 0.3f) : c;
         if (g.ghost) alpha *= 0.55f;
-        if (lit) dl->AddRectFilled(ImVec2(a.x - 6 * k * sc, a.y - 6 * k * sc), ImVec2(b.x + 6 * k * sc, b.y + 6 * k * sc), U32(c, 0.25f * alpha));
+        if (lit) fx::Halo(dl, a, b, 16 * k * sc, U32(c, (light ? 0.4f : 0.6f) * alpha));  // struck: it glows
         if (open) {
             // Open strings: hollow, the string's colour round a dark middle.
             dl->AddRectFilled(a, b, U32(light ? pal.card : dark, 0.9f * alpha));
             dl->AddRect(a, b, U32(fill, alpha), 0, 0, std::clamp(3 * k * sc, 1.0f, std::max(1.0f, gh * 0.3f)));
         } else {
-            dl->AddRectFilled(a, b, U32(fill, (plain ? 0.8f : 1.0f) * alpha));
+            gemFill(dl, a, b, fill, (plain ? 0.8f : 1.0f) * alpha, k);
             // Picked notes have a lighter top edge, for a little depth.
             if (!g.legato && !plain) dl->AddRectFilled(a, ImVec2(b.x, a.y + std::max(1.0f, gh * 0.14f)), U32(mix(fill, ImVec4(1, 1, 1, 1), 0.45f), alpha));
             if (g.palmMute && gh > 6 * k) dl->AddRect(a, b, U32(dark, 0.7f * alpha), 0, 0, std::max(1.0f, 2 * k * sc));
@@ -732,15 +820,33 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         }
     };
 
-    // The hit line, with a target per string.
+    // The hit line, lit, with a target per string. A string just struck
+    // flashes: its target fills and glows, and light runs a little way
+    // up its lane, under the notes.
+    const std::vector<float> flash = flashes(items, n);
     {
         float hitW = laneW * 0.74f, hitH = laneW * 0.42f;
-        dl->AddLine(ImVec2(P.X(-1, 0) - 4 * k, P.hitY), ImVec2(P.X(1, 0) + 4 * k, P.hitY), U32(pal.text, 0.55f), 2 * k);
+        for (int s = 1; s <= n; s++) {
+            float f = flash[size_t(s)];
+            if (f < 0.02f) continue;
+            ImVec4 c = LaneColour(s, n, d.theme);
+            float l = across(s) - 0.74f / float(n), r = across(s) + 0.74f / float(n);
+            double far = 0.3 * d.ahead;
+            fx::QuadGradient(dl, ImVec2(P.X(l, far), P.Y(far)), ImVec2(P.X(r, far), P.Y(far)), ImVec2(P.X(r, 0), P.Y(0)), ImVec2(P.X(l, 0), P.Y(0)),
+                             U32(c, 0), U32(c, (light ? 0.22f : 0.3f) * f));
+        }
+        const float x0 = P.X(-1, 0) - 4 * k, x1 = P.X(1, 0) + 4 * k;
+        if (!light) fx::GlowH(dl, P.hitY, x0, x1, 12 * k, U32(pal.accent, 0.2f));
+        dl->AddLine(ImVec2(x0, P.hitY), ImVec2(x1, P.hitY), U32(pal.text, light ? 0.6f : 0.75f), 2 * k);
         for (int s = 1; s <= n; s++) {
             ImVec4 c = LaneColour(s, n, d.theme);
-            float x = P.X(across(s), 0);
-            dl->AddRect(ImVec2(x - hitW / 2, P.hitY - hitH / 2), ImVec2(x + hitW / 2, P.hitY + hitH / 2), U32(c, sounding[size_t(s)] ? 1 : 0.55f), 0, 0,
-                        2 * k);
+            float x = P.X(across(s), 0), f = flash[size_t(s)];
+            ImVec2 a(x - hitW / 2, P.hitY - hitH / 2), b(x + hitW / 2, P.hitY + hitH / 2);
+            if (f > 0.02f) {
+                fx::Halo(dl, a, b, (8 + 14 * (1 - f)) * k, U32(c, (light ? 0.35f : 0.55f) * f));
+                dl->AddRectFilled(a, b, U32(c, 0.3f * f));
+            }
+            dl->AddRect(a, b, U32(c, sounding[size_t(s)] ? 1 : 0.55f), 0, 0, 2 * k);
         }
         // String names under it.
         float ny = P.hitY + hitH / 2 + 8 * k;
@@ -786,6 +892,14 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         gem(g, it.t, q.x, q.y, sc, std::clamp(alpha, 0.0f, 1.0f), false, room);
     }
     struck(true);
+    // Sparks off each note as it's struck (not one that's only the same
+    // note again: a fast run would be all sparks).
+    for (const auto& it : items) {
+        const Gem& g = *it.g;
+        if (it.t > 0 || g.repeat || g.grace || g.ghost) continue;
+        ImVec2 q = place(g, 0);
+        sparks(dl, ImVec2(q.x, P.hitY), baseW(g) / 2, -it.t, unsigned(&g - hw.gems.data()), LaneColour(g.string, n, d.theme), k, light);
+    }
 
     drawLabels(dl, labels, lf, k);
     if (!coming && !rounds.loop) drawNextNote(dl, d, lf, ImVec2(P.cx, P.Y(d.ahead * 0.22)));
@@ -939,6 +1053,7 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
             handHi = sp.p->fret + sp.p->span - 1;
         }
 
+    backdrop(dl, at(0, stackH * 0.5f, d.ahead), size.x * 0.4f, size.y * 0.42f, d.theme);
     // The road's surface, fading into the distance, in strips.
     const ImVec4 surf = light ? mix(pal.card, black, 0.05f) : mix(pal.paper, white, d.theme == Theme::Oled ? 0.07f : 0.055f);
     {
@@ -1145,7 +1260,9 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
     }
 
     // The strings, bright and thick, the low ones thicker: a soft glow
-    // under each, more of it while it sounds.
+    // under each, more of it while it sounds, and a flare of light just
+    // as it's struck.
+    const std::vector<float> flash = flashes(items, n);
     {
         for (int s = 1; s <= n; s++) {
             ImVec4 c = LaneColour(s, n, d.theme);
@@ -1153,9 +1270,11 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
             bool on = sounding[size_t(s)] != nullptr;
             float th = (2.0f + 0.5f * float(n - s) * 6 / float(std::max(6, n))) * k;
             const float glow = light ? 0.55f : 1;  // on white a glow soon looks like a smear
+            const float f = flash[size_t(s)];
+            if (f > 0.02f) dl->AddLine(a, b, U32(c, 0.16f * f * glow), th * (6 + 5 * f));
             dl->AddLine(a, b, U32(c, (on ? 0.2f : 0.09f) * glow), th * 4.5f);
             dl->AddLine(a, b, U32(c, (on ? 0.34f : 0.2f) * glow), th * 2.2f);
-            dl->AddLine(a, b, U32(on ? mix(c, light ? black : white, 0.15f) : c, on ? 1.0f : 0.9f), th);
+            dl->AddLine(a, b, U32(on ? mix(c, light ? black : white, 0.15f + 0.3f * f) : c, on ? 1.0f : 0.9f), th);
             if (!light) dl->AddLine(a, b, U32(mix(c, white, 0.6f), on ? 0.8f : 0.45f), std::max(1.0f, th * 0.3f));
             // Its name at the panel's left edge, on a patch of paper.
             int pitch = hw.tuning[size_t(s - 1)];
@@ -1253,7 +1372,8 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
     std::vector<Label> labels;
     // room is the space up to the next gem on the string: crowded gems
     // get flatter rather than piling up, down to slivers far off.
-    auto gem = [&](const Gem& g, double t, float x, float y, float sc, float alpha, bool lit, float room) {
+    // flare is how fresh its strike is (1 just struck, fading to 0).
+    auto gem = [&](const Gem& g, double t, float x, float y, float sc, float alpha, bool lit, float room, float flare = 0) {
         ImVec4 c = LaneColour(g.string, n, d.theme);
         bool plain = g.repeat && !lit;  // no number: it's the one before again
         float gw = baseW(g) * sc, gh = baseH * (g.grace ? 0.75f : plain ? 0.5f : 1.0f) * sc;
@@ -1266,9 +1386,12 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
         bool open = g.fret == 0 && !g.dead;
         ImVec4 fill = g.dead ? mix(pal.muted, ImVec4(0.5f, 0.5f, 0.5f, 1), 0.3f) : c;
         if (g.ghost) alpha *= 0.55f;
-        if (lit) {  // struck: it glows on its string
+        if (lit) {  // struck: it glows on its string, and a ring of light spreads from it
+            const float f = flare;
+            fillQ(shape(16 * k), U32(c, 0.07f * alpha));
             fillQ(shape(10 * k), U32(c, 0.14f * alpha));
             fillQ(shape(5 * k), U32(c, 0.28f * alpha));
+            if (f > 0.03f) lineQ(shape((6 + 22 * (1 - f)) * k), U32(mix(c, light ? black : white, 0.3f), 0.8f * f * alpha), std::max(1.0f, 2.5f * k * f));
         }
         Quad body = shape();
         if (open) {
@@ -1276,7 +1399,10 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
             fillQ(body, U32(light ? pal.card : dark, 0.9f * alpha));
             lineQ(body, U32(fill, alpha), std::clamp(3 * k * sc, 1.0f, std::max(1.0f, gh * 0.3f)));
         } else {
-            fillQ(body, U32(fill, (plain ? 0.8f : 1.0f) * alpha));
+            // Lit from above, when it's big enough to show.
+            const float ba = (plain ? 0.8f : 1.0f) * alpha;
+            if (gh > 6 * k) fx::QuadGradient(dl, body.p[0], body.p[1], body.p[2], body.p[3], U32(mix(fill, white, 0.2f), ba), U32(mix(fill, black, 0.1f), ba));
+            else fillQ(body, U32(fill, ba));
             // Picked notes have a lighter top edge, for a little depth.
             if (!g.legato && !plain && gh > 3 * k) fillQ(shape(0, 0.14f), U32(mix(fill, white, 0.45f), alpha));
             // A rim, so gems one behind another keep their edges.
@@ -1323,7 +1449,7 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
             const Gem& g = *it.g;
             if (it.t > 0 || sounding[size_t(g.string)] != &g || sameNext[size_t(g.string)] != onTop) continue;
             Camera::Point q = place(g, 0);
-            gem(g, 0, q.x, q.y, q.scale, 1, true, 1e9f);
+            gem(g, 0, q.x, q.y, q.scale, 1, true, 1e9f, flashOf(-it.t));
         }
     };
     struck(false);
