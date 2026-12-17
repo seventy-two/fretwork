@@ -636,13 +636,7 @@ float App::headerHeight() const {
     h += 34 * k;  // title
     if (!score_.subtitle.empty()) h += 20 * k;
     if (!score_.artist.empty() || !score_.album.empty()) h += 22 * k;
-    h += 26 * k;  // credits and tuning
-    if (loaded_ && !view_.tracks.empty()) {
-        std::string c, t;
-        bool two = false;
-        headerText(scoreViewW_, c, t, two);
-        if (two) h += 18 * k;
-    }
+    if (loaded_ && !creditsText().empty()) h += 26 * k;
     return h + 10 * k;
 }
 
@@ -1395,48 +1389,30 @@ void App::scoreHeader(ImDrawList* dl, ImVec2 o, float width) {
     if (view_.horizontal) return;
     const Palette& p = PaletteOf(state_.theme);
     const float k = state_.zoom * scale_;
-    float cx = o.x + width / 2;
+    // Left-aligned with the music; the tuning is on the toolbar.
+    float x = o.x + size::kLeft * k;
     float y = o.y + 22 * k;
-    auto centred = [&](ImFont* f, float size, const std::string& s, ImU32 col) {
+    auto line = [&](ImFont* f, float size, const std::string& s, ImU32 col) {
         if (s.empty()) return;
-        ImVec2 ts = f->CalcTextSizeA(size, 1e9f, 0, s.c_str());
-        dl->AddText(f, size, ImVec2(cx - ts.x / 2, y), col, s.c_str());
-        y += ts.y + 4 * k;
+        dl->AddText(f, size, ImVec2(x, y), col, s.c_str());
+        y += f->CalcTextSizeA(size, 1e9f, 0, s.c_str()).y + 4 * k;
     };
-    centred(scoreBold_, 28 * k, score_.title.empty() ? u8(fs::u8path(path_).stem()) : score_.title, U32(p.ink));
-    centred(scoreFont_, 16 * k, score_.subtitle, U32(p.muted));
+    line(scoreBold_, 28 * k, score_.title.empty() ? u8(fs::u8path(path_).stem()) : score_.title, U32(p.ink));
+    line(scoreFont_, 16 * k, score_.subtitle, U32(p.muted));
     std::string by = score_.artist;
     if (!score_.album.empty()) by += (by.empty() ? "" : "  \xC2\xB7  ") + score_.album;
-    centred(scoreFont_, 17 * k, by, U32(p.muted));
-    // Credits on the right, tuning on the left (credits under it when
-    // they'd meet).
-    float ly = y + 4 * k;
-    bool two = false;
-    std::string credits, tun;
-    headerText(width, credits, tun, two);
-    if (!tun.empty()) dl->AddText(scoreFont_, 13 * k, ImVec2(o.x + 16 * k, ly), U32(p.muted), tun.c_str());
-    if (!credits.empty()) {
-        ImVec2 ts = scoreFont_->CalcTextSizeA(13 * k, 1e9f, 0, credits.c_str());
-        float cy = two && !tun.empty() ? ly + 18 * k : ly;
-        dl->AddText(scoreFont_, 13 * k, ImVec2(std::max(o.x + 16 * k, o.x + width - ts.x - 16 * k), cy), U32(p.muted), credits.c_str());
-    }
+    line(scoreFont_, 17 * k, by, U32(p.muted));
+    std::string credits = creditsText();
+    if (!credits.empty()) dl->AddText(scoreFont_, 13 * k, ImVec2(x, y + 4 * k), U32(p.muted), credits.c_str());
+    (void)width;
 }
 
-void App::headerText(float width, std::string& credits, std::string& tun, bool& twoLines) const {
-    const float k = state_.zoom * scale_;
-    credits.clear();
-    tun.clear();
+std::string App::creditsText() const {
+    std::string credits;
     if (!score_.music.empty()) credits = "Music by " + score_.music;
     if (!score_.words.empty() && score_.words != score_.music) credits += (credits.empty() ? "" : "   ") + std::string("Words by ") + score_.words;
     if (!score_.tab.empty()) credits += (credits.empty() ? "" : "   ") + std::string("Tab by ") + score_.tab;
-    const Track& t = score_.tracks[size_t(view_.tracks[0].track)];
-    if (!t.Percussion() && !t.Main().tuning.empty()) {
-        tun = "Tuning: " + tuningText(t.Main());
-        if (t.Main().capo > 0) tun += "    Capo fret " + std::to_string(t.Main().capo);
-    }
-    float cw = credits.empty() ? 0 : scoreFont_->CalcTextSizeA(13 * k, 1e9f, 0, credits.c_str()).x;
-    float tw = tun.empty() ? 0 : scoreFont_->CalcTextSizeA(13 * k, 1e9f, 0, tun.c_str()).x;
-    twoLines = cw > 0 && tw > 0 && cw + tw + 56 * k > width;
+    return credits;
 }
 
 // smoothPosition is the player's position for drawing. The audio thread moves

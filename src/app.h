@@ -93,9 +93,8 @@ private:
     void openDialog();
     void tracksPopup();
     ViewTrack defaultView(int t) const;
-    // headerText is the credits and tuning lines, and whether they need
-    // two lines at this width.
-    void headerText(float width, std::string& credits, std::string& tuning, bool& twoLines) const;
+    // creditsText is the music, words and tab credits on one line.
+    std::string creditsText() const;
     void showOnly(int t);
     void toggleMultitrack();
     void setNotation(int mode);  // 0 tab, 1 both, 2 notation
