@@ -89,6 +89,10 @@ private:
     void statusBar();
     void openDialog();
     void tracksPopup();
+    ViewTrack defaultView(int t) const;
+    void showOnly(int t);
+    void toggleMultitrack();
+    void setNotation(int mode);  // 0 tab, 1 both, 2 notation
     void speedPopup();
     void savePrompt();
     void helpSheet();
@@ -160,6 +164,7 @@ private:
     Sequence seq_;
     std::vector<BarPlay> songOrder_, selOrder_;  // the song's play order; the bars looped on their own, if any
     FileState view_;
+    std::vector<ViewTrack> multiBefore_;  // the tracks shown before going to one
     History hist_;
     int savedVersion_ = 0;
 
@@ -206,6 +211,8 @@ private:
     std::string afterPath_;
     bool savePromptRequested_ = false;
     bool helpRequested_ = false;
+    int helpOpenedFrame_ = -1;
+    int pageKey_ = 0;  // a screen on (1) or back (−1), to the end (2) or start (−2)
     std::string toast_;
     bool toastError_ = false;
     double toastAt_ = -10;

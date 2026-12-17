@@ -126,7 +126,7 @@ ImGuiKey keyNamed(const std::string& n) {
         {"del", ImGuiKey_Delete}, {"ins", ImGuiKey_Insert}, {"enter", ImGuiKey_Enter}, {"pgdn", ImGuiKey_PageDown},
         {"pgup", ImGuiKey_PageUp}, {"backspace", ImGuiKey_Backspace}, {"f1", ImGuiKey_F1}, {"kpadd", ImGuiKey_KeypadAdd},
         {"kpsub", ImGuiKey_KeypadSubtract}, {"period", ImGuiKey_Period}, {"slash", ImGuiKey_Slash}, {"equal", ImGuiKey_Equal},
-        {"minus", ImGuiKey_Minus}, {"tab", ImGuiKey_Tab}};
+        {"minus", ImGuiKey_Minus}, {"tab", ImGuiKey_Tab}, {"f3", ImGuiKey_F3}, {"f9", ImGuiKey_F9}, {"semicolon", ImGuiKey_Semicolon}};
     for (auto& [name, key] : named)
         if (n == name) return key;
     if (n.size() == 1 && n[0] >= 'a' && n[0] <= 'z') return ImGuiKey(ImGuiKey_A + (n[0] - 'a'));

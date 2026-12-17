@@ -54,6 +54,9 @@ bool DeleteBeat(Score& s, Caret& c);
 // of the beat when there's none on its string.
 bool ToggleEffect(Score& s, const Caret& c, Effect e);
 
+// MakeRest turns the beat at the caret into a rest of the same length.
+bool MakeRest(Score& s, const Caret& c);
+
 // BadBars marks the bars where some voice doesn't add up to the time
 // signature (too short or too long).
 std::vector<bool> BadBars(const Score& s, const std::vector<int>* tracks = nullptr);
@@ -73,12 +76,16 @@ public:
     void Commit(bool changed, const Caret& after);
     bool Undo(Score& s, Caret& c);
     bool Redo(Score& s, Caret& c);
+    // MergeNext makes the next edit part of the last one, for one undo
+    // step (a second fret digit).
+    void MergeNext() { mergeNext_ = true; }
     bool CanUndo() const { return !undo_.empty(); }
     bool CanRedo() const { return !redo_.empty(); }
     void Clear() {
         undo_.clear();
         redo_.clear();
         pending_ = {};
+        mergeNext_ = false;
     }
     // Version names the state the edits have reached: the serial of the
     // newest edit not undone (0 for none). Every edit gets a new serial, so
@@ -100,6 +107,7 @@ private:
     const Score* score_ = nullptr;
     std::vector<Entry> undo_, redo_;
     int serials_ = 0;
+    bool mergeNext_ = false;
     static constexpr size_t kMax = 500;
 };
 

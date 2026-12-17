@@ -303,6 +303,21 @@ bool fits(const Voice& v, int duration) {
 
 }  // namespace
 
+bool MakeRest(Score& s, const Caret& c) {
+    Beat* b = beatOf(s, c);
+    if (!b || b->notes.empty()) return false;
+    for (const auto& n : b->notes) {
+        Caret at = c;
+        at.string = n.string;
+        if (Note* next = neighbour(s, at, 1); next && next->tieDestination) next->tieDestination = false;
+        if (Note* prev = neighbour(s, at, -1); prev && prev->hammerPullOrigin) prev->hammerPullOrigin = false;
+    }
+    b = beatOf(s, c);
+    b->notes.clear();
+    Finish(s);
+    return true;
+}
+
 std::vector<bool> BadBars(const Score& s, const std::vector<int>* tracks) {
     std::vector<bool> bad(s.masterBars.size(), false);
     for (size_t ti = 0; ti < s.tracks.size(); ti++) {
@@ -395,6 +410,20 @@ void History::Commit(bool changed, const Caret& after) {
     pending_.after.assign(bars.begin() + pending_.first, bars.begin() + pending_.first + long(pending_.before.size()));
     pending_.caretAfter = after;
     pending_.serial = ++serials_;
+    bool merge = mergeNext_;
+    mergeNext_ = false;
+    if (merge && !undo_.empty()) {
+        Entry& last = undo_.back();
+        if (last.track == pending_.track && last.staff == pending_.staff && last.first == pending_.first &&
+            last.before.size() == pending_.before.size()) {
+            last.after = std::move(pending_.after);
+            last.caretAfter = after;
+            last.serial = pending_.serial;
+            redo_.clear();
+            pending_ = {};
+            return;
+        }
+    }
     undo_.push_back(std::move(pending_));
     if (undo_.size() > kMax) undo_.erase(undo_.begin());
     redo_.clear();

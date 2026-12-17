@@ -254,6 +254,19 @@ bool App::Open(const std::string& path, const StartAt& at) {
     layoutDirty_ = true;
     setTitle();
     SaveSettings();
+    // Edits to a .gp3–5 or .gpx were saved as a .gp beside it: say so, as
+    // this is the unedited original.
+    if (lowerExt(path_) != ".gp") {
+        fs::path p = fs::u8path(path_);
+        std::error_code ec;
+        for (auto name : {u8(p.stem()) + ".gp", u8(p.stem()) + " (edited).gp"}) {
+            fs::path e = p.parent_path() / fs::u8path(name);
+            if (fs::exists(e, ec)) {
+                message("This is the original; your edits are in " + name);
+                break;
+            }
+        }
+    }
     return true;
 }
 
@@ -340,10 +353,14 @@ bool App::save() {
         return false;
     }
     std::error_code ec;
-    // The first save over a .gp keeps the original beside it.
-    if (out == path_) {
-        std::string bak = path_ + ".bak";
-        if (!fs::exists(fs::u8path(bak), ec)) fs::copy_file(fs::u8path(path_), fs::u8path(bak), ec);
+    // Nothing is written over without a copy of how it was first: the
+    // original .gp, or an edited copy saved in an earlier session.
+    if (fs::exists(fs::u8path(out), ec)) {
+        std::string bak = out + ".bak";
+        if (!fs::exists(fs::u8path(bak), ec) && !fs::copy_file(fs::u8path(out), fs::u8path(bak), ec)) {
+            message("Couldn't back up " + u8(fs::u8path(out).filename()) + ", so it wasn't saved", true);
+            return false;
+        }
     }
     if (!writeFile(out, data)) {
         message("Couldn't save " + u8(fs::u8path(out).filename()), true);
@@ -694,6 +711,7 @@ void App::Frame() {
     if (helpRequested_) {
         ImGui::OpenPopup("Keyboard");
         helpRequested_ = false;
+        helpOpenedFrame_ = ImGui::GetFrameCount();
     }
     helpSheet();
     toast();
@@ -995,10 +1013,41 @@ void App::toolbar() {
             ImGui::EndPopup();
         }
     }
-    group(110);
-    if (iconButton("##tracks", Icon::Tracks, false, "Tracks and notation", loaded_)) ImGui::OpenPopup("tracks");
-    tracksPopup();
-    ImGui::SameLine();
+    {
+        // The track shown, by name: click for the list.
+        std::string label = "Tracks";
+        if (loaded_ && view_.tracks.size() == 1) {
+            const Track& tr = score_.tracks[size_t(view_.tracks[0].track)];
+            label = tr.name.empty() ? "Track " + std::to_string(view_.tracks[0].track + 1) : tr.name;
+            if (label.size() > 22) label = label.substr(0, 20) + "\xE2\x80\xA6";
+        } else if (loaded_) {
+            label = std::to_string(view_.tracks.size()) + " tracks";
+        }
+        label += "##trk";
+        float w = ImGui::CalcTextSize(label.c_str(), nullptr, true).x + 28 * k;
+        group(w + 150 + 8);
+        if (pill(label.c_str(), false, "Tracks shown (Tab / Shift+Tab: next / previous, F3: all)") && loaded_) ImGui::OpenPopup("tracks");
+        tracksPopup();
+        // Tab, both, or standard notation, for the stringed tracks shown.
+        ImGui::SameLine();
+        int mode = -1;
+        if (loaded_)
+            for (const auto& v : view_.tracks) {
+                const Track& tr = score_.tracks[size_t(v.track)];
+                if (tr.Percussion() || tr.Main().tuning.empty()) continue;
+                int m = v.standard && v.tab ? 1 : v.tab ? 0 : 2;
+                mode = mode == -1 || mode == m ? m : 3;
+            }
+        const char* names[3] = {"Tab##vm", "Both##vm", "Notation##vm"};
+        const char* tips[3] = {"Tab only", "Notation above tab", "Standard notation only"};
+        ImGui::BeginDisabled(mode == -1);
+        for (int m = 0; m < 3; m++) {
+            if (m) ImGui::SameLine(0, 2 * k);
+            if (pill(names[m], mode == m, tips[m])) setNotation(m);
+        }
+        ImGui::EndDisabled();
+    }
+    group(80);
     if (iconButton("##view", view_.horizontal ? Icon::Line : Icon::Page, false,
                    view_.horizontal ? "One long line (V for pages)" : "Pages (V for one long line)", loaded_)) {
         view_.horizontal = !view_.horizontal;
@@ -1069,6 +1118,63 @@ void App::speedPopup() {
     if (rampOn_ && !loop_) ImGui::TextDisabled("Turn the loop on to use this.");
     ImGui::PopStyleVar();
     ImGui::EndPopup();
+}
+
+ViewTrack App::defaultView(int t) const {
+    const Track& tr = score_.tracks[size_t(t)];
+    ViewTrack v;
+    v.track = t;
+    v.standard = tr.Percussion() || tr.Main().tuning.empty() || tr.Main().showStandard;
+    v.tab = !tr.Percussion() && !tr.Main().tuning.empty() && tr.Main().showTab;
+    if (!v.standard && !v.tab) v.tab = true;
+    // Keep the notation chosen for the tracks shown now.
+    for (const auto& o : view_.tracks) {
+        const Track& ot = score_.tracks[size_t(o.track)];
+        if (ot.Percussion() || ot.Main().tuning.empty() || tr.Percussion() || tr.Main().tuning.empty()) continue;
+        v.standard = o.standard;
+        v.tab = o.tab;
+        break;
+    }
+    return v;
+}
+
+void App::showOnly(int t) {
+    if (t < 0 || t >= int(score_.tracks.size())) return;
+    ViewTrack v = defaultView(t);
+    for (const auto& o : view_.tracks)
+        if (o.track == t) v = o;
+    if (view_.tracks.size() > 1) multiBefore_ = view_.tracks;
+    view_.tracks = {v};
+    caret_.track = t;
+    caret_.staff = 0;
+    ClampCaret(score_, caret_);
+    layoutDirty_ = true;
+    const Track& tr = score_.tracks[size_t(t)];
+    message(tr.name.empty() ? "Track " + std::to_string(t + 1) : tr.name);
+}
+
+void App::toggleMultitrack() {
+    if (view_.tracks.size() > 1) {
+        showOnly(caret_.track);
+        return;
+    }
+    std::vector<ViewTrack> all = multiBefore_;
+    if (all.size() < 2) {
+        all.clear();
+        for (int t = 0; t < int(score_.tracks.size()); t++) all.push_back(defaultView(t));
+    }
+    view_.tracks = all;
+    layoutDirty_ = true;
+}
+
+void App::setNotation(int mode) {
+    for (auto& v : view_.tracks) {
+        const Track& tr = score_.tracks[size_t(v.track)];
+        if (tr.Percussion() || tr.Main().tuning.empty()) continue;
+        v.tab = mode != 2;
+        v.standard = mode != 0;
+    }
+    layoutDirty_ = true;
 }
 
 void App::tracksPopup() {
@@ -1324,6 +1430,36 @@ void App::scoreView(ImVec2 size) {
         if (bottom < clipMin.y - 20 || top > clipMax.y + 20) continue;
         DrawSystem(dl, scoreOrigin_, score_, layout_, int(si), st, vs_);
     }
+    // One long line, scrolled along: the rows' names stay at the left.
+    if (view_.horizontal && !layout_.systems.empty() && scoreScrollX_ > 4 * k) {
+        const System& sys = layout_.systems[0];
+        float gx = clipMin.x, gw = 0;
+        for (const auto& r : sys.rows) {
+            const Track& t = score_.tracks[size_t(r.track)];
+            std::string name = t.shortName.empty() ? t.name : t.shortName;
+            if (name.size() > 14) name = name.substr(0, 14);
+            gw = std::max(gw, ImGui::CalcTextSize(name.c_str()).x);
+        }
+        gw += 20 * k;
+        float sysTop = scoreOrigin_.y + sys.y;
+        dl->AddRectFilled(ImVec2(gx, sysTop), ImVec2(gx + gw, sysTop + sys.height), U32(p.paper));
+        dl->AddLine(ImVec2(gx + gw, sysTop), ImVec2(gx + gw, sysTop + sys.height), U32(p.staff), 1);
+        for (size_t ri = 0; ri < sys.rows.size(); ri++) {
+            const Row& r = sys.rows[ri];
+            const Track& t = score_.tracks[size_t(r.track)];
+            float y0 = sysTop + r.y + r.top, y1 = sysTop + r.y + r.Bottom();
+            dl->AddRectFilled(ImVec2(gx + 4 * k, y0), ImVec2(gx + 7 * k, y1), U32(trackColour(t)), 1.5f * k);
+            if (ri > 0 && sys.rows[ri - 1].track == r.track) {
+                const char* kind = r.kind == RowKind::Tab ? "TAB" : "";
+                if (*kind) dl->AddText(ImVec2(gx + 11 * k, (y0 + y1) / 2 - ImGui::GetFontSize() / 2), U32(p.muted), kind);
+                continue;
+            }
+            std::string name = t.shortName.empty() ? t.name : t.shortName;
+            if (name.empty()) name = "Track " + std::to_string(r.track + 1);
+            if (name.size() > 14) name = name.substr(0, 14);
+            dl->AddText(ImVec2(gx + 11 * k, (y0 + y1) / 2 - ImGui::GetFontSize() / 2), U32(p.ink), name.c_str());
+        }
+    }
     scoreMouse(scoreOrigin_, ImGui::IsWindowHovered());
 
     // Follow the cursor while playing.
@@ -1351,7 +1487,34 @@ void App::scoreView(ImVec2 size) {
                 ImGui::SetScrollY(std::max(0.0f, top - std::min(scoreViewH_ * 0.12f, 40 * k)));
         }
     }
-    if (ImGui::IsWindowHovered() && ImGui::GetIO().MouseWheel != 0 && !ImGui::GetIO().KeyCtrl) lastUserScroll_ = now_;
+    if (ImGui::IsWindowHovered() && ImGui::GetIO().MouseWheel != 0 && !ImGui::GetIO().KeyCtrl) {
+        lastUserScroll_ = now_;
+        // One long line: the wheel scrolls along it.
+        if (view_.horizontal && !ImGui::GetIO().KeyShift)
+            ImGui::SetScrollX(std::clamp(ImGui::GetScrollX() - ImGui::GetIO().MouseWheel * 120 * k, 0.0f, ImGui::GetScrollMaxX()));
+    }
+    // Paging keys, when nothing else wants them.
+    if (pageKey_ != 0) {
+        lastUserScroll_ = now_;
+        if (view_.horizontal) {
+            float x = pageKey_ == 2 ? ImGui::GetScrollMaxX() : pageKey_ == -2 ? 0 : ImGui::GetScrollX() + pageKey_ * scoreViewW_ * 0.85f;
+            ImGui::SetScrollX(std::clamp(x, 0.0f, ImGui::GetScrollMaxX()));
+        } else {
+            float y = pageKey_ == 2 ? ImGui::GetScrollMaxY() : pageKey_ == -2 ? 0 : ImGui::GetScrollY() + pageKey_ * scoreViewH_ * 0.85f;
+            ImGui::SetScrollY(std::clamp(y, 0.0f, ImGui::GetScrollMaxY()));
+        }
+        pageKey_ = 0;
+    }
+    // Dragging a selection past the edge scrolls.
+    if (dragging_ && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        ImVec2 m = ImGui::GetIO().MousePos, wp = ImGui::GetWindowPos();
+        float edge = 30 * scale_, speed = 600 * scale_ * ImGui::GetIO().DeltaTime;
+        if (m.y > wp.y + scoreViewH_ - edge) ImGui::SetScrollY(std::min(ImGui::GetScrollMaxY(), ImGui::GetScrollY() + speed));
+        if (m.y < wp.y + edge) ImGui::SetScrollY(std::max(0.0f, ImGui::GetScrollY() - speed));
+        if (m.x > wp.x + scoreViewW_ - edge) ImGui::SetScrollX(std::min(ImGui::GetScrollMaxX(), ImGui::GetScrollX() + speed));
+        if (m.x < wp.x + edge) ImGui::SetScrollX(std::max(0.0f, ImGui::GetScrollX() - speed));
+        lastUserScroll_ = now_;
+    }
     // Ctrl+wheel zooms.
     if (ImGui::IsWindowHovered() && ImGui::GetIO().KeyCtrl && ImGui::GetIO().MouseWheel != 0) {
         state_.zoom = std::clamp(state_.zoom * (ImGui::GetIO().MouseWheel > 0 ? 1.1f : 1 / 1.1f), 0.5f, 2.5f);
@@ -1370,6 +1533,19 @@ void App::scoreMouse(ImVec2 origin, bool hovered) {
         if (!b || h.onset < 0 || h.onset + 1 >= int(b->onsets.size())) return mb.start + mb.Duration();
         return mb.start + b->onsets[size_t(h.onset + 1)];
     };
+    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        // Double-click selects the bar (Shift: from the selection to it).
+        Hit h = HitTest(score_, layout_, rel);
+        if (h.ok) {
+            const auto& mb = score_.masterBars[size_t(h.bar)];
+            int a = mb.start, b = mb.start + mb.Duration();
+            if (io.KeyShift && vs_.hasSelection) a = std::min(a, vs_.selFrom), b = std::max(b, vs_.selTo);
+            dragging_ = false;
+            setSelection(a, b);
+            if (!player_.Playing()) seekTick(a);
+            return;
+        }
+    }
     if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         Hit h = HitTest(score_, layout_, rel);
         if (h.ok) {
@@ -1730,55 +1906,68 @@ void App::helpSheet() {
     }
     ImGui::PopStyleVar();
     const Palette& p = PaletteOf(state_.theme);
-    auto section = [&](const char* title, std::initializer_list<std::pair<const char*, const char*>> rows) {
-        ImGui::PushFont(bold_);
-        ImGui::TextColored(p.accent, "%s", title);
-        ImGui::PopFont();
-        if (ImGui::BeginTable(title, 2, ImGuiTableFlags_SizingFixedFit)) {
-            for (auto& [key, what] : rows) {
+    using Rows = std::initializer_list<std::pair<const char*, const char*>>;
+    // Two columns of sections, each a key and what it does: one table, so
+    // nothing stretches the window or clips a column.
+    auto column = [&](std::initializer_list<std::pair<const char*, Rows>> sections) {
+        for (const auto& [title, rows] : sections) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::PushFont(bold_);
+            ImGui::TextColored(p.accent, "%s", title);
+            ImGui::PopFont();
+            for (const auto& [key, what] : rows) {
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted(key);
                 ImGui::TableNextColumn();
                 ImGui::TextDisabled("%s", what);
             }
-            ImGui::EndTable();
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::Dummy(ImVec2(1, 4 * k));
         }
-        ImGui::Spacing();
     };
-    ImGui::BeginGroup();
-    section("Playing", {{"Space", "play / pause"},
-                        {"Home", "back to the start (of the selection)"},
-                        {"Click", "play from there"},
-                        {"Drag, Shift+click", "select bars and beats to loop"},
-                        {"Ctrl+L", "loop on / off"},
-                        {"Esc", "drop the selection"},
-                        {"M", "metronome"},
-                        {"C", "count in (not while editing)"},
-                        {"\xE2\x86\x90 \xE2\x86\x92", "a bar back / on (not while editing)"}});
-    section("View", {{"V", "pages / one long line (not while editing)"},
-                     {"Ctrl+wheel, Ctrl+= / -", "zoom"},
-                     {"Ctrl+0", "zoom to 100%"},
-                     {"Ctrl+T", "theme: dark, OLED, light"},
-                     {"Ctrl+O", "open a tab"}});
-    ImGui::EndGroup();
+    const ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX;
+    if (ImGui::BeginTable("keysL", 2, flags)) {
+        column({{"Playing", {{"Space", "play / pause"},
+                             {"Home", "back to the start (of the selection)"},
+                             {"Click", "play from there"},
+                             {"Drag, Shift+click", "select bars and beats to loop"},
+                             {"Double-click", "select the bar"},
+                             {"Ctrl+L, F9", "loop on / off"},
+                             {"Esc", "drop the selection"},
+                             {"M, C", "metronome, count in"},
+                             {"\xE2\x86\x90 \xE2\x86\x92", "a bar back / on"}}},
+                {"View", {{"Tab, Shift+Tab", "next / previous track"},
+                          {"F3", "all tracks / one track"},
+                          {"V", "pages / one long line"},
+                          {"PgUp, PgDn, End", "scroll a screen, to the end"},
+                          {"Ctrl+wheel, Ctrl+= / -", "zoom (Ctrl+0: 100%)"},
+                          {"Ctrl+T", "theme: dark, OLED, light"},
+                          {"Ctrl+O", "open a tab"}}}});
+        ImGui::EndTable();
+    }
     ImGui::SameLine(0, 30 * k);
-    ImGui::BeginGroup();
-    section("Editing (E to start and stop)", {{"\xE2\x86\x90 \xE2\x86\x92", "beat"},
-                                              {"\xE2\x86\x91 \xE2\x86\x93", "string"},
-                                              {"Ctrl+\xE2\x86\x90 \xE2\x86\x92", "bar"},
-                                              {"0\xE2\x80\x93" "9", "fret (type two digits quickly for 10+)"},
-                                              {"Alt+\xE2\x86\x91 \xE2\x86\x93", "move the note a string up / down, same pitch"},
-                                              {"Del", "delete the note"},
-                                              {"Num + / Num -", "shorter / longer"},
-                                              {". / /", "dotted / triplet"},
-                                              {"Ins, Ctrl+Del", "insert a rest / delete the beat"},
-                                              {"H S B V", "hammer-on, slide, bend, vibrato"},
-                                              {"P X G L T A", "palm mute, dead, ghost, let ring, tie, accent"},
-                                              {"Ctrl+Z, Ctrl+Y", "undo, redo"},
-                                              {"Ctrl+S", "save as .gp"}});
-    ImGui::EndGroup();
-    if (ImGui::Button("Close", ImVec2(100 * k, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_F1))
+    if (ImGui::BeginTable("keysR", 2, flags)) {
+        column({{"Editing (E to start and stop)",
+                 {{"\xE2\x86\x90 \xE2\x86\x92, Ctrl+\xE2\x86\x90 \xE2\x86\x92", "beat, bar"},
+                  {"\xE2\x86\x91 \xE2\x86\x93, PgUp PgDn", "string, staff"},
+                  {"0\xE2\x80\x93" "9", "fret (two digits quickly for 10+)"},
+                  {"Alt+\xE2\x86\x91 \xE2\x86\x93", "move the note a string, same pitch"},
+                  {"Del, R", "delete the note, make the beat a rest"},
+                  {"+ / -", "shorter / longer"},
+                  {". / /", "dotted / triplet"},
+                  {"Ins, Shift+Del", "insert a rest / delete the beat"},
+                  {"H S B V", "hammer-on, slide, bend, vibrato"},
+                  {"P X O I", "palm mute, dead, ghost, let ring"},
+                  {"L ;", "tie, accent"},
+                  {"Ctrl+Z, Ctrl+Y", "undo, redo"},
+                  {"Ctrl+S", "save as .gp"}}}});
+        ImGui::EndTable();
+    }
+    if ((ImGui::Button("Close", ImVec2(100 * k, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_F1)) &&
+        ImGui::GetFrameCount() != helpOpenedFrame_)
         ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
@@ -1803,12 +1992,32 @@ void App::toast() {
 
 void App::keys() {
     ImGuiIO& io = ImGui::GetIO();
-    if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) return;
+    if (io.WantTextInput) return;
+    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+        // Esc closes a dropdown (modal dialogs see to their own).
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::ClosePopupsExceptModals();
+        return;
+    }
     auto pressed = [](ImGuiKey key, bool repeat = false) { return ImGui::IsKeyPressed(key, repeat); };
     const bool ctrl = io.KeyCtrl, shift = io.KeyShift, alt = io.KeyAlt;
     if (ctrl && pressed(ImGuiKey_O)) openRequested_ = true;
     if (ctrl && pressed(ImGuiKey_T)) state_.theme = NextTheme(state_.theme);
     if (pressed(ImGuiKey_F1)) helpRequested_ = true;
+    if (loaded_ && pressed(ImGuiKey_F3)) toggleMultitrack();
+    if (loaded_ && !editMode_) {
+        if (pressed(ImGuiKey_PageDown, true)) pageKey_ = 1;
+        if (pressed(ImGuiKey_PageUp, true)) pageKey_ = -1;
+        if (pressed(ImGuiKey_End)) pageKey_ = 2;
+        if (ctrl && pressed(ImGuiKey_Home)) pageKey_ = -2;
+    }
+    if (loaded_ && pressed(ImGuiKey_F9)) {
+        loop_ = !loop_;
+        applyRange();
+    }
+    if (loaded_ && !ctrl && !alt && pressed(ImGuiKey_Tab)) {
+        int n = int(score_.tracks.size());
+        if (view_.tracks.size() == 1) showOnly((view_.tracks[0].track + (shift ? n - 1 : 1)) % n);
+    }
     if (ctrl && (pressed(ImGuiKey_Equal, true) || pressed(ImGuiKey_KeypadAdd, true))) {
         state_.zoom = std::min(2.5f, state_.zoom * 1.1f);
         layoutDirty_ = true;
@@ -1822,7 +2031,7 @@ void App::keys() {
         layoutDirty_ = true;
     }
     if (!loaded_) return;
-    if (ctrl && pressed(ImGuiKey_S)) save();
+    if (ctrl && pressed(ImGuiKey_S) && modified()) save();
     if (ctrl && (pressed(ImGuiKey_Z, true) && !shift)) {
         if (hist_.Undo(score_, caret_)) afterEdit();
     }
@@ -1927,6 +2136,13 @@ void App::editKeys() {
         }
     }
     if (caret_.string != before.string) pendingDigit_ = -1;
+    if (shift && pressed(ImGuiKey_Delete, false)) {
+        Caret c = caret_;
+        edit([&] { return DeleteBeat(score_, c); });
+        caret_ = c;
+        ClampCaret(score_, caret_);
+        return;
+    }
     if (ctrl || alt) {
         if (ctrl && pressed(ImGuiKey_Delete)) {
             Caret c = caret_;
@@ -1942,7 +2158,10 @@ void App::editKeys() {
         int fret = d;
         bool same = pendingDigit_ >= 0 && now_ - pendingDigitAt_ < 0.9 && pendingCaret_.bar == caret_.bar &&
                     pendingCaret_.beat == caret_.beat && pendingCaret_.string == caret_.string && pendingCaret_.track == caret_.track;
-        if (same && pendingDigit_ * 10 + d <= kMaxFret) fret = pendingDigit_ * 10 + d;
+        if (same && pendingDigit_ * 10 + d <= kMaxFret) {
+            fret = pendingDigit_ * 10 + d;
+            hist_.MergeNext();  // "12" is one step to undo
+        }
         if (edit([&] { return SetFret(score_, caret_, fret); }) || true) {
             pendingDigit_ = fret < 10 ? d : -1;
             pendingDigitAt_ = now_;
@@ -1952,19 +2171,23 @@ void App::editKeys() {
             message("Only stringed tracks with tab can be edited", true);
     }
     if (pressed(ImGuiKey_Delete, false) || pressed(ImGuiKey_Backspace, false)) edit([&] { return DeleteNote(score_, caret_); });
-    if (pressed(ImGuiKey_KeypadAdd, false) || (pressed(ImGuiKey_Equal, false) && !shift))
+    if (pressed(ImGuiKey_KeypadAdd, false) || pressed(ImGuiKey_Equal, false))  // = or + on the main row
         edit([&] { return ChangeDuration(score_, caret_, +1); });
     if (pressed(ImGuiKey_KeypadSubtract, false) || pressed(ImGuiKey_Minus, false)) edit([&] { return ChangeDuration(score_, caret_, -1); });
     if (pressed(ImGuiKey_Period, false) || pressed(ImGuiKey_KeypadDecimal, false)) edit([&] { return ToggleDot(score_, caret_); });
     if (pressed(ImGuiKey_Slash, false) || pressed(ImGuiKey_KeypadDivide, false)) edit([&] { return ToggleTriplet(score_, caret_); });
     if (pressed(ImGuiKey_Insert, false)) edit([&] { return InsertBeat(score_, caret_); });
+    if (pressed(ImGuiKey_R, false)) edit([&] { return MakeRest(score_, caret_); });
     struct {
         ImGuiKey key;
         Effect effect;
-    } techniques[] = {{ImGuiKey_H, Effect::HammerPull}, {ImGuiKey_S, Effect::Slide},   {ImGuiKey_B, Effect::Bend},
-                      {ImGuiKey_V, Effect::Vibrato},    {ImGuiKey_P, Effect::PalmMute}, {ImGuiKey_X, Effect::Dead},
-                      {ImGuiKey_G, Effect::Ghost},      {ImGuiKey_L, Effect::LetRing},  {ImGuiKey_T, Effect::Tie},
-                      {ImGuiKey_A, Effect::Accent}};
+    } techniques[] = {
+        // Guitar Pro 7's keys, and a few easier to remember.
+        {ImGuiKey_H, Effect::HammerPull}, {ImGuiKey_S, Effect::Slide},    {ImGuiKey_B, Effect::Bend},
+        {ImGuiKey_V, Effect::Vibrato},    {ImGuiKey_P, Effect::PalmMute}, {ImGuiKey_X, Effect::Dead},
+        {ImGuiKey_O, Effect::Ghost},      {ImGuiKey_G, Effect::Ghost},    {ImGuiKey_I, Effect::LetRing},
+        {ImGuiKey_L, Effect::Tie},        {ImGuiKey_T, Effect::Tie},      {ImGuiKey_Semicolon, Effect::Accent},
+        {ImGuiKey_A, Effect::Accent}};
     for (const auto& t : techniques)
         if (pressed(t.key, false)) edit([&] { return ToggleEffect(score_, caret_, t.effect); });
 }
