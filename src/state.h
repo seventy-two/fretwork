@@ -21,6 +21,10 @@ struct FileState {
     bool hasLoop = false;
     int loopFrom = 0, loopTo = 0;  // written ticks
     bool looping = false;
+    int transpose = 0;  // semitones, playback only
+    // Speeding up a little every loop.
+    bool ramp = false;
+    double rampStart = 0.6, rampStep = 0.05, rampTarget = 1.0;
     float scroll = 0;
     long long used = 0;  // when it was last open, for trimming
 };

@@ -117,6 +117,62 @@ Note* nextOnString(Staff& st, size_t b, size_t v, size_t i, int string) {
     return nullptr;
 }
 
+}  // namespace
+
+std::vector<std::string> Syllables(const std::string& text) {
+    // As alphaTab's Lyrics._parse: a state machine over the characters.
+    enum { Skip, Start, Word, Comment, Dash } state = Start;
+    std::vector<std::string> out;
+    bool skipSpace = false;
+    size_t start = 0, p = 0;
+    auto add = [&](std::string t) {
+        for (auto& c : t)
+            if (c == '+') c = ' ';
+        while (!t.empty() && t.back() == '_') t.pop_back();
+        out.push_back(t);
+    };
+    while (p < text.size()) {
+        char c = text[p];
+        switch (state) {
+        case Skip:
+            if (c == '\n' || c == '\r' || c == '\t') break;
+            if (c == ' ' && skipSpace) break;
+            skipSpace = false;
+            state = Start;
+            continue;
+        case Start:
+            if (c == '[') {
+                state = Comment;  // [Verse] and the like aren't sung
+                break;
+            }
+            start = p;
+            state = Word;
+            continue;
+        case Comment:
+            if (c == ']') state = Start;
+            break;
+        case Word:
+            if (c == '-') state = Dash;
+            else if (c == '\r' || c == '\n' || c == ' ') {
+                add(text.substr(start, p - start));
+                state = Skip;
+            }
+            break;
+        case Dash:
+            if (c == '-') break;
+            add(text.substr(start, p - start));
+            skipSpace = true;
+            state = Skip;
+            continue;
+        }
+        p++;
+    }
+    if (state == Word && p != start) add(text.substr(start, p - start));
+    return out;
+}
+
+namespace {
+
 // spreadLyrics puts Guitar Pro 3–5's lyrics on the beats they're sung on:
 // a syllable per beat with notes, from each line's bar. Words split at
 // spaces and hyphens; "+" joins two syllables on one beat.
@@ -124,21 +180,7 @@ void spreadLyrics(Score& s) {
     if (s.lyricsTrack < 0 || s.lyricsTrack >= int(s.tracks.size())) return;
     Staff& st = s.tracks[size_t(s.lyricsTrack)].Main();
     for (const auto& line : s.lyrics) {
-        std::vector<std::string> syl;
-        std::string cur;
-        for (char c : line.text) {
-            if (c == ' ' || c == '\n' || c == '\r') {
-                if (!cur.empty()) syl.push_back(cur);
-                cur.clear();
-            } else if (c == '-') {
-                cur += c;
-                syl.push_back(cur);
-                cur.clear();
-            } else {
-                cur += c == '+' ? ' ' : c;
-            }
-        }
-        if (!cur.empty()) syl.push_back(cur);
+        std::vector<std::string> syl = Syllables(line.text);
         if (syl.empty()) continue;
         size_t k = 0;
         for (size_t b = size_t(std::max(0, line.startBar)); b < st.bars.size() && k < syl.size(); b++) {

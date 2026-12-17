@@ -301,6 +301,12 @@ void App::restoreFileState(const StartAt& at) {
     if (view_.tracks.empty()) defaultTracks(0);
     speed_ = view_.speed;
     player_.SetSpeed(speed_);
+    transpose_ = view_.transpose;
+    player_.SetTranspose(transpose_);
+    rampOn_ = view_.ramp;
+    rampStart_ = view_.rampStart;
+    rampStep_ = view_.rampStep;
+    rampTarget_ = view_.rampTarget;
     loop_ = view_.looping;
     vs_.hasSelection = view_.hasLoop && view_.loopTo > view_.loopFrom;
     vs_.selFrom = view_.loopFrom;
@@ -326,6 +332,11 @@ void App::storeFileState() {
     if (!loaded_) return;
     view_.speed = speed_;
     view_.looping = loop_;
+    view_.transpose = transpose_;
+    view_.ramp = rampOn_;
+    view_.rampStart = rampStart_;
+    view_.rampStep = rampStep_;
+    view_.rampTarget = rampTarget_;
     view_.hasLoop = vs_.hasSelection;
     view_.loopFrom = vs_.selFrom;
     view_.loopTo = vs_.selTo;

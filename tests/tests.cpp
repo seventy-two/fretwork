@@ -199,6 +199,21 @@ void testSwing() {
     if (ons.size() == 2) CHECK(std::fabs(ons[1] - 2 / 3.0) < 0.01);
 }
 
+void testLyrics() {
+    auto v = Syllables("[Verse 1] Hel-lo  there my+friend__\n[Chorus]la");
+    const char* want[] = {"", "Hel-", "lo", "", "there", "my friend", "la"};  // as alphaTab
+    CHECK_EQ(v.size(), sizeof want / sizeof *want);
+    for (size_t i = 0; i < v.size() && i < 7; i++) CHECK(v[i] == want[i]);
+}
+
+void testHarmonics() {
+    CHECK_EQ(HarmonicInterval(HarmonicValueOfFrets(12)), 12);
+    CHECK_EQ(HarmonicInterval(HarmonicValueOfFrets(7)), 19);
+    CHECK_EQ(HarmonicInterval(HarmonicValueOfFrets(5)), 24);
+    CHECK_EQ(HarmonicInterval(HarmonicValueOfFrets(3)), 31);
+    CHECK_EQ(HarmonicInterval(HarmonicValueOfFrets(2)), 36);
+}
+
 }  // namespace
 
 void RunEditTests();
@@ -212,6 +227,8 @@ int main() {
     testPlayOrder();
     testSequenceTiming();
     testSwing();
+    testLyrics();
+    testHarmonics();
     RunEditTests();
     RunWriterTests();
     std::printf("%d checks, %d failed\n", checks, failures);

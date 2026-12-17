@@ -253,6 +253,10 @@ void Finish(Score& score);
 
 // VoiceTicks is how long a voice lasts as written, to check against the
 // time signature.
+// Syllables splits Guitar Pro lyrics as it sings them: at spaces and after
+// hyphens, "+" joining two on one beat, [comments] left out.
+std::vector<std::string> Syllables(const std::string& text);
+
 // HarmonicValueOfFrets turns a distance in frets into the touch position
 // Guitar Pro stores (2.4 for 2, 3.2 for 3, 8.2 for 8 …), as alphaTab.
 double HarmonicValueOfFrets(int frets);
