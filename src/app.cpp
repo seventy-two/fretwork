@@ -9,6 +9,7 @@
 
 #include "gp.h"
 #include "gpwrite.h"
+#include "highwayview.h"
 #include "imgui_internal.h"
 
 // The Bravura music font, from bravura_data.cpp.
@@ -435,6 +436,7 @@ void App::loadSequence(bool keepPlace) {
     songOrder_ = PlayOrder(score_);
     selOrder_ = wantedOrder();
     seq_ = BuildSequence(score_, selOrder_.empty() ? nullptr : &selOrder_);
+    seqStamp_++;
     if (keepPlace && playing) player_.Reload(seq_, std::min(pos, seq_.length));
     else player_.Load(seq_);
     applyMix();
@@ -535,6 +537,7 @@ void App::applyRange() {
         bool playing = player_.Playing();
         selOrder_ = want;
         seq_ = BuildSequence(score_, selOrder_.empty() ? nullptr : &selOrder_);
+        seqStamp_++;
         player_.Load(seq_);
         applyMix();
         player_.SetTranspose(transpose_);
@@ -709,7 +712,8 @@ void App::Frame() {
     bool overlay = mixerW > 0 && avail - mixerW < 640 * scale_;
     ImVec2 bodyAt = ImGui::GetCursorScreenPos();
     ImVec2 scoreSize(avail - (overlay ? 0 : mixerW), bodyH);
-    if (loaded_) scoreView(scoreSize);
+    if (loaded_ && view_.highway) highwayView(scoreSize);
+    else if (loaded_) scoreView(scoreSize);
     else emptyState(scoreSize);
     if (mixerW > 0) {
         if (overlay) {
@@ -1083,7 +1087,7 @@ void App::toolbar() {
         }
         label += "##trk";
         float w = ImGui::CalcTextSize(label.c_str(), nullptr, true).x + 28 * k;
-        group(w + 150 + 8);
+        group(w + 150 + 8 + 74);
         if (pill(label.c_str(), false, "Tracks shown (Tab / Shift+Tab: next / previous, F3: all)") && loaded_) ImGui::OpenPopup("tracks");
         tracksPopup();
         // Tab, both, or standard notation, for the stringed tracks shown.
@@ -1101,9 +1105,14 @@ void App::toolbar() {
         ImGui::BeginDisabled(mode == -1);
         for (int m = 0; m < 3; m++) {
             if (m) ImGui::SameLine(0, 2 * k);
-            if (pill(names[m], mode == m, tips[m])) setNotation(m);
+            if (pill(names[m], mode == m && !view_.highway, tips[m])) {
+                setHighway(false);
+                setNotation(m);
+            }
         }
         ImGui::EndDisabled();
+        ImGui::SameLine(0, 2 * k);
+        if (pill("Highway##vm", view_.highway, "Notes coming down a lane per string, as in Guitar Hero (H)") && loaded_) setHighway(!view_.highway);
     }
     group(80);
     if (iconButton("##view", view_.horizontal ? Icon::Line : Icon::Page, false,
@@ -1116,7 +1125,10 @@ void App::toolbar() {
     group(110);
     if (iconButton("##edit", Icon::Edit, editMode_, "Edit (E): fix frets, strings and rhythm", loaded_)) {
         editMode_ = !editMode_;
-        if (editMode_) ClampCaret(score_, caret_);
+        if (editMode_) {
+            ClampCaret(score_, caret_);
+            setHighway(false);
+        }
     }
     ImGui::SameLine();
     if (iconButton("##undo", Icon::Undo, false, "Undo (Ctrl+Z)", hist_.CanUndo())) {
@@ -1415,6 +1427,75 @@ std::string App::creditsText() const {
     if (!score_.words.empty() && score_.words != score_.music) credits += (credits.empty() ? "" : "   ") + std::string("Words by ") + score_.words;
     if (!score_.tab.empty()) credits += (credits.empty() ? "" : "   ") + std::string("Tab by ") + score_.tab;
     return credits;
+}
+
+void App::setHighway(bool on) {
+    if (view_.highway == on) return;
+    view_.highway = on;
+    if (on) {
+        editMode_ = false;
+        pendingDigit_ = -1;
+    } else if (loaded_ && !seq_.plays.empty()) {
+        // Back on the score where the highway had got to.
+        int play = std::max(0, seq_.PlayAt(player_.Position()));
+        ensureVisible(seq_.plays[size_t(play)].bar, true);
+    }
+}
+
+void App::highwayView(ImVec2 size) {
+    const Palette& p = PaletteOf(state_.theme);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, U32(p.paper));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::BeginChild("highway", size, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoMove);
+    ImGui::PopStyleVar();
+    // The first stringed track shown.
+    int track = -1;
+    for (const auto& v : view_.tracks) {
+        const Track& t = score_.tracks[size_t(v.track)];
+        if (!t.Percussion() && !t.staves.empty() && !t.Main().tuning.empty()) {
+            track = v.track;
+            break;
+        }
+    }
+    if (track != hwTrack_ || hwStamp_ != seqStamp_) {
+        hw_ = BuildHighway(score_, seq_, track);
+        hwTrack_ = track;
+        hwStamp_ = seqStamp_;
+    }
+    double pos = smoothPosition();
+    HighwayDraw d;
+    d.hw = &hw_;
+    d.now = pos;
+    // Notes take the same real time to come down at any speed; zooming in
+    // shows less of the song, spread further apart.
+    d.ahead = 2.0 * speed_ / state_.zoom;
+    double a = 0, b = 0;
+    d.selection = selectionSpan(a, b);
+    d.selA = a;
+    d.selB = b;
+    d.looping = loop_;
+    if (track >= 0) {
+        const Track& t = score_.tracks[size_t(track)];
+        d.title = t.name.empty() ? "Track " + std::to_string(track + 1) : t.name;
+    }
+    d.fret = scoreBold_;
+    d.label = ui_;
+    d.k = scale_;
+    d.theme = state_.theme;
+    DrawHighway(ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), size, d);
+    // The wheel moves through the song a beat at a time; Ctrl+wheel shows
+    // more or less of what's coming.
+    ImGuiIO& io = ImGui::GetIO();
+    if (ImGui::IsWindowHovered() && io.MouseWheel != 0) {
+        if (io.KeyCtrl) {
+            state_.zoom = std::clamp(state_.zoom * (io.MouseWheel > 0 ? 1.1f : 1 / 1.1f), 0.5f, 2.5f);
+        } else {
+            double beat = std::max(0.05, seq_.BeatSecAt(score_, player_.Position()));
+            player_.Seek(std::clamp(player_.Position() - double(io.MouseWheel) * beat, 0.0, seq_.length));
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
 }
 
 // smoothPosition is the player's position for drawing. The audio thread moves
@@ -2215,6 +2296,7 @@ void App::helpSheet() {
                 {"View", {{"Tab, Shift+Tab", "next / previous track"},
                           {"F3", "all tracks / one track"},
                           {"V", "pages / one long line"},
+                          {"H", "highway: notes coming down the strings"},
                           {"PgUp, PgDn, End", "scroll a screen, to the end"},
                           {"Ctrl+wheel, Ctrl+= / -", "zoom (Ctrl+0: 100%)"},
                           {"Ctrl+T", "theme: dark, OLED, light"},
@@ -2354,6 +2436,7 @@ void App::keys() {
         editMode_ = !editMode_;
         pendingDigit_ = -1;
         if (editMode_) {
+            setHighway(false);
             ClampCaret(score_, caret_);
             ensureVisible(caret_.bar, false);
         }
@@ -2367,6 +2450,7 @@ void App::keys() {
         state_.countIn = !state_.countIn;
         player_.SetCountIn(state_.countIn);
     }
+    if (!ctrl && !alt && pressed(ImGuiKey_H)) setHighway(!view_.highway);
     if (!ctrl && !alt && pressed(ImGuiKey_V)) {
         view_.horizontal = !view_.horizontal;
         layoutDirty_ = true;

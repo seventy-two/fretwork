@@ -65,6 +65,7 @@ State LoadState(const std::string& path) {
                     fs_.tracks.push_back(v);
                 }
             fs_.horizontal = f.value("horizontal", false);
+            fs_.highway = f.value("highway", false);
             if (f.contains("mix") && f["mix"].is_object())
                 for (const auto& [k, m] : f["mix"].items()) {
                     if (!m.is_object()) continue;
@@ -111,6 +112,7 @@ void SaveState(const State& s, const std::string& path) {
         for (const auto& v : f.tracks) tracks.push_back({{"t", v.track}, {"std", v.standard}, {"tab", v.tab}});
         jf["tracks"] = tracks;
         jf["horizontal"] = f.horizontal;
+        jf["highway"] = f.highway;
         json mix = json::object();
         for (const auto& [t, m] : f.mix) mix[std::to_string(t)] = {{"v", m.volume}, {"p", m.pan}, {"m", m.mute}, {"s", m.solo}};
         jf["mix"] = mix;

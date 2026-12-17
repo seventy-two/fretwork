@@ -10,12 +10,12 @@ CFLAGS ?= -O2
 LDLIBS := -lpthread -ldl -lm
 
 CORE := src/model.cpp src/gp.cpp src/gp345.cpp src/gpif.cpp src/gpwrite.cpp src/drumkit_data.cpp src/notation.cpp \
-	src/playorder.cpp src/sequence.cpp src/player.cpp src/edit.cpp src/layout.cpp
+	src/playorder.cpp src/sequence.cpp src/player.cpp src/edit.cpp src/layout.cpp src/highway.cpp
 CORE_C := third_party/miniz/miniz.c src/miniaudio.c
 CORE_X := third_party/pugixml/pugixml.cpp
 IMGUI := third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp \
 	third_party/imgui/imgui_widgets.cpp
-APP := src/app.cpp src/scoreview.cpp src/theme.cpp src/library.cpp src/state.cpp src/bravura_data.cpp linux/main_linux.cpp \
+APP := src/app.cpp src/scoreview.cpp src/highwayview.cpp src/theme.cpp src/library.cpp src/state.cpp src/bravura_data.cpp linux/main_linux.cpp \
 	third_party/imgui/backends_linux/imgui_impl_sdl3.cpp third_party/imgui/backends_linux/imgui_impl_opengl3.cpp
 
 obj = $(patsubst %.c,$(OUT)/%.o,$(patsubst %.cpp,$(OUT)/%.o,$(1)))

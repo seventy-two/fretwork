@@ -5,6 +5,7 @@
 #include <string>
 
 #include "gp.h"
+#include "highway.h"
 #include "layout.h"
 #include "notation.h"
 #include "playorder.h"
@@ -269,6 +270,49 @@ void testCursorPath() {
     }
 }
 
+void testHighway() {
+    // A repeated bar at 60 bpm: 5 hammered to 7, the 7 tied over a half.
+    auto b = std::vector<MasterBar>{bar()};
+    b[0].tempos.push_back({0, 60, {}});
+    b[0].repeatStart = true;
+    b[0].repeatCount = 2;
+    Score s = scoreOf(b);
+    auto& beats = s.tracks[0].staves[0].bars[0].voices[0].beats;
+    beats.clear();
+    int frets[3] = {5, 7, 7};
+    for (int i = 0; i < 3; i++) {
+        Beat bt;
+        bt.duration = i == 2 ? 2 : 4;
+        Note n;
+        n.string = 1;
+        n.fret = frets[i];
+        n.hammerPullOrigin = i == 0;
+        n.tieDestination = i == 2;
+        bt.notes.push_back(n);
+        beats.push_back(bt);
+    }
+    Finish(s);
+    Sequence q = BuildSequence(s);
+    Highway h = BuildHighway(s, q, 0);
+    CHECK_EQ(h.strings, 6);
+    CHECK_EQ(h.gems.size(), size_t(4));  // two a time round, the tie joined on
+    if (h.gems.size() == 4) {
+        CHECK(std::fabs(h.gems[1].sec - 1) < 1e-6 && std::fabs(h.gems[1].endSec - 4) < 1e-6);
+        CHECK_EQ(h.gems[1].label, std::string("h"));
+        CHECK(std::fabs(h.gems[2].sec - 4) < 1e-6);
+        CHECK_EQ(h.gems[2].fret, 5);
+    }
+    CHECK_EQ(h.lines.size(), size_t(8));  // a bar line and three beats, twice
+    CHECK(BuildHighway(s, q, 3).gems.empty());
+
+    Perspective p = MakePerspective(0, 0, 1000, 600, 80, 2);
+    CHECK(std::fabs(p.Y(0) - 520) < 1e-3);
+    CHECK(p.Y(2) < p.Y(1) && p.Y(1) < p.Y(0) && p.Y(2) >= 0);
+    CHECK(std::fabs(p.Scale(2) - 0.25f) < 1e-4);
+    CHECK(p.X(-1, 1) > p.X(-1, 0) && p.X(1, 1) < p.X(1, 0));
+    CHECK(LaneAcross(1, 6) < LaneAcross(6, 6) && std::fabs(LaneAcross(1, 6) + LaneAcross(6, 6)) < 1e-6);
+}
+
 int main() {
     testSpell();
     testStaffLines();
@@ -282,6 +326,7 @@ int main() {
     testHarmonics();
     testText();
     testCursorPath();
+    testHighway();
     RunEditTests();
     RunWriterTests();
     std::printf("%d checks, %d failed\n", checks, failures);

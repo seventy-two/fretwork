@@ -1,0 +1,34 @@
+// Drawing the highway (highway.h) in a panel with ImGui.
+#pragma once
+
+#include <string>
+
+#include "highway.h"
+#include "imgui.h"
+#include "theme.h"
+
+namespace fw {
+
+struct HighwayDraw {
+    const Highway* hw = nullptr;
+    double now = 0;      // song seconds at the hit line
+    double ahead = 2.4;  // song seconds up to the far end
+    // A selection: shaded, and when looping, what comes after its end is
+    // its start again.
+    bool selection = false, looping = false;
+    double selA = 0, selB = 0;
+    std::string title;  // the track's name, top left
+    ImFont* fret = nullptr;
+    ImFont* label = nullptr;
+    float k = 1;  // UI scale
+    Theme theme = Theme::Dark;
+};
+
+void DrawHighway(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d);
+
+// LaneColour is a string's colour: from the lowest of six, red, yellow,
+// blue, orange, green, purple; a seventh and eighth below them teal and
+// pink.
+ImVec4 LaneColour(int string, int strings, Theme theme);
+
+}  // namespace fw

@@ -16,6 +16,7 @@ namespace fw {
 struct FileState {
     std::vector<ViewTrack> tracks;
     bool horizontal = false;
+    bool highway = false;  // the highway in place of the score
     std::map<int, Mix> mix;  // by track
     double speed = 1;
     bool hasLoop = false;

@@ -11,6 +11,7 @@
 
 #include "edit.h"
 #include "imgui.h"
+#include "highway.h"
 #include "layout.h"
 #include "library.h"
 #include "player.h"
@@ -92,6 +93,10 @@ private:
     void goToBar();
     double smoothPosition();
     void scoreView(ImVec2 size);
+    // highwayView draws the highway (H) in place of the score, for the
+    // first stringed track shown.
+    void highwayView(ImVec2 size);
+    void setHighway(bool on);
     void scoreHeader(ImDrawList* dl, ImVec2 origin, float width);
     float headerHeight() const;
     void mixer(ImVec2 size);
@@ -173,6 +178,9 @@ private:
     std::vector<uint8_t> bytes_;
     Score score_;
     Sequence seq_;
+    int seqStamp_ = 0;  // counts sequence rebuilds, for the highway
+    Highway hw_;
+    int hwTrack_ = -2, hwStamp_ = -1;
     std::vector<BarPlay> songOrder_, selOrder_;  // the song's play order; the bars looped on their own, if any
     FileState view_;
     std::vector<ViewTrack> multiBefore_;  // the tracks shown before going to one
