@@ -9,8 +9,9 @@ same=0; differ=0
 : > "$out/differ.txt"
 for f in "$dir"/*; do
   b=$(basename "$f")
-  "$here/build/dump" "$f" > "$out/ours.txt" 2>&1
-  node "$here/tools/ref/dump.mjs" "$f" > "$out/ref.txt" 2>&1
+  "$here/build/dump" "$f" > "$out/ours.txt" 2>/dev/null
+  # alphaTab warns on stderr about things it reads fine: not a difference.
+  node "$here/tools/ref/dump.mjs" "$f" > "$out/ref.txt" 2>/dev/null
   if cmp -s "$out/ours.txt" "$out/ref.txt"; then same=$((same+1)); else
     differ=$((differ+1)); echo "$b $(diff "$out/ref.txt" "$out/ours.txt" | grep -c '^[<>]')" >> "$out/differ.txt"
     diff "$out/ref.txt" "$out/ours.txt" > "$out/$b.diff"

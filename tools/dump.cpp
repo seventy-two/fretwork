@@ -35,7 +35,9 @@ static void dump(const Score& s) {
         std::string name = t.name;
         while (!name.empty() && name.back() == ' ') name.pop_back();
         std::printf("T %d %s st%zu", t.index, name.c_str(), t.staves.size());
-        for (int p : t.Main().tuning) std::printf(" %d", p);
+        // A drum staff's tuning means nothing (files hold none, or zeros).
+        if (!t.Main().percussion)
+            for (int p : t.Main().tuning) std::printf(" %d", p);
         std::printf(" capo%d\n", t.Main().capo);
         for (size_t si = 0; si < t.staves.size(); si++) {
             const Staff& st = t.staves[si];

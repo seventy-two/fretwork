@@ -35,7 +35,7 @@ for (const file of process.argv.slice(2)) {
   }
   for (const t of s.tracks) {
     const st0 = t.staves[0];
-    out.push(`T ${t.index} ${t.name.trimEnd()} st${t.staves.length} ${st0.tuning.join(' ')} capo${st0.capo}`.replace('  ', ' '));
+    out.push(`T ${t.index} ${t.name.trimEnd()} st${t.staves.length} ${st0.isPercussion ? '' : st0.tuning.join(' ')} capo${st0.capo}`.replace('  ', ' '));
     t.staves.forEach((st, si) => {
       st.bars.forEach((bar, b) => {
         bar.voices.forEach((voice, v) => {
