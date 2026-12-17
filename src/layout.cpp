@@ -16,7 +16,13 @@ float BarBox::XAt(int rel, int duration) const {
         int next = lastOne ? duration : onsets[i + 1];
         if (lastOne || rel < next) {
             float x0 = onsetX[i], x1 = lastOne ? endX : onsetX[i + 1];
-            if (rel <= onsets[i]) return rel < onsets[i] && i == 0 ? x0 : x0;
+            // Before a bar's first onset (a bar starting late) the cursor
+            // runs in from where the notes begin.
+            if (rel < onsets[i] && i == 0 && onsets[0] > 0) {
+                float t = float(rel) / float(onsets[0]);
+                return notesX + std::clamp(t, 0.0f, 1.0f) * (x0 - notesX);
+            }
+            if (rel <= onsets[i]) return x0;
             if (next <= onsets[i]) return x0;
             float t = float(rel - onsets[i]) / float(next - onsets[i]);
             return x0 + std::clamp(t, 0.0f, 1.0f) * (x1 - x0);
@@ -390,10 +396,15 @@ Layout LayoutScore(const Score& s, const LayoutOptions& o) {
         L.width = std::max(L.width, x + size::kLeft * k);
         L.systems.push_back(std::move(sys));
     }
-    // Each bar's end leads to the next bar's first onset when it's on the same line.
+    // Each bar's end leads to where the cursor starts in the next bar on the
+    // same line, so it glides over the barline (and any clef, key or time
+    // signature) instead of stopping there and jumping.
     for (auto& sys : L.systems)
-        for (size_t i = 0; i + 1 < sys.bars.size(); i++)
-            if (!sys.bars[i + 1].onsetX.empty()) sys.bars[i].endX = sys.bars[i + 1].x + 2 * k;
+        for (size_t i = 0; i + 1 < sys.bars.size(); i++) {
+            const auto& nb = sys.bars[i + 1];
+            if (nb.onsetX.empty()) continue;
+            sys.bars[i].endX = nb.onsets.empty() || nb.onsets[0] == 0 ? nb.onsetX[0] : nb.notesX;
+        }
     L.height = y;
     return L;
 }

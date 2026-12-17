@@ -1412,6 +1412,19 @@ void App::headerText(float width, std::string& credits, std::string& tun, bool& 
     twoLines = cw > 0 && tw > 0 && cw + tw + 56 * k > width;
 }
 
+// smoothPosition is the player's position for drawing. The audio thread moves
+// it a whole buffer at a time, so between moves it's carried on at the playing
+// speed and pulled gently towards the real one; seeks and loops snap to it.
+double App::smoothPosition() {
+    double pos = player_.Position(), dt = std::clamp(now_ - shownAt_, 0.0, 0.1);
+    shownAt_ = now_;
+    if (!player_.Playing() || player_.CountingIn()) return shownPos_ = pos;
+    double shown = shownPos_ + dt * speed_, err = pos - shown;
+    if (std::fabs(err) > 0.15) shown = pos;
+    else shown += err * std::min(1.0, dt * 10);
+    return shownPos_ = shown;
+}
+
 void App::scoreView(ImVec2 size) {
     const Palette& p = PaletteOf(state_.theme);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, U32(p.paper));
@@ -1447,7 +1460,7 @@ void App::scoreView(ImVec2 size) {
     scoreHeader(dl, origin, viewW);
 
     // The cursor: where playing is, as a written tick.
-    double pos = player_.Position();
+    double pos = smoothPosition();
     vs_.cursorTick = (player_.Playing() || pos > 0.001) && !seq_.plays.empty() ? seq_.WrittenTick(score_, pos) : -1;
     vs_.showCaret = editMode_;
     vs_.caret = caret_;

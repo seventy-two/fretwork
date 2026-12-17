@@ -84,6 +84,7 @@ private:
     // --- the window's parts ---
     void titleBar();
     void toolbar();
+    double smoothPosition();
     void scoreView(ImVec2 size);
     void scoreHeader(ImDrawList* dl, ImVec2 origin, float width);
     float headerHeight() const;
@@ -193,6 +194,9 @@ private:
     float wantScrollY_ = -1, wantScrollX_ = -1;
     int followSystem_ = -1;
     double lastUserScroll_ = -10;
+    // The cursor's position, run on smoothly between the audio thread's
+    // updates (which come a buffer at a time).
+    double shownPos_ = 0, shownAt_ = 0;
     bool dragging_ = false;
     int dragAnchor_ = 0;
     ImVec2 dragStart_{0, 0};

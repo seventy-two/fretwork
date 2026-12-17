@@ -5,6 +5,7 @@
 #include <string>
 
 #include "gp.h"
+#include "layout.h"
 #include "notation.h"
 #include "playorder.h"
 #include "sequence.h"
@@ -225,6 +226,35 @@ void testHarmonics() {
 void RunEditTests();
 void RunWriterTests();
 
+void testCursorPath() {
+    // The cursor runs on from a bar's last note to the next bar's first note,
+    // over the barline and a time signature change, without a jump.
+    Score s = scoreOf({bar(), bar(3, 4), bar()});
+    for (auto& b : s.tracks[0].staves[0].bars) {
+        b.voices[0].beats.clear();
+        Beat bt;
+        bt.duration = 4;
+        Note n;
+        n.string = 1;
+        bt.notes.push_back(n);
+        for (int i = 0; i < 3; i++) b.voices[0].beats.push_back(bt);
+    }
+    Finish(s);
+    LayoutOptions o;
+    o.tracks = {{0, true, true}};
+    o.width = 2000;
+    Layout L = LayoutScore(s, o);
+    CHECK_EQ(L.systems.size(), size_t(1));
+    if (L.systems.size() != 1 || L.systems[0].bars.size() != 3) return;
+    const auto& bars = L.systems[0].bars;
+    for (int i = 0; i < 2; i++) {
+        int d = s.masterBars[size_t(i)].Duration();
+        float end = bars[size_t(i)].XAt(d - 1, d), next = bars[size_t(i + 1)].XAt(0, s.masterBars[size_t(i + 1)].Duration());
+        CHECK(next - end < 1.0f);
+        CHECK(end > bars[size_t(i)].XAt(d - 960, d));
+    }
+}
+
 int main() {
     testSpell();
     testStaffLines();
@@ -236,6 +266,7 @@ int main() {
     testLyrics();
     testHarmonics();
     testText();
+    testCursorPath();
     RunEditTests();
     RunWriterTests();
     std::printf("%d checks, %d failed\n", checks, failures);
