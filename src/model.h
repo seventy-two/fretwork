@@ -221,8 +221,13 @@ struct LyricLine {
 
 // What a score came from, for saving it back with what the model leaves
 // out: the score.gpif text when it was read from a .gp or .gpx file.
+struct Score;
+
+// Source is what a score was read from, kept so saving can carry over
+// what the model doesn't hold.
 struct Source {
-    std::string gpif;
+    std::string gpif;  // score.gpif, for .gp and .gpx files
+    std::shared_ptr<const Score> original;  // the score as read, to tell what's been edited
 };
 
 struct Score {

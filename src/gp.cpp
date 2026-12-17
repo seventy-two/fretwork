@@ -4,12 +4,26 @@
 
 namespace fw {
 
-Score LoadScore(const std::vector<uint8_t>& data) {
+namespace {
+
+Score readAny(const std::vector<uint8_t>& data) {
     if (data.size() >= 4 && (std::memcmp(data.data(), "BCFZ", 4) == 0 || std::memcmp(data.data(), "BCFS", 4) == 0))
         return ReadGpx(data);
     if (data.size() >= 4 && std::memcmp(data.data(), "PK\x03\x04", 4) == 0) return ReadGp7(data);
     if (data.size() >= 20 && std::memcmp(data.data() + 1, "FICHIER GUITAR PRO", 18) == 0) return ReadGp3To5(data);
     throw FormatError("not a Guitar Pro file");
+}
+
+}  // namespace
+
+Score LoadScore(const std::vector<uint8_t>& data) {
+    Score s = readAny(data);
+    auto src = std::make_shared<Source>();
+    if (s.source) src->gpif = s.source->gpif;
+    s.source.reset();
+    src->original = std::make_shared<const Score>(s);
+    s.source = src;
+    return s;
 }
 
 namespace {
