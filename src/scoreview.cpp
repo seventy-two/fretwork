@@ -1272,10 +1272,18 @@ private:
         for (const auto& b : sys_.bars) {
             const auto& mb = s_.masterBars[size_t(b.bar)];
             if (vs_.cursorTick < mb.start || vs_.cursorTick >= mb.start + mb.Duration()) continue;
-            float x = b.XAt(int(vs_.cursorTick - mb.start), mb.Duration());
+            // Shifted back by about half a fret number, so the line reaches
+            // a note's left edge as it starts and crosses it while it plays,
+            // instead of arriving on the next note before that's heard.
+            float x = b.XAt(int(vs_.cursorTick - mb.start), mb.Duration()) - 9 * k_;
             float y0 = sys_.rows.empty() ? 0 : sys_.rows.front().y + sys_.rows.front().top - 8 * k_;
             float y1 = sys_.rows.empty() ? sys_.height : sys_.rows.back().y + sys_.rows.back().Bottom() + 8 * k_;
-            dl_->AddRectFilled(at(x - 0.75f * k_, y0), at(x + 0.75f * k_, y1), (st_.accent & 0x00FFFFFF) | 0xD0000000);
+            // Whole pixels, so it stays crisp as it moves rather than
+            // smearing across two.
+            float w = std::max(1.0f, std::round(1.5f * k_));
+            ImVec2 a = at(x, y0), z = at(x, y1);
+            a.x = std::round(a.x - w / 2);
+            dl_->AddRectFilled(a, ImVec2(a.x + w, z.y), (st_.accent & 0x00FFFFFF) | 0xE0000000);
         }
     }
 

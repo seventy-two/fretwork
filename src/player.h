@@ -62,6 +62,9 @@ public:
     // speed; during a count-in it stays where playing will start.
     double Position() const { return pos_; }
     bool CountingIn() const { return countIn_ > 0; }
+    // Latency is how long after the audio thread renders a moment it's
+    // heard: the sound output's buffering, in seconds (0 when muted).
+    double Latency() const;
     // Loops counts the times round the range since playing started.
     int Loops() const { return loops_; }
 

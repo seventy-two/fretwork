@@ -57,6 +57,15 @@ bool Player::Open(const void* sf2, size_t size, std::string& err) {
     return true;
 }
 
+double Player::Latency() const {
+    if (!dev_->open) return 0;
+    const auto& pb = dev_->device.playback;
+    if (pb.internalSampleRate == 0) return 0;
+    // Position moves to the end of each buffer as it's rendered; that end is
+    // heard after the whole queue of buffers ahead of it plays.
+    return double(pb.internalPeriodSizeInFrames) * double(std::max(1u, pb.internalPeriods)) / double(pb.internalSampleRate);
+}
+
 const Mix* Player::mixOf(int channel) const {
     for (const auto& c : seq_.channels)
         if (c.channel == channel && c.track >= 0 && c.track < int(mix_.size())) return &mix_[size_t(c.track)];

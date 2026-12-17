@@ -1422,6 +1422,8 @@ double App::smoothPosition() {
     double pos = player_.Position(), dt = std::clamp(now_ - shownAt_, 0.0, 0.1);
     shownAt_ = now_;
     if (!player_.Playing() || player_.CountingIn()) return shownPos_ = pos;
+    // What's heard now, not what's just been rendered.
+    pos = std::max(0.0, pos - player_.Latency() * speed_);
     double shown = shownPos_ + dt * speed_, err = pos - shown;
     if (std::fabs(err) > 0.15) shown = pos;
     else shown += err * std::min(1.0, dt * 10);
