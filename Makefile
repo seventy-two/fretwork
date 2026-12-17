@@ -5,7 +5,7 @@ CC ?= gcc
 OUT := build/linux
 CXXFLAGS ?= -O2
 CXXFLAGS += -std=c++17 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -MMD -MP \
-	-Isrc -Ithird_party -Ithird_party/imgui -Ithird_party/imgui/backends_linux
+	-DIMGUI_USER_CONFIG=\"imconfig_fw.h\" -Isrc -Ithird_party -Ithird_party/imgui -Ithird_party/imgui/backends_linux
 CFLAGS ?= -O2
 LDLIBS := -lpthread -ldl -lm
 
@@ -32,10 +32,13 @@ build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/wri
 test: build/tests
 	./build/tests
 
-tools: build/dump build/resave build/render
+tools: build/dump build/resave build/render build/demo
 
 build/dump: $(CORE_O) $(call obj,tools/dump.cpp)
 	$(CXX) -o $@ $^ $(LDLIBS)
+build/demo: $(CORE_O) $(call obj,tools/demo.cpp)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
+
 build/resave: $(CORE_O) $(call obj,tools/resave.cpp)
 	$(CXX) -o $@ $^ $(LDLIBS)
 build/render: $(CORE_O) $(call obj,tools/render.cpp)
@@ -55,7 +58,7 @@ $(OUT)/%.o: %.c
 	$(CC) $(CFLAGS) -Ithird_party -c $< -o $@
 
 clean:
-	rm -rf $(OUT) build/fretwork build/tests build/dump build/resave build/render
+	rm -rf $(OUT) build/fretwork build/tests build/dump build/resave build/render build/demo
 
 .PHONY: all test tools clean
 -include $(shell find $(OUT) -name '*.d' 2>/dev/null)

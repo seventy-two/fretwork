@@ -1,0 +1,102 @@
+# Fretwork
+
+A Guitar Pro tab player and reader for Windows, with dark, light and OLED
+themes. It opens `.gp`, `.gpx`, `.gp5`, `.gp4` and `.gp3` files, shows
+the whole song as tab, standard notation or both, for one track or
+several at once, and plays it with a General MIDI soundfont. Small fixes
+(a wrong fret, a note on the wrong string, a rhythm that doesn't add up)
+can be made in place and saved as a Guitar Pro 7 `.gp` file.
+
+It's not a tab editor: there's no adding tracks, no bar or score set-up.
+
+![Dark](docs/dark.png)
+
+| Light | OLED, with a loop selected |
+| --- | --- |
+| ![Light](docs/light.png) | ![OLED](docs/oled.png) |
+
+The screenshots show `tools/demo.cpp`'s made-up song.
+
+## What it does
+
+- **Views**: pages or one long line; per track, notation, tab or both;
+  several tracks stacked with their bars lined up. Time and key
+  signatures, tempo marks and changes, sections, repeats with their
+  counts, first and second endings, segno, coda, D.C. and D.S. signs,
+  bar numbers, chord names, lyrics and the usual techniques (bends,
+  slides, hammer-ons, vibrato, palm muting, harmonics and so on).
+- **Playing**: follows repeats, endings and jumps; per-track volume, pan,
+  mute and solo; speed (with an optional ramp that speeds up each time
+  round a loop), transposition, metronome and count-in. Drag across the
+  score to select beats or bars and loop them.
+- **Fixes**: press E to edit. Arrows move the caret, digits set frets,
+  **Alt+Up/Down moves a note to the next string at the same pitch**, and
+  there are keys for durations, dots, triplets, inserting and deleting
+  beats and the common techniques. Bars that don't add up are marked.
+  Undo and redo; Ctrl+S saves.
+- **Saving**: always a Guitar Pro 7 `.gp`. A `.gp` is saved in place (the
+  first save keeps a `.gp.bak` of the original); a `.gpx`, `.gp5`, `.gp4`
+  or `.gp3` is saved next to it as `<name>.gp` and the original is left
+  alone. For `.gp` and `.gpx` files only the edited notes are rewritten,
+  so everything else in the file is kept as it was.
+- Remembers each file's tracks, view, mixer, loop and speed, and the
+  window's place, in `%APPDATA%\fretwork\state.json`.
+
+## Keys
+
+F1 in the app shows them all.
+
+| Key | |
+| --- | --- |
+| Space | play / pause |
+| Home | back to the start (of the selection) |
+| Drag, Shift+click | select beats and bars to loop |
+| Ctrl+L | loop on / off |
+| M, C | metronome, count-in |
+| V | pages / one long line |
+| Ctrl+wheel, Ctrl+= / - | zoom |
+| Ctrl+T | theme: dark, OLED, light |
+| E | edit on / off |
+| Alt+Up / Down | (editing) move the note a string up / down, same pitch |
+| 0-9, Del | (editing) fret, delete the note |
+| Num + / - | (editing) shorter / longer |
+| H S B V P X G L T A | (editing) hammer-on, slide, bend, vibrato, palm mute, dead, ghost, let ring, tie, accent |
+| Ctrl+Z, Ctrl+Y, Ctrl+S | undo, redo, save |
+
+## Command line
+
+```
+fretwork.exe [--bar N] [--loop A-B] [--track T] [file]
+```
+
+opens a file at bar N, looping bars A to B, showing track T (all
+counted from 1). A second start passes its file to the window that's
+already open.
+
+## Building
+
+Windows, with Visual Studio 2022 (or its Build Tools) and the C++ workload:
+run `build.bat`. It builds and runs the tests, then `build\fretwork.exe`
+(Win32, Direct3D 11 and Dear ImGui; the soundfont is built in).
+
+Linux (for tests and screenshots: SDL3 and OpenGL): `make`, `make test`.
+The Linux build takes `--mute` and `--script file` to drive it under Xvfb;
+`tools/shoot.sh` does that and saves PNGs.
+
+Tools (`make tools`): `dump` prints a score as text; `tools/ref` compares
+that with [alphaTab](https://github.com/CoderLine/alphaTab)'s reading of
+the same files (`npm install` there first); `resave` and
+`tools/roundtrip.sh` check saving; `render` writes a song to WAV; `demo`
+writes the demo song.
+
+## Credits
+
+- The Guitar Pro readers follow [alphaTab](https://github.com/CoderLine/alphaTab)'s (MPL 2.0).
+- [Dear ImGui](https://github.com/ocornut/imgui), [miniaudio](https://miniaud.io),
+  [TinySoundFont](https://github.com/schellingb/TinySoundFont),
+  [miniz](https://github.com/richgel999/miniz), [pugixml](https://pugixml.org)
+  and [nlohmann/json](https://github.com/nlohmann/json) (MIT/zlib/public domain;
+  see `third_party`).
+- [Bravura](https://github.com/steinbergmedia/bravura) music font (SIL OFL 1.1,
+  `res/bravura-OFL.txt`).
+- Sonivox General MIDI soundfont (Apache 2.0, `res/sonivox-LICENSE`).
