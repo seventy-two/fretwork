@@ -826,9 +826,9 @@ bool App::iconButton(const char* id, Icon icon, bool active, const char* tip, bo
     bool hov = ImGui::IsItemHovered();
     ImGui::EndDisabled();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (active) dl->AddRectFilled(at, ImVec2(at.x + s, at.y + s), U32(p.accent, 0.20f), 7 * scale_);
-    else if (hov && enabled) dl->AddRectFilled(at, ImVec2(at.x + s, at.y + s), U32(p.hover), 7 * scale_);
-    ImU32 col = !enabled ? U32(p.muted, 0.5f) : active ? U32(p.accent) : U32(p.text);
+    if (active) dl->AddRectFilled(at, ImVec2(at.x + s, at.y + s), U32(p.accent, 0.16f));
+    else if (hov && enabled) dl->AddRectFilled(at, ImVec2(at.x + s, at.y + s), U32(p.hover));
+    ImU32 col = !enabled ? U32(p.muted, 0.5f) : active ? U32(p.accent) : hov ? U32(p.text) : U32(p.text, 0.7f);
     drawIcon(dl, icon, ImVec2(at.x + s / 2, at.y + s / 2), 8 * scale_, col);
     tooltip(tip);
     return clicked && enabled;
@@ -836,9 +836,11 @@ bool App::iconButton(const char* id, Icon icon, bool active, const char* tip, bo
 
 bool App::pill(const char* label, bool active, const char* tip) {
     const Palette& p = PaletteOf(state_.theme);
-    ImGui::PushStyleColor(ImGuiCol_Button, active ? U32(p.accent, 0.20f) : U32(p.frame));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, active ? U32(p.accent, 0.28f) : U32(p.hover));
-    ImGui::PushStyleColor(ImGuiCol_Text, active ? p.accent : p.text);
+    // Flat and quiet, as kitchensink's: no fill until hovered, muted text,
+    // and a faint accent wash with accent text when on.
+    ImGui::PushStyleColor(ImGuiCol_Button, active ? U32(p.accent, 0.14f) : IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, active ? U32(p.accent, 0.22f) : U32(p.hover));
+    ImGui::PushStyleColor(ImGuiCol_Text, active ? p.accent : p.muted);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10 * scale_, 7 * scale_));
     bool clicked = ImGui::Button(label);
     ImGui::PopStyleVar();
@@ -1474,8 +1476,9 @@ void App::scoreView(ImVec2 size) {
     st.accentSoft = U32(p.accent, 0.18f);
     st.select = U32(p.select);
     st.warn = U32(p.warn);
-    st.fret = scoreFont_;
-    st.fretSize = 13 * k;
+    // Fret numbers bold and a size up, so they read at a glance.
+    st.fret = scoreBold_;
+    st.fretSize = 15.5f * k;
     st.label = scoreFont_;
     st.labelSize = 11 * k;
     st.bold = scoreBold_;
@@ -2072,8 +2075,8 @@ void App::toast() {
     ImVec2 size(ts.x + 32 * k, ts.y + 18 * k);
     ImVec2 at(vp->Pos.x + (vp->Size.x - size.x) / 2, vp->Pos.y + vp->Size.y - size.y - (kStatusH + 18) * k);
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), U32(p.card, alpha), 8 * k);
-    dl->AddRect(at, ImVec2(at.x + size.x, at.y + size.y), U32(toastError_ ? p.warn : p.border, alpha), 8 * k, 0, 1);
+    dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), U32(p.card, alpha));
+    dl->AddRect(at, ImVec2(at.x + size.x, at.y + size.y), U32(toastError_ ? p.warn : p.border, alpha), 0, 0, 1);
     dl->AddText(ImVec2(at.x + 16 * k, at.y + 9 * k), U32(p.text, alpha), toast_.c_str());
 }
 

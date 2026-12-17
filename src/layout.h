@@ -82,7 +82,7 @@ Layout LayoutScore(const Score& s, const LayoutOptions& o);
 // Sizes shared by the layout and the drawing, before scaling.
 namespace size {
 constexpr float kStaffGap = 8;   // standard notation, between lines
-constexpr float kTabGap = 13;    // tab, between strings
+constexpr float kTabGap = 15;    // tab, between strings
 constexpr float kHeaderLane = 17;
 constexpr float kEffectLane = 15;
 constexpr float kRhythmLane = 28;

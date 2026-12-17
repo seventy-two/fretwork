@@ -139,7 +139,7 @@ Measured measure(const Score& s, const LayoutOptions& o, int b) {
             }
         }
     }
-    const float minW = (anyStandard ? 17 : 15) * k + (maxDigits > 1 && anyTab ? 3 * k : 0);
+    const float minW = (anyStandard ? 18 : 17) * k + (maxDigits > 1 && anyTab ? 5 * k : 0);
     for (size_t i = 0; i < m.onsets.size(); i++) {
         int next = i + 1 < m.onsets.size() ? m.onsets[i + 1] : mb.Duration();
         float q = float(std::max(1, next - m.onsets[i])) / kTicksPerQuarter;

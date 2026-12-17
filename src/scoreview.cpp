@@ -205,7 +205,7 @@ private:
                 if (!mb.sectionLetter.empty()) {
                     ImVec2 ts = st_.bold->CalcTextSizeA(st_.boldSize, 1e9f, 0, mb.sectionLetter.c_str());
                     float w = std::max(ts.x + 8 * k, lane - 2 * k);
-                    dl_->AddRectFilled(at(x, y - lane / 2 + 1 * k), at(x + w, y + lane / 2 - 1 * k), st_.accent, 3 * k);
+                    dl_->AddRectFilled(at(x, y - lane / 2 + 1 * k), at(x + w, y + lane / 2 - 1 * k), st_.accent);
                     text(st_.bold, st_.boldSize, x + w / 2, y, st_.bg, mb.sectionLetter);
                     x += w + 5 * k;
                 }
@@ -358,7 +358,7 @@ private:
             // the notes.
             if (vs_.badBars.size() > size_t(b.bar) && vs_.badBars[size_t(b.bar)] && ri + 1 == sys_.rows.size()) {
                 float y = r.y + r.height - 4 * k_;
-                dl_->AddRectFilled(at(b.x + 3 * k_, y), at(b.x + b.w - 3 * k_, y + 2.5f * k_), st_.warn, 1.5f * k_);
+                dl_->AddRectFilled(at(b.x + 3 * k_, y), at(b.x + b.w - 3 * k_, y + 2.5f * k_), st_.warn);
             }
         }
         if (vs_.showCaret && vs_.caret.track == r.track && vs_.caret.staff == r.staff) caret(r, t, st);
@@ -1252,10 +1252,10 @@ private:
         float x = beatX(b, beats[size_t(c.beat)]);
         float k = k_;
         float top = r.y + r.top, bottom = r.y + r.Bottom();
-        dl_->AddRectFilled(at(x - 11 * k, top - 6 * k), at(x + 11 * k, bottom + 6 * k), st_.accentSoft, 3 * k);
+        dl_->AddRectFilled(at(x - 11 * k, top - 6 * k), at(x + 11 * k, bottom + 6 * k), st_.accentSoft);
         if (r.kind == RowKind::Tab) {
             float y = top + r.gap * float(st.Strings() - c.string);
-            dl_->AddRect(at(x - 10 * k, y - r.gap * 0.5f), at(x + 10 * k, y + r.gap * 0.5f), st_.accent, 3 * k, 0, 1.6f * k);
+            dl_->AddRect(at(x - 10 * k, y - r.gap * 0.5f), at(x + 10 * k, y + r.gap * 0.5f), st_.accent, 0, 0, 1.6f * k);
         }
         (void)t;
     }
@@ -1275,7 +1275,7 @@ private:
             float x = b.XAt(int(vs_.cursorTick - mb.start), mb.Duration());
             float y0 = sys_.rows.empty() ? 0 : sys_.rows.front().y + sys_.rows.front().top - 8 * k_;
             float y1 = sys_.rows.empty() ? sys_.height : sys_.rows.back().y + sys_.rows.back().Bottom() + 8 * k_;
-            dl_->AddRectFilled(at(x - 1.2f * k_, y0), at(x + 1.2f * k_, y1), (st_.accent & 0x00FFFFFF) | 0xC0000000, 1 * k_);
+            dl_->AddRectFilled(at(x - 0.75f * k_, y0), at(x + 0.75f * k_, y1), (st_.accent & 0x00FFFFFF) | 0xD0000000);
         }
     }
 
