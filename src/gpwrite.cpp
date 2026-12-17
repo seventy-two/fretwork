@@ -775,6 +775,67 @@ std::vector<uint8_t> partConfiguration(const Score& s) {
     return out;
 }
 
+// ZipOut writes a plain zip: every entry deflated, its sizes and CRC in
+// its local header (no data descriptors), which readers that walk the
+// local headers in order, as Guitar Pro's and alphaTab's do, need.
+class ZipOut {
+public:
+    void Add(const std::string& name, const uint8_t* data, size_t size) {
+        Entry e;
+        e.name = name;
+        e.crc = uint32_t(mz_crc32(MZ_CRC32_INIT, data, size));
+        e.size = uint32_t(size);
+        size_t packed = 0;
+        int flags = int(tdefl_create_comp_flags_from_zip_params(MZ_DEFAULT_LEVEL, -MZ_DEFAULT_WINDOW_BITS, MZ_DEFAULT_STRATEGY));
+        void* deflated = tdefl_compress_mem_to_heap(data, size, &packed, flags);
+        e.offset = uint32_t(buf_.size());
+        e.packed = uint32_t(packed);
+        header(e, false);
+        buf_.insert(buf_.end(), static_cast<uint8_t*>(deflated), static_cast<uint8_t*>(deflated) + packed);
+        mz_free(deflated);
+        entries_.push_back(e);
+    }
+    std::vector<uint8_t> Finish() {
+        uint32_t dir = uint32_t(buf_.size());
+        for (const auto& e : entries_) header(e, true);
+        uint32_t dirSize = uint32_t(buf_.size()) - dir;
+        u32(0x06054b50);
+        u16(0), u16(0);
+        u16(uint16_t(entries_.size())), u16(uint16_t(entries_.size()));
+        u32(dirSize), u32(dir);
+        u16(0);
+        return std::move(buf_);
+    }
+
+private:
+    struct Entry {
+        std::string name;
+        uint32_t crc = 0, size = 0, packed = 0, offset = 0;
+    };
+    void u16(uint16_t v) { buf_.push_back(uint8_t(v)), buf_.push_back(uint8_t(v >> 8)); }
+    void u32(uint32_t v) { u16(uint16_t(v)), u16(uint16_t(v >> 16)); }
+    // header writes a local header, or the central directory's entry.
+    void header(const Entry& e, bool central) {
+        u32(central ? 0x02014b50 : 0x04034b50);
+        if (central) u16(20);  // made by
+        u16(20);                // needed to extract
+        u16(0x0800);            // UTF-8 names
+        u16(8);                 // deflated
+        u16(0), u16(0x21);      // time, date: 1980-01-01
+        u32(e.crc), u32(e.packed), u32(e.size);
+        u16(uint16_t(e.name.size()));
+        u16(0);  // extra
+        if (central) {
+            u16(0), u16(0), u16(0);  // comment, disk, internal attributes
+            u32(0);                  // external attributes
+            u32(e.offset);
+        }
+        buf_.insert(buf_.end(), e.name.begin(), e.name.end());
+    }
+    std::vector<uint8_t> buf_;
+    std::vector<Entry> entries_;
+};
+
 std::vector<uint8_t> layoutConfiguration(const Score& s) {
     std::vector<uint8_t> out = {0, 0, 0, 4, 0, 0};
     for (size_t i = 0; i < s.tracks.size(); i++) out.push_back(255);
@@ -788,12 +849,10 @@ std::string WriteGpif(const Score& s) { return Writer(s).Run(); }
 
 std::vector<uint8_t> WriteGp(const Score& s, const std::vector<uint8_t>* original) {
     std::string gpif = WriteGpif(s);
-    mz_zip_archive out;
-    std::memset(&out, 0, sizeof(out));
-    if (!mz_zip_writer_init_heap(&out, 0, 1 << 16)) return {};
+    ZipOut out;
     std::set<std::string> written;
     auto put = [&](const std::string& name, const void* data, size_t size) {
-        mz_zip_writer_add_mem(&out, name.c_str(), data, size, MZ_DEFAULT_COMPRESSION);
+        out.Add(name, static_cast<const uint8_t*>(data), size);
         written.insert(name);
     };
     put("VERSION", "7.0", 3);
@@ -826,12 +885,7 @@ std::vector<uint8_t> WriteGp(const Score& s, const std::vector<uint8_t>* origina
         put("Content/PartConfiguration", part.data(), part.size());
         put("Content/LayoutConfiguration", layout.data(), layout.size());
     }
-    void* buf = nullptr;
-    size_t size = 0;
-    mz_zip_writer_finalize_heap_archive(&out, &buf, &size);
-    std::vector<uint8_t> bytes(static_cast<uint8_t*>(buf), static_cast<uint8_t*>(buf) + size);
-    mz_zip_writer_end(&out);
-    return bytes;
+    return out.Finish();
 }
 
 }  // namespace fw
