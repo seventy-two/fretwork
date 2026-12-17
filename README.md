@@ -15,7 +15,32 @@ It's not a tab editor: there's no adding tracks, no bar or score set-up.
 | --- | --- |
 | ![Light](docs/light.png) | ![OLED](docs/oled.png) |
 
+The highway (H), in its three styles (Shift+H):
+
+| Lanes | Fretboard |
+| --- | --- |
+| ![Highway: lanes](docs/highway-lanes.png) | ![Highway: fretboard](docs/highway-fretboard.png) |
+
+| Scroll |
+| --- |
+| ![Highway: scroll](docs/highway-scroll.png) |
+
 The screenshots show `tools/demo.cpp`'s made-up song.
+
+## Download
+
+From [Releases](https://github.com/seventy-two/fretwork/releases):
+
+- **Windows**: `fretwork-<version>-setup.exe` installs it for you (no
+  administrator needed): Start Menu, opening Guitar Pro files, and an
+  entry in Installed apps to remove it. Or `-windows.zip`, the exe alone.
+  Neither is signed, so SmartScreen may ask first ("More info", "Run
+  anyway").
+- **Linux** (x86-64, glibc 2.38 or newer: Ubuntu 24.04, Debian 13,
+  Fedora 39 and later): unpack `-linux-x86_64.tar.gz` and run
+  `./fretwork`; SDL3 comes with it.
+
+`tools/release.sh` makes them.
 
 ## What it does
 

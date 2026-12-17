@@ -24,7 +24,7 @@ CORE_O := $(call obj,$(CORE) $(CORE_X) $(CORE_C))
 all: build/fretwork build/tests tools
 
 build/fretwork: $(CORE_O) $(call obj,$(IMGUI) $(APP))
-	$(CXX) -o $@ $^ $(shell pkg-config --libs sdl3) $(LDLIBS)
+	$(CXX) $(LDFLAGS) -o $@ $^ $(shell pkg-config --libs sdl3) $(LDLIBS)
 
 build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp src/scoreview.cpp $(IMGUI))
 	$(CXX) -o $@ $^ $(LDLIBS)
