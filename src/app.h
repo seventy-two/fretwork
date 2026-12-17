@@ -181,6 +181,8 @@ private:
     void clearSelection();
     void defaultTracks(int track);
     void storeFileState();
+    // loadRecording decodes the song's recording, if it has one, for the player.
+    void loadRecording();
     void restoreFileState(const StartAt& at);
     void setTitle();
     bool save();

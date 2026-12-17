@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "miniaudio/miniaudio.h"
+
 namespace fw {
 
 namespace {
@@ -21,6 +23,22 @@ const std::vector<float>& window() {
 }
 
 }  // namespace
+
+std::vector<int16_t> Resample(const std::vector<int16_t>& pcm, int from, int to) {
+    if (from == to || pcm.empty()) return pcm;
+    ma_resampler_config cfg = ma_resampler_config_init(ma_format_s16, 2, ma_uint32(from), ma_uint32(to), ma_resample_algorithm_linear);
+    cfg.linear.lpfOrder = 8;
+    ma_resampler r;
+    if (ma_resampler_init(&cfg, nullptr, &r) != MA_SUCCESS) return {};
+    ma_uint64 inFrames = pcm.size() / 2, outFrames = 0;
+    ma_resampler_get_expected_output_frame_count(&r, inFrames, &outFrames);
+    std::vector<int16_t> out(size_t(outFrames + 16) * 2);
+    ma_uint64 in = inFrames, made = outFrames + 16;
+    ma_resampler_process_pcm_frames(&r, pcm.data(), &in, out.data(), &made);
+    ma_resampler_uninit(&r, nullptr);
+    out.resize(size_t(made) * 2);
+    return out;
+}
 
 void Backing::Set(std::shared_ptr<const std::vector<int16_t>> pcm, int rate) {
     pcm_ = std::move(pcm);

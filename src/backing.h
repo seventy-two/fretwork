@@ -12,6 +12,10 @@
 
 namespace fw {
 
+// Resample converts interleaved stereo 16-bit audio from one rate to
+// another (low-passed, so nothing folds back).
+std::vector<int16_t> Resample(const std::vector<int16_t>& pcm, int from, int to);
+
 class Backing {
 public:
     static constexpr int kHop = 1024;  // frames between grains (23 ms)

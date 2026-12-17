@@ -1,4 +1,5 @@
 #include "app.h"
+#include "wem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -264,6 +265,29 @@ void App::setTitle() {
 
 // --- opening and saving ---
 
+void App::loadRecording() {
+    player_.SetRecording(nullptr, Player::kRate, 0);
+    if (!score_.recording || score_.recording->wem.empty()) return;
+    WemAudio a;
+    std::string err;
+    if (!DecodeWem(score_.recording->wem, plat_->WemCodebooks(), a, err) || a.channels < 1 || a.pcm.empty()) {
+        message("Couldn't play this song's recording: " + (err.empty() ? std::string("no audio") : err), true);
+        return;
+    }
+    std::vector<int16_t> stereo;
+    if (a.channels == 2) stereo = std::move(a.pcm);
+    else {
+        // Mono doubled, or the first two of more.
+        stereo.resize(a.Frames() * 2);
+        for (size_t f = 0; f < a.Frames(); f++) {
+            stereo[2 * f] = a.pcm[f * size_t(a.channels)];
+            stereo[2 * f + 1] = a.pcm[f * size_t(a.channels) + (a.channels > 1 ? 1 : 0)];
+        }
+    }
+    auto pcm = std::make_shared<const std::vector<int16_t>>(Resample(stereo, a.rate, Player::kRate));
+    player_.SetRecording(pcm, Player::kRate, score_.recording->offset);
+}
+
 bool App::Open(const std::string& path, const StartAt& at) {
     if (loaded_ && modified()) {
         after_ = After::Open;
@@ -291,6 +315,7 @@ bool App::Open(const std::string& path, const StartAt& at) {
     player_.Pause();
     score_ = std::move(s);
     bytes_ = std::move(bytes);
+    loadRecording();
     path_ = path;
     loaded_ = true;
     hist_.Clear();
@@ -338,10 +363,12 @@ void App::defaultTracks(int track) {
 void App::restoreFileState(const StartAt& at) {
     auto it = state_.files.find(path_);
     view_ = it != state_.files.end() ? it->second : FileState();
-    // A song with its recording starts with the recording alone: the
-    // tracks are there to solo or unmute.
-    if (it == state_.files.end() && player_.HasRecording())
+    // A song with its recording starts with the recording alone (the
+    // first time it has one): the tracks are there to solo or unmute.
+    if (player_.HasRecording() && !view_.mix.count(-1)) {
+        view_.mix[-1] = Mix();
         for (size_t t = 0; t < score_.tracks.size(); t++) view_.mix[int(t)].mute = true;
+    }
     // Drop tracks the file no longer has.
     view_.tracks.erase(std::remove_if(view_.tracks.begin(), view_.tracks.end(),
                                       [&](const ViewTrack& v) { return v.track < 0 || v.track >= int(score_.tracks.size()); }),
@@ -3019,8 +3046,11 @@ void App::statusBar() {
             const auto& mb = score_.masterBars[size_t(std::clamp(barOfTick(std::max(0, int(vs_.cursorTick))), 0, score_.Bars() - 1))];
             char buf[64];
             double bpm = score_.tempo;
+            // The tempo as written: a recording's beat-by-beat wavering
+            // isn't.
             for (int b = 0; b <= mb.index; b++)
-                for (const auto& tc : score_.masterBars[size_t(b)].tempos) bpm = tc.bpm;
+                for (const auto& tc : score_.masterBars[size_t(b)].tempos)
+                    if (!tc.hidden) bpm = tc.shown > 0 ? tc.shown : tc.bpm;
             std::snprintf(buf, sizeof buf, "%d/%d   \xE2\x99\xA9 = %g", mb.numerator, mb.denominator, std::round(bpm * speed_));
             put(buf, U32(p.muted));
         }

@@ -1,7 +1,9 @@
 // render plays a score (or bars of it) into a WAV, to listen to the synth
 // offline:
 //   render <soundfont.sf2> <file.gp5> <out.wav> [firstBar lastBar] [solo track]
-// Bars count from 1.
+// Bars count from 1. A Rocksmith song's recording plays along when
+// SHREDLINE_WEM_CODEBOOKS names Wwise's codebook library; RENDER_SPEED
+// plays at a speed (0.5 for half).
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -9,6 +11,7 @@
 
 #include "gp.h"
 #include "player.h"
+#include "wem.h"
 
 static std::vector<uint8_t> readFile(const char* p) {
     std::ifstream f(p, std::ios::binary);
@@ -37,6 +40,18 @@ int main(int argc, char** argv) {
         m.solo = true;
         p.SetMix(std::atoi(argv[6]), m);
     }
+    const char* books = std::getenv("SHREDLINE_WEM_CODEBOOKS");
+    if (books && s.recording && !s.recording->wem.empty()) {
+        fw::WemAudio a;
+        std::string err;
+        if (!fw::DecodeWem(s.recording->wem, readFile(books), a, err) || a.channels != 2) {
+            std::fprintf(stderr, "recording: %s\n", err.c_str());
+            return 1;
+        }
+        auto pcm = std::make_shared<const std::vector<int16_t>>(fw::Resample(a.pcm, a.rate, fw::Player::kRate));
+        p.SetRecording(pcm, fw::Player::kRate, s.recording->offset);
+    }
+    if (const char* sp = std::getenv("RENDER_SPEED")) p.SetSpeed(std::atof(sp));
     p.SetRange(from, to, false);
     p.Seek(from);
     p.Play();
