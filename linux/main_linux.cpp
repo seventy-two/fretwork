@@ -221,6 +221,10 @@ struct Script {
             std::string t;
             in >> t;
             app->Settings().theme = fw::ThemeFromName(t.c_str());
+        } else if (cmd == "notation") {
+            int m = 1;
+            in >> m;
+            app->ShowNotation(m);
         } else if (cmd == "zoom") {
             in >> app->Settings().zoom;
         } else if (cmd == "play") {

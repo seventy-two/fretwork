@@ -256,16 +256,10 @@ bool App::Open(const std::string& path, const StartAt& at) {
     SaveSettings();
     // Edits to a .gp3–5 or .gpx were saved as a .gp beside it: say so, as
     // this is the unedited original.
-    if (lowerExt(path_) != ".gp") {
-        fs::path p = fs::u8path(path_);
+    if (!view_.savedAs.empty()) {
         std::error_code ec;
-        for (auto name : {u8(p.stem()) + ".gp", u8(p.stem()) + " (edited).gp"}) {
-            fs::path e = p.parent_path() / fs::u8path(name);
-            if (fs::exists(e, ec)) {
-                message("This is the original; your edits are in " + name);
-                break;
-            }
-        }
+        if (fs::exists(fs::u8path(view_.savedAs), ec))
+            message("This is the original; your edits are in " + u8(fs::u8path(view_.savedAs).filename()));
     }
     return true;
 }
@@ -379,9 +373,13 @@ bool App::save() {
     }
     bool moved = out != path_;
     if (moved) {
-        // From now on this is the file: carry the view over to it.
+        // From now on this is the file: carry the view over to it, and
+        // remember on the original where its edits went.
         storeFileState();
+        state_.files[path_].savedAs = out;
         state_.files[out] = state_.files[path_];
+        state_.files[out].savedAs.clear();
+        view_.savedAs.clear();
         path_ = out;
         state_.Touch(path_);
     }

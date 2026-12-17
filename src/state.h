@@ -26,6 +26,7 @@ struct FileState {
     bool ramp = false;
     double rampStart = 0.6, rampStep = 0.05, rampTarget = 1.0;
     float scroll = 0;
+    std::string savedAs;  // where this file's edits were saved, if not over it
     long long used = 0;  // when it was last open, for trimming
 };
 

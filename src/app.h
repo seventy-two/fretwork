@@ -58,6 +58,8 @@ public:
 
     void Frame();
     bool FontsDirty() const { return fontsDirty_; }
+    // ShowNotation sets tab (0), both (1) or notation (2), for test scripts.
+    void ShowNotation(int mode) { setNotation(mode); }
     void ReloadFonts();
     void SetScale(float s);
     float Scale() const { return scale_; }

@@ -86,6 +86,7 @@ State LoadState(const std::string& path) {
             fs_.rampStep = std::clamp(f.value("rampStep", 0.05), 0.01, 0.2);
             fs_.rampTarget = std::clamp(f.value("rampTarget", 1.0), 0.25, 1.5);
             fs_.scroll = f.value("scroll", 0.0f);
+            fs_.savedAs = f.value("savedAs", std::string());
             fs_.used = f.value("used", 0LL);
             s.files[path] = fs_;
         }
@@ -124,6 +125,7 @@ void SaveState(const State& s, const std::string& path) {
         jf["rampStep"] = f.rampStep;
         jf["rampTarget"] = f.rampTarget;
         jf["scroll"] = f.scroll;
+        if (!f.savedAs.empty()) jf["savedAs"] = f.savedAs;
         jf["used"] = f.used;
         files[p] = jf;
     }
