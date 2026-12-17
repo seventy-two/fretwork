@@ -650,7 +650,7 @@ private:
                    bool isNew) {
         if (note.ghost) add(n, "AntiAccent", "normal");
         if (note.letRing) add(n, "LetRing");
-        if (note.trillFret >= 0) add(n, "Trill", str(note.trillFret));
+        if (note.trillFret >= 0) add(n, "Trill", str(note.trillFret + st.capo + st.StringPitch(note.string)));  // a pitch
         int accent = (note.staccato ? 1 : 0) | (note.accent == Accent::Normal ? 8 : note.accent == Accent::Heavy ? 4 : 0);
         if (accent) add(n, "Accent", str(accent));
         if (note.tieOrigin || note.tieDestination) {

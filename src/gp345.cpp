@@ -625,7 +625,7 @@ private:
         int type = r_.U8();
         if (v_ >= 500) {
             switch (type) {
-            case 1: n.harmonic = Harmonic::Natural; break;
+            case 1: n.harmonic = Harmonic::Natural; n.harmonicFret = HarmonicValueOfFrets(n.fret); break;
             case 2: {
                 int tone = r_.U8(), key = r_.U8(), octave = r_.U8();
                 if (key == 255) key = -1;
@@ -633,19 +633,19 @@ private:
                 int target = tone + key + octave * 12;
                 if (target < played) target += 12;
                 n.harmonic = Harmonic::Artificial;
-                n.harmonicFret = target - played;
+                n.harmonicFret = HarmonicValueOfFrets(target - played);
                 break;
             }
             case 3:
                 n.harmonic = Harmonic::Tap;
-                n.harmonicFret = r_.U8();
+                n.harmonicFret = HarmonicValueOfFrets(r_.U8());
                 break;
             case 4: n.harmonic = Harmonic::Pinch; n.harmonicFret = 12; break;
             case 5: n.harmonic = Harmonic::Semi; n.harmonicFret = 12; break;
             }
         } else if (v_ >= 400) {
             switch (type) {
-            case 1: n.harmonic = Harmonic::Natural; break;
+            case 1: n.harmonic = Harmonic::Natural; n.harmonicFret = HarmonicValueOfFrets(n.fret); break;
             case 3: n.harmonic = Harmonic::Tap; n.harmonicFret = 12; break;
             case 4: n.harmonic = Harmonic::Pinch; n.harmonicFret = 12; break;
             case 5: n.harmonic = Harmonic::Semi; n.harmonicFret = 12; break;

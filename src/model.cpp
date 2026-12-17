@@ -1,6 +1,7 @@
 #include "model.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace fw {
 
@@ -11,6 +12,46 @@ int Beat::NominalTicks() const {
     if (tupletNumerator > 0 && tupletDenominator > 0 && tupletNumerator != tupletDenominator)
         base = base * tupletDenominator / tupletNumerator;
     return base;
+}
+
+double HarmonicValueOfFrets(int frets) {
+    switch (frets) {
+    case 2: return 2.4;
+    case 3: return 3.2;
+    case 4: case 5: case 7: case 9: case 12: case 16: case 17: case 19: case 24: return frets;
+    case 8: return 8.2;
+    case 10: return 9.6;
+    case 14: case 15: return 14.7;
+    case 21: case 22: return 21.7;
+    default: return 12;
+    }
+}
+
+int HarmonicInterval(double v) {
+    auto near = [&](double x) { return std::abs(v - x) < 0.001; };
+    if (near(2.4)) return 36;
+    if (near(2.7)) return 34;
+    if (v < 3) return 0;
+    if (v <= 3.5) return 31;
+    if (v <= 4) return 28;
+    if (v <= 5) return 24;
+    if (v <= 6) return 34;
+    if (v <= 7) return 19;
+    if (v <= 8.5) return 36;
+    if (v <= 9) return 28;
+    if (v <= 10) return 34;
+    if (v <= 11) return 0;
+    if (v <= 12) return 12;
+    if (v < 14) return 0;
+    if (v <= 15) return 34;
+    if (v <= 16) return 28;
+    if (v <= 17) return 36;
+    if (v <= 18) return 0;
+    if (v <= 19) return 19;
+    if (v <= 21) return 0;
+    if (v <= 22) return 36;
+    if (v <= 24) return 24;
+    return 0;
 }
 
 int VoiceTicks(const Voice& v) {

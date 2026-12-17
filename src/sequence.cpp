@@ -265,6 +265,7 @@ private:
                  bool straight) {
         auto sec = [&](int tick) { return q_.TickToSec(tick); };
         if (n.tieDestination) return;
+        if (legatoTargets_.erase(&n)) return;  // slid into: the note before sounds on
         if (!st.percussion && n.string < 1) return;
         const int barEnd = q_.plays[size_t(pi)].tick + q_.plays[size_t(pi)].ticks;
         int endTick = tickOf(pi, beat.start + beat.ticks, straight);
@@ -304,6 +305,7 @@ private:
         const double tOn = sec(onTick), tOff = sec(offTick);
         const int key = st.percussion ? drumKey(n.fret) : PitchOf(st, n);
         if (!st.percussion) centre(c, tOn);
+        double extendTo = tOff;  // a legato slide carries the note on
         // Bends, slides and vibrato move this channel's pitch wheel.
         if (!st.percussion && !n.dead) {
             const double len = tOff - tOn;
@@ -349,6 +351,14 @@ private:
                 if (target) {
                     double d = PitchOf(st, *target) - key;
                     for (int k = 0; k <= 6; k++) wheel(c, tOn + len * (0.6 + 0.38 * k / 6.0), d * k / 6.0);
+                    if (n.slideOut == Slide::Legato && std::fabs(d) <= kWheelRange && !target->tieDestination) {
+                        // A legato slide isn't picked again: this note sounds
+                        // on through the one it slides to.
+                        const Beat* nb = beatAt(st, v, q);
+                        bool st2 = nb->tupletNumerator != nb->tupletDenominator;
+                        extendTo = std::max(extendTo, sec(std::min(tickOf(q.play, nb->start + nb->ticks, st2), endTick_)));
+                        legatoTargets_.insert(target);
+                    }
                 }
             } else if (n.slideOut == Slide::OutDown || n.slideOut == Slide::OutUp || n.slideOut == Slide::PickDown ||
                        n.slideOut == Slide::PickUp) {
@@ -373,6 +383,10 @@ private:
             bool alt = false;
             for (int t = onTick; t < offTick; t += step, alt = !alt)
                 note(c, alt ? otherKey : key, vel, sec(t), sec(std::min(t + step, offTick)) - 0.002);
+            return;
+        }
+        if (extendTo > tOff && !beat.tremoloPicking) {
+            note(c, key, vel, tOn, extendTo - 0.002);
             return;
         }
         int step = beat.tremoloPicking ? kTicksPerQuarter * 4 / beat.tremoloPicking : dur;
@@ -411,6 +425,7 @@ private:
     const std::vector<BarPlay>* custom_ = nullptr;
     int endTick_ = 0;
     std::set<int> moved_;            // channels whose wheel is off centre
+    std::set<const Note*> legatoTargets_;  // notes slid into, not picked
     std::vector<int> trackChannels_;  // the current track's channels
 };
 
@@ -468,22 +483,13 @@ double Sequence::BeatSecAt(const Score& s, double sec) const {
 
 int PitchOf(const Staff& staff, const Note& n) {
     int p = staff.StringPitch(n.string) + staff.capo + n.fret;
-    switch (n.harmonic) {
-    case Harmonic::None: break;
-    case Harmonic::Natural: {
-        // The harmonic's pitch above the open string, by fret.
-        int open = staff.StringPitch(n.string) + staff.capo;
-        switch (n.fret) {
-        case 12: p = open + 12; break;
-        case 7: case 19: p = open + 19; break;
-        case 5: case 24: p = open + 24; break;
-        case 4: case 9: case 16: p = open + 28; break;
-        case 3: p = open + 31; break;
-        default: p = open + 12 + n.fret % 12; break;
-        }
-        break;
-    }
-    default: p += 12; break;
+    if (n.harmonic == Harmonic::Natural) {
+        // Above the open string, by where it's touched.
+        double v = n.harmonicFret > 0 ? n.harmonicFret : HarmonicValueOfFrets(n.fret);
+        p = staff.StringPitch(n.string) + staff.capo + HarmonicInterval(v);
+    } else if (n.harmonic != Harmonic::None) {
+        // Above the fretted note, by where it's touched.
+        p += HarmonicInterval(n.harmonicFret > 0 ? n.harmonicFret : 12);
     }
     return std::clamp(p, 0, 127);
 }

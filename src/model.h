@@ -79,7 +79,10 @@ struct Note {
     Slide slideOut = Slide::None;
     Slide slideIn = Slide::None;
     Harmonic harmonic = Harmonic::None;
-    double harmonicFret = 0;  // where an artificial/tapped harmonic is touched, frets above the note
+    // Where a harmonic is touched, as Guitar Pro's HarmonicFret and alphaTab's
+    // harmonicValue: a fret position (12, 7, 5, 3.2 …), for artificial and
+    // tapped harmonics counted from the fretted note. 0 if not given.
+    double harmonicFret = 0;
     int trillFret = -1;       // the fret trilled to, or -1
     int trillSpeed = 0;       // 16, 32, 64
     int leftFinger = -1, rightFinger = -1;  // 0 thumb … 4 little, -1 none
@@ -250,6 +253,13 @@ void Finish(Score& score);
 
 // VoiceTicks is how long a voice lasts as written, to check against the
 // time signature.
+// HarmonicValueOfFrets turns a distance in frets into the touch position
+// Guitar Pro stores (2.4 for 2, 3.2 for 3, 8.2 for 8 …), as alphaTab.
+double HarmonicValueOfFrets(int frets);
+// HarmonicInterval is how many semitones a harmonic touched there sounds
+// above the note (above the open string for natural harmonics).
+int HarmonicInterval(double value);
+
 int VoiceTicks(const Voice& v);
 
 }  // namespace fw
