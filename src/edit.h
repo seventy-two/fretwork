@@ -56,7 +56,7 @@ bool ToggleEffect(Score& s, const Caret& c, Effect e);
 
 // BadBars marks the bars where some voice doesn't add up to the time
 // signature (too short or too long).
-std::vector<bool> BadBars(const Score& s);
+std::vector<bool> BadBars(const Score& s, const std::vector<int>* tracks = nullptr);
 
 // Caret moves: they keep it on a real beat of an editable staff.
 void ClampCaret(const Score& s, Caret& c);

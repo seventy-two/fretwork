@@ -157,6 +157,31 @@ void RunEditTests() {
         CHECK(h.Version() != saved);
     }
     {
+        // A technique key on a chord (caret on no note) changes every note.
+        Score s = guitar();
+        CHECK(SetFret(s, at(0, 3), 2));
+        CHECK(ToggleEffect(s, at(0, 6), Effect::Vibrato));
+        CHECK(beat(s, 0, 0).notes[0].vibrato);
+        CHECK(beat(s, 0, 0).notes[1].vibrato);
+    }
+    {
+        // Tied notes move string together; deleting a tie's first note
+        // leaves the next one standing alone, same fret.
+        Score s = guitar();
+        CHECK(SetFret(s, at(1, 4), 2));  // beat 1 is fret 2 now
+        CHECK(ToggleEffect(s, at(2, 4), Effect::Tie));
+        CHECK(beat(s, 0, 2).notes[0].tieDestination);
+        Caret c = at(2, 4);
+        CHECK(MoveString(s, c, -1));
+        CHECK_EQ(beat(s, 0, 1).notes[0].string, 3);
+        CHECK_EQ(beat(s, 0, 2).notes[0].string, 3);
+        CHECK_EQ(beat(s, 0, 2).notes[0].fret, 7);
+        CHECK(beat(s, 0, 2).notes[0].tieDestination);
+        CHECK(DeleteNote(s, at(1, 3)));
+        CHECK(!beat(s, 0, 2).notes[0].tieDestination);
+        CHECK_EQ(beat(s, 0, 2).notes[0].fret, 7);
+    }
+    {
         // Caret moves wrap across bars.
         Score s = guitar();
         Caret c = at(3, 4);
