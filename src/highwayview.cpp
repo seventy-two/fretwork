@@ -157,9 +157,19 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
     // The staff's ground, lit a little from above, and the selection on it.
     if (!light) backdrop(dl, ImVec2(hitX, (top + bottom) / 2), size.x * 0.3f, (bottom - top) * 0.9f, d.theme);
     ImVec4 surf = light ? mix(pal.card, ImVec4(0, 0, 0, 1), 0.04f) : mix(pal.paper, ImVec4(1, 1, 1, 1), d.theme == Theme::Oled ? 0.06f : 0.045f);
-    fx::VGradient(dl, ImVec2(left, top), ImVec2(right, bottom), U32(mix(surf, kWhite, light ? 0.5f : 0.025f)), U32(mix(surf, kBlack, light ? 0.02f : 0.12f)));
-    dl->AddLine(ImVec2(left, top), ImVec2(right, top), U32(pal.staff, 0.5f), 1);
-    dl->AddLine(ImVec2(left, bottom), ImVec2(right, bottom), U32(pal.staff, 0.5f), 1);
+    // It runs out softly where the notes have gone by, on the left, rather
+    // than stopping at an edge.
+    {
+        const ImU32 gt = U32(mix(surf, kWhite, light ? 0.5f : 0.025f)), gb = U32(mix(surf, kBlack, light ? 0.02f : 0.12f));
+        const ImU32 rule = U32(pal.staff, 0.5f), clear = ~ImU32(IM_COL32_A_MASK);
+        const float in = std::min(left + 70 * k, hitX - 30 * k), y0r = std::round(top), y1r = std::round(bottom);
+        dl->AddRectFilledMultiColor(ImVec2(left, top), ImVec2(in, bottom), gt & clear, gt, gb, gb & clear);
+        fx::VGradient(dl, ImVec2(in, top), ImVec2(right, bottom), gt, gb);
+        for (float y : {y0r, y1r}) {
+            fx::HGradient(dl, ImVec2(left, y), ImVec2(in, y + 1), rule & clear, rule);
+            dl->AddRectFilled(ImVec2(in, y), ImVec2(right, y + 1), rule);
+        }
+    }
     if (d.selection)
         for (double o : offsets) {
             double a = std::max(past, d.selA + o - d.now), b = std::min(d.ahead, d.selB + o - d.now);
@@ -423,6 +433,14 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         end = x + ts.x;
         ImVec4 c = LaneColour(g.string, n, d.theme);
         dl->AddText(lf, 12 * k, ImVec2(x, at.y - ts.y - 1 * k), U32(mix(c, pal.text, 0.45f)), g.detail.c_str());
+    }
+
+    // On the right the staff and what's on it come in out of the ground,
+    // over the last stretch, rather than at an edge.
+    {
+        const ImU32 ground = U32(pal.paper);
+        fx::HGradient(dl, ImVec2(right - 44 * k, top - 60 * k), ImVec2(right, bottom + 30 * k), ground & ~IM_COL32_A_MASK, ground);
+        dl->AddRectFilled(ImVec2(right, top - 60 * k), ImVec2(pos.x + size.x, bottom + 30 * k), ground);
     }
 
     // Nothing coming: say when the next note is.

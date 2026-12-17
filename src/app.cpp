@@ -833,6 +833,16 @@ void App::popupBegun(const char* name) {
     if (state_.theme != Theme::Light) dl->AddLine(ImVec2(a.x + 1, a.y + 1.5f), ImVec2(b.x - 1, a.y + 1.5f), IM_COL32(255, 255, 255, int(16 * fade)), 1);
 }
 
+void App::floatFrame(ImDrawList* dl, ImVec2 a, ImVec2 b) {
+    const Palette& p = PaletteOf(state_.theme);
+    const bool light = state_.theme == Theme::Light;
+    fx::Shadow(dl, a, b, 9 * scale_, ShadowOf(state_.theme) * (light ? 0.5f : 0.4f));
+    dl->AddRectFilled(a, b, U32(p.paper, 0.8f));
+    fx::VGradient(dl, a, b, U32(light ? p.card : p.hover, light ? 0.9f : 0.42f), U32(p.frame, light ? 0.7f : 0.45f));
+    dl->AddRect(a, b, U32(p.border, 0.85f), 0, 0, 1);
+    if (!light) dl->AddLine(ImVec2(a.x + 1, a.y + 1.5f), ImVec2(b.x - 1, a.y + 1.5f), IM_COL32(255, 255, 255, state_.theme == Theme::Oled ? 10 : 15), 1);
+}
+
 void App::chromeShadow(ImDrawList* dl, ImVec2 at, ImVec2 size, bool right) {
     const float k = scale_, s = ShadowOf(state_.theme) * 0.55f;
     ImU32 dark = IM_COL32(0, 0, 0, int(255 * s)), none = IM_COL32(0, 0, 0, 0);
@@ -2002,12 +2012,7 @@ void App::highwayTrackPicker(ImVec2 at, float right, int track) {
         tw += ImGui::CalcTextSize(labels.back().c_str(), nullptr, true).x + 20 * k;
     }
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    auto frame = [&](float w) {
-        ImVec2 a(at.x - 1, at.y - 1), b(at.x + w + 1, at.y + ImGui::GetFontSize() + 14 * k + 1);
-        dl->AddRectFilled(a, b, U32(p.paper, 0.75f));
-        dl->AddRectFilled(a, b, U32(p.frame, state_.theme == Theme::Light ? 0.7f : 0.45f));
-        dl->AddRect(a, b, U32(p.border, 0.8f), 0, 0, 1);
-    };
+    auto frame = [&](float w) { floatFrame(dl, ImVec2(at.x - 1, at.y - 1), ImVec2(at.x + w + 1, at.y + ImGui::GetFontSize() + 14 * k + 1)); };
     const char* tip = "The track on the highway (Tab / Shift+Tab: next / previous)";
     if (st.size() == 1 || at.x + tw <= right) {
         frame(tw);
@@ -2135,26 +2140,33 @@ void App::highwayView(ImVec2 size) {
                                       "A tab staff scrolling past a play line, as in a classic rhythm game (Shift+H)"};
         float sw = 0;
         for (const char* nm : names) sw += ImGui::CalcTextSize(nm, nullptr, true).x + 20 * k;
-        float w = sw + 8 * k + ImGui::CalcTextSize("Notes").x + 20 * k + ImGui::CalcTextSize("View").x + 20 * k;
+        // The three styles are one control, as the views on the toolbar
+        // are; Notes and View are a button each beside it.
+        const float notesW = ImGui::CalcTextSize("Notes").x + 20 * k, viewW = ImGui::CalcTextSize("View    ").x + 20 * k, gap = 9 * k;
+        const float w = sw + gap + notesW + gap + viewW, ph = ImGui::GetFontSize() + 14 * k;
         hwStyleW_ = w;
         ImVec2 pa(std::round(at.x + size.x - w - 14 * k), std::round(at.y + 10 * k));
-        {
-            // The three styles are one control, as the views on the toolbar are.
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            ImVec2 a(pa.x - 1, pa.y - 1), b(pa.x + sw + 1, pa.y + ImGui::GetFontSize() + 14 * k + 1);
-            dl->AddRectFilled(a, b, U32(p.paper, 0.75f));
-            dl->AddRectFilled(a, b, U32(p.frame, state_.theme == Theme::Light ? 0.7f : 0.45f));
-            dl->AddRect(a, b, U32(p.border, 0.8f), 0, 0, 1);
-        }
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        auto frame = [&](float x, float fw) { floatFrame(dl, ImVec2(x - 1, pa.y - 1), ImVec2(x + fw + 1, pa.y + ph + 1)); };
+        frame(pa.x, sw);
+        frame(pa.x + sw + gap, notesW);
+        frame(pa.x + sw + gap + notesW + gap, viewW);
         ImGui::SetCursorScreenPos(pa);
         for (int i = 0; i < 3; i++) {
             if (i) ImGui::SameLine(0, 0);
             if (pill(names[i], state_.highwayStyle == i, tips[i])) state_.highwayStyle = i;
         }
-        ImGui::SameLine(0, 8 * k);
+        ImGui::SameLine(0, gap);
         if (pill("Notes##hn", state_.highwayNotes, "Note names on the notes in place of frets (N)")) state_.highwayNotes = !state_.highwayNotes;
-        ImGui::SameLine(0, 0);
-        if (pill("View##hv", false, "How far ahead, perspective, strings")) ImGui::OpenPopup("hwview");
+        ImGui::SameLine(0, gap);
+        // View opens a list: an arrow says so, as on the track list.
+        const bool viewOpen = ImGui::IsPopupOpen("hwview");
+        if (pill("View    ##hv", viewOpen, "How far ahead, perspective, strings")) ImGui::OpenPopup("hwview");
+        {
+            ImVec2 c(std::round(pa.x + w - 13 * k), std::round(pa.y + ph / 2));
+            dl->AddTriangleFilled(ImVec2(c.x - 4 * k, c.y - 2 * k), ImVec2(c.x + 4 * k, c.y - 2 * k), ImVec2(c.x, c.y + 3 * k), U32(viewOpen ? p.accent : p.muted));
+        }
+        ImGui::SetNextWindowPos(ImVec2(pa.x + w + 1, pa.y + ph + 5 * k), ImGuiCond_Appearing, ImVec2(1, 0));
         popupFade("hwview");
         if (!ImGui::BeginPopup("hwview")) {
             popupClosed("hwview");

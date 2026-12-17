@@ -192,6 +192,10 @@ private:
     void popupFade(const char* name);
     void popupBegun(const char* name = nullptr);
     void popupClosed(const char* name);
+    // floatFrame is the ground under a control that floats over the
+    // highway: a soft shadow round it, the highway showing faintly
+    // through, a line of light along its top.
+    void floatFrame(ImDrawList* dl, ImVec2 a, ImVec2 b);
     // chromeShadow is the shadow the bars above throw on a panel: drawn
     // last in the panel, along its top (and down its right side when the
     // mixer stands beside it).
