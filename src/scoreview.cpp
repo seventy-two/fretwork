@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 
+#include "fx.h"
 #include "notation.h"
 
 namespace fw {
@@ -204,10 +205,21 @@ private:
                 const auto& mb = s_.masterBars[size_t(b.bar)];
                 if (!mb.hasSection || b.x > vs_.visX1 || b.x + b.w < vs_.visX0 - 200 * k_) continue;
                 float x = b.x + 2 * k;
+                // A wash of the accent behind the label, fading out to
+                // the right: it marks the section without boxing it in.
+                {
+                    float lw = mb.sectionLetter.empty() ? 0 : std::max(st_.bold->CalcTextSizeA(st_.boldSize, 1e9f, 0, mb.sectionLetter.c_str()).x + 8 * k, lane - 2 * k) + 5 * k;
+                    float nw = mb.section.empty() ? 0 : st_.bold->CalcTextSizeA(st_.boldSize, 1e9f, 0, mb.section.c_str()).x;
+                    float end = std::max(x + lw + nw + 12 * k, std::min(x + lw + nw + 70 * k, b.x + b.w - 4 * k));
+                    ImU32 wash = fx::Fade(st_.accent, 0.10f + 0.10f * st_.glow);
+                    fx::HGradient(dl_, at(x, y - lane / 2 + 1 * k), at(end, y + lane / 2 - 1 * k), wash, wash & ~IM_COL32_A_MASK);
+                }
                 if (!mb.sectionLetter.empty()) {
                     ImVec2 ts = st_.bold->CalcTextSizeA(st_.boldSize, 1e9f, 0, mb.sectionLetter.c_str());
                     float w = std::max(ts.x + 8 * k, lane - 2 * k);
-                    dl_->AddRectFilled(at(x, y - lane / 2 + 1 * k), at(x + w, y + lane / 2 - 1 * k), st_.accent);
+                    // Lit from above.
+                    fx::VGradient(dl_, at(x, y - lane / 2 + 1 * k), at(x + w, y + lane / 2 - 1 * k), fx::Blend(st_.accent, IM_COL32_WHITE, 0.16f),
+                                  fx::Blend(st_.accent, IM_COL32_BLACK, 0.08f));
                     text(st_.bold, st_.boldSize, x + w / 2, y, st_.bg, mb.sectionLetter);
                     x += w + 5 * k;
                 }
@@ -1289,6 +1301,16 @@ private:
             float w = std::max(1.0f, std::round(1.5f * k_));
             ImVec2 a = at(x, y0), z = at(x, y1);
             a.x = std::round(a.x - w / 2);
+            // A soft light either side: the line stays slim but is easy
+            // to find. It fades out towards the line's ends.
+            if (st_.glow > 0) {
+                const float reach = 11 * k_, cx = a.x + w / 2, mid = (a.y + z.y) / 2;
+                const ImU32 lit = fx::Fade(st_.accent, 0.26f * st_.glow), none = st_.accent & ~IM_COL32_A_MASK;
+                dl_->AddRectFilledMultiColor(ImVec2(cx - reach, a.y), ImVec2(cx, mid), none, fx::Fade(lit, 0.35f), lit, none);
+                dl_->AddRectFilledMultiColor(ImVec2(cx - reach, mid), ImVec2(cx, z.y), none, lit, fx::Fade(lit, 0.35f), none);
+                dl_->AddRectFilledMultiColor(ImVec2(cx, a.y), ImVec2(cx + reach, mid), fx::Fade(lit, 0.35f), none, none, lit);
+                dl_->AddRectFilledMultiColor(ImVec2(cx, mid), ImVec2(cx + reach, z.y), lit, none, none, fx::Fade(lit, 0.35f));
+            }
             dl_->AddRectFilled(a, ImVec2(a.x + w, z.y), (st_.accent & 0x00FFFFFF) | 0xE0000000);
         }
     }
