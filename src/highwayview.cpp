@@ -61,34 +61,6 @@ std::vector<float> flashes(const std::vector<Item>& items, int strings) {
     return f;
 }
 
-// A number from 0 to 1 that's always the same for the same two numbers:
-// the sparks' scatter, so they need nothing remembered between frames.
-float scatter(unsigned a, unsigned b) {
-    unsigned h = a * 2654435761u ^ (b + 0x9E3779B9u + (a << 6) + (a >> 2));
-    h ^= h >> 15;
-    h *= 2246822519u;
-    h ^= h >> 13;
-    return float(h & 0xFFFF) / 65535.0f;
-}
-
-// Sparks from a note struck `age` seconds ago: a few specks thrown out
-// sideways from the note's two ends (`half` its width, about the point),
-// falling away under the strike line, so they never cross the note's
-// number or the notes still coming. `seed` is the note's own.
-void sparks(ImDrawList* dl, ImVec2 at, float half, double age, unsigned seed, ImVec4 colour, float k, bool light) {
-    const float life = 0.34f, a = float(age);
-    if (a < 0 || a > life) return;
-    const float fade = (1 - a / life) * (1 - a / life);
-    for (unsigned i = 0; i < 8; i++) {
-        float side = i % 2 ? 1.0f : -1.0f;
-        float vx = side * (40 + 150 * scatter(seed, i * 3)) * k, vy = -(15 + 95 * scatter(seed, i * 3 + 1)) * k;
-        float size = (1.4f + 1.4f * scatter(seed, i * 3 + 2)) * k;
-        // Each a short streak, from where it was a moment ago.
-        auto where = [&](float t) { return ImVec2(at.x + side * (half + 3 * k) + vx * t, at.y + vy * t + 460 * k * t * t); };
-        dl->AddLine(where(std::max(0.0f, a - 0.035f)), where(a), U32(mix(colour, light ? kBlack : kWhite, light ? 0.1f : 0.5f), fade), size);
-    }
-}
-
 // The light behind the highway, where it runs off into the distance.
 // Not on OLED: its ground stays true black.
 void backdrop(ImDrawList* dl, ImVec2 centre, float rx, float ry, Theme theme) {
@@ -913,14 +885,6 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         gem(g, it.t, q.x, q.y, sc, std::clamp(alpha, 0.0f, 1.0f), false, room);
     }
     struck(true);
-    // Sparks off each note as it's struck (not one that's only the same
-    // note again: a fast run would be all sparks).
-    for (const auto& it : items) {
-        const Gem& g = *it.g;
-        if (it.t > 0 || g.repeat || g.grace || g.ghost) continue;
-        ImVec2 q = place(g, 0);
-        sparks(dl, ImVec2(q.x, P.hitY), baseW(g) / 2, -it.t, unsigned(&g - hw.gems.data()), LaneColour(g.string, n, d.theme), k, light);
-    }
 
     drawLabels(dl, labels, lf, k);
     if (!coming && !rounds.loop) drawNextNote(dl, d, lf, ImVec2(P.cx, P.Y(d.ahead * 0.22)));
