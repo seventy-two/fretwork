@@ -794,7 +794,10 @@ private:
             else if (harm == Harmonic::Semi) mark("S.H.");
             if (pm) mark("P.M.");
             else if (lr) mark("l.r.");
-            if (!beat.whammy.empty()) mark("w/bar");
+            if (!beat.whammy.empty()) {
+                int on = b.OnsetAt(beat.start);
+                whammyGraph(beat, bx, (on >= 0 ? b.onsetW[size_t(on)] : 20 * k) * 0.85f, effectsY, col);
+            }
             if (waveW > 0) wave(bx, waveW, effectsY, col, laneBefore);
         }
     }
@@ -1047,8 +1050,17 @@ private:
                 for (const auto& n : beat.notes) {
                     if (n.string < 1 || n.string > strings) continue;
                     const float y = yOf(n.string);
-                    ImVec2 ts = text(st_.fret, st_.fretSize, bx, y, n.ghost || n.tieDestination ? st_.muted : col, fretText(n), 0,
-                                     true, g * 0.42f);
+                    // Under notation the tie's shown there, so a tied fret is
+                    // left out of the tab, as Guitar Pro does, except to start
+                    // a line or carry a bend.
+                    const bool hide = n.tieDestination && standardAbove && !(b.bar == sys_.first && i == 0) && !n.HasBend();
+                    ImVec2 ts = hide ? st_.fret->CalcTextSizeA(st_.fretSize, 1e9f, 0, fretText(n).c_str())
+                                     : text(st_.fret, st_.fretSize, bx, y, n.ghost || n.tieDestination ? st_.muted : col, fretText(n),
+                                            0, true, g * 0.42f);
+                    // A trill's other fret, small, after the note.
+                    if (n.trillFret >= 0 && !n.tieDestination)
+                        text(st_.label, st_.labelSize, bx + ts.x / 2 + 1.5f * k, y, st_.muted, "(" + std::to_string(n.trillFret) + ")", -1,
+                             true, g * 0.38f);
                     const float half = ts.x / 2 + 2 * k;
                     const Note* target = nb ? noteOnString(*nb, n.string) : nullptr;
                     if (n.hammerPullOrigin && target) {
@@ -1102,7 +1114,8 @@ private:
                     float tip = beat.brush == Stroke::Up ? y1 : y0, d = beat.brush == Stroke::Up ? 5 * k : -5 * k;
                     dl_->AddTriangleFilled(at(ax, tip), at(ax - 3 * k, tip + d), at(ax + 3 * k, tip + d), st_.muted);
                 }
-                if (!beat.whammy.empty()) mark("w/bar");
+                if (!beat.whammy.empty())
+                    whammyGraph(beat, bx, (placed[i].onset >= 0 ? b.onsetW[size_t(placed[i].onset)] : 20 * k) * 0.85f, effectsY, col);
                 // With no notation above, its articulations go here.
                 if (!standardAbove && !beat.IsRest()) {
                     Accent acc = Accent::None;
@@ -1304,6 +1317,39 @@ private:
     // past the previous label if they'd touch, or left out if it's the same
     // word again (S.H. on each tied note, say). Returns where the next label
     // on this beat goes.
+    // whammyGraph draws a beat's whammy bar as its shape along the lane,
+    // dips down and pulls up, with the deepest point's amount (in tones, as
+    // bends) at the end; labels after it move past.
+    void whammyGraph(const Beat& beat, float bx, float w, float y, ImU32 col) {
+        auto& lane = lanes_.try_emplace(int(y), -1e9f, std::string()).first->second;
+        // At its beat, after any label the beat put there first.
+        float x0 = bx - 2 * k_;
+        if (lane.second.rfind("w/bar", 0) != 0 && lane.first > x0) x0 = lane.first + 3 * k_;
+        w = std::max(w, 16 * k_);
+        int deepest = 0;
+        for (const auto& p : beat.whammy)
+            if (std::abs(p.value) > std::abs(deepest)) deepest = p.value;
+        // Up to two semitones fills the lane's height; more is clipped.
+        const float h = 5 * k_, scale = h / 4.0f;
+        std::vector<ImVec2> pts;
+        for (const auto& p : beat.whammy)
+            pts.push_back(at(x0 + w * std::clamp(p.offset, 0, 60) / 60.0f, y - std::clamp(p.value * scale, -h, h)));
+        if (pts.size() == 1) pts.push_back(ImVec2(pts[0].x + w, pts[0].y));
+        dl_->AddLine(at(x0, y), at(x0 + w, y), (st_.muted & 0x00FFFFFF) | 0x50000000, 1);
+        dl_->AddPolyline(pts.data(), int(pts.size()), col, 0, 1.3f * k_);
+        float end = x0 + w;
+        // The amount, when it's new: a run of the same dip says it once.
+        std::string amount = deepest == 0 ? "" : (deepest < 0 ? "\xE2\x88\x92" : "+") + bendText(std::abs(deepest));
+        std::string tag = "w/bar " + amount;
+        if (!amount.empty() && lane.second != tag) {
+            float tx = std::max(end + 2 * k_, lane.first + 3 * k_);
+            ImVec2 ts = text(st_.label, st_.labelSize * 0.9f, tx, y - h - 2 * k_, st_.muted, amount, -1);
+            end = std::max(end, tx + ts.x);
+        }
+        lane.first = std::max(lane.first, end);
+        lane.second = tag;
+    }
+
     float laneEnd(float y) { return lanes_.try_emplace(int(y), -1e9f, std::string()).first->second.first; }
 
     // wave draws a beat's vibrato along its lane: from just before the note,

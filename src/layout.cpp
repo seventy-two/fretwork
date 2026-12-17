@@ -70,6 +70,7 @@ struct Measured {
     std::vector<int> onsets;
     std::vector<float> widths;  // per onset
     std::vector<float> graceW;  // room for grace notes before each onset
+    std::vector<float> floorW;  // the least an onset can be squeezed to: its text's room
     float base = 0;  // the bar's fixed room: padding, repeats
     bool timeChange = false;
     bool keyChange = false;
@@ -113,6 +114,9 @@ Measured measure(const Score& s, const LayoutOptions& o, int b) {
                         if (showsTab(vt, t) && !beat.empty) {
                             bool brackets = n.harmonic == Harmonic::Natural || n.tieDestination || n.ghost;
                             float w = (n.dead ? 1 : n.fret >= 10 ? 2 : 1) * 9.5f * k + (brackets ? 11 * k : 0) + 8 * k;
+                            // A trill's other fret goes small after it: twice
+                            // that, as the fret stays centred.
+                            if (n.trillFret >= 0) w += 2 * ((n.trillFret >= 10 ? 2 : 1) * 6.5f + 7) * k;
                             textW[beat.start] = std::max(textW[beat.start], w);
                         }
                     }
@@ -155,11 +159,13 @@ Measured measure(const Score& s, const LayoutOptions& o, int b) {
         float q = float(std::max(1, next - m.onsets[i])) / kTicksPerQuarter;
         float w = 10 * k + 30 * k * std::pow(q, 0.62f);
         w = std::max(w, minW);
-        if (auto tw = textW.find(m.onsets[i]); tw != textW.end()) w = std::max(w, tw->second);
+        float floor = 15 * k;
+        if (auto tw = textW.find(m.onsets[i]); tw != textW.end()) floor = std::max(floor, tw->second), w = std::max(w, tw->second);
         float g = graces.count(m.onsets[i]) ? graces[m.onsets[i]] * 11 * k : 0;
         if (auto a = accidentals.find(m.onsets[i]); a != accidentals.end() && a->second > 0) g += 3 * k + 8 * k * float(a->second);
         m.widths.push_back(w + g);
         m.graceW.push_back(g);
+        m.floorW.push_back(floor + g);
     }
     const MasterBar* prev = b > 0 ? &s.masterBars[size_t(b - 1)] : nullptr;
     m.timeChange = !prev || prev->numerator != mb.numerator || prev->denominator != mb.denominator;
@@ -240,6 +246,8 @@ void buildRows(const Score& s, const LayoutOptions& o, System& sys) {
                 if (!tabHere && e.lyrics) below += 16 * k;
                 // Above the staff: effects when there's no tab to put them on.
                 if (!tabHere && (e.effects || e.bends)) above += size::kEffectLane * k;
+                // The first row's bar numbers go above its effects.
+                if (!tabHere && (e.effects || e.bends) && sys.rows.empty()) above += 11 * k;
                 r.top = above;
                 r.height = above + r.gap * 4 + below;
                 r.y = y;
@@ -257,6 +265,7 @@ void buildRows(const Score& s, const LayoutOptions& o, System& sys) {
                 float above = 6 * k;
                 if (e.effects) above += size::kEffectLane * k;
                 if (e.bends) above += size::kEffectLane * k * 1.6f;
+                if ((e.effects || e.bends) && sys.rows.empty()) above += 11 * k;
                 float below = stdHere ? 8 * k : size::kRhythmLane * k;
                 if (e.lyrics) below += 16 * k;
                 r.top = above;
@@ -387,14 +396,16 @@ Layout LayoutScore(const Score& s, const LayoutOptions& o) {
             box.notesX = x + lead;
             float ox = box.notesX;
             for (size_t i = 0; i < me.widths.size(); i++) {
-                float w = me.widths[i] * stretch;
+                // A bar too wide for the line is squeezed, but never so its
+                // fret numbers run into each other.
+                float w = std::max(me.widths[i] * stretch, me.floorW[i]);
                 float g = me.graceW[i] * std::min(stretch, 1.5f);
                 box.onsetW.push_back(w);
                 // The note sits a little in from its room's left, after any graces.
                 box.onsetX.push_back(ox + g + std::min(w - g, 16 * k) * 0.5f);
                 ox += w;
             }
-            box.w = fixed + nw * stretch;
+            box.w = fixed + (ox - box.notesX);
             box.endX = x + box.w - (6 * k + (mb.repeatCount > 0 ? 8 * k : 0)) * 0.5f;
             x += box.w;
             sys.bars.push_back(std::move(box));
