@@ -30,6 +30,7 @@ struct Gem {
     int slideTo = 0;  // it slides on to the next note on its string: 1 picked again there, 2 not
     int from = -1;    // the gem on its string it's hammered, pulled or slid from (an index into gems)
     std::string text;    // what's written on it: 5, x, <12>, (5)
+    std::string note;    // the same with the note's name for the fret: A, x, <E>, (F#)
     std::string mark;    // how it's reached, beside it: h, p, /, \, T
     std::string detail;  // what's done with it, above it: ↑½, ~, PM, P.H., tr 7
 };
@@ -68,6 +69,9 @@ struct Highway {
     std::vector<HandPosition> positions;  // by time
     double longest = 0;  // the longest gem, for finding what's on screen
 };
+
+// NoteName is a pitch's name, sharp or flat as asked: C, F#, Bb.
+std::string NoteName(int pitch, bool flat);
 
 // BuildHighway makes the gems of a track's first staff over a sequence's
 // plays. An empty highway for drum tracks. With a pair (from PairTrack),

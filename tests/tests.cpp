@@ -524,6 +524,13 @@ void testHighwayLookAhead() {
     CHECK(std::fabs(LookAhead(h, 4, 2, 2, 5.9) - 2) < 1e-6);  // looping the slow bars before the run
 }
 
+void testNoteNames() {
+    CHECK(NoteName(40, false) == "E");
+    CHECK(NoteName(42, false) == "F#");
+    CHECK(NoteName(46, true) == "Bb");
+    CHECK(NoteName(-1, false) == "B");
+}
+
 void testEightString() {
     // An eight-string split over two seven-string tracks, as Guitar Pro 5
     // needs: joined again, with a note written in both halves drawn once.
@@ -583,6 +590,7 @@ int main() {
     testCursorPath();
     testHighway();
     testEightString();
+    testNoteNames();
     testHighwayCamera();
     testHighwayRuns();
     testHighwayHand();

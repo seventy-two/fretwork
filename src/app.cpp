@@ -2070,6 +2070,7 @@ void App::highwayView(ImVec2 size) {
     d.fretboard = state_.highwayStyle == 1;
     d.depth = state_.highwayDepth;
     d.flip = state_.highwayFlip;
+    d.notes = state_.highwayNotes;
     d.scroll = state_.highwayStyle == 2;
     if (d.fretboard) {
         // The frets shown follow the hand: all the notes in view if they
@@ -2108,7 +2109,7 @@ void App::highwayView(ImVec2 size) {
                                       "A tab staff scrolling past a play line, as in a classic rhythm game (Shift+H)"};
         float sw = 0;
         for (const char* nm : names) sw += ImGui::CalcTextSize(nm, nullptr, true).x + 20 * k;
-        float w = sw + 8 * k + ImGui::CalcTextSize("View").x + 20 * k;
+        float w = sw + 8 * k + ImGui::CalcTextSize("Notes").x + 20 * k + ImGui::CalcTextSize("View").x + 20 * k;
         hwStyleW_ = w;
         ImVec2 pa(std::round(at.x + size.x - w - 14 * k), std::round(at.y + 10 * k));
         {
@@ -2125,6 +2126,8 @@ void App::highwayView(ImVec2 size) {
             if (pill(names[i], state_.highwayStyle == i, tips[i])) state_.highwayStyle = i;
         }
         ImGui::SameLine(0, 8 * k);
+        if (pill("Notes##hn", state_.highwayNotes, "Note names on the notes in place of frets (N)")) state_.highwayNotes = !state_.highwayNotes;
+        ImGui::SameLine(0, 0);
         if (pill("View##hv", false, "How far ahead, perspective, strings")) ImGui::OpenPopup("hwview");
         popupFade("hwview");
         if (!ImGui::BeginPopup("hwview")) {
@@ -3188,7 +3191,7 @@ void App::helpSheet() {
                           {"F3", "all tracks / one track"},
                           {"V", "pages / one long line"},
                           {"H", "highway: notes coming down the strings"},
-                          {"Shift+H", "highway: lanes / fretboard / scroll"},
+                          {"Shift+H", "highway: lanes / fretboard / scroll"}, {"N", "highway: note names / frets"},
                           {"PgUp, PgDn, End", "scroll a screen, to the end"},
                           {"Ctrl+wheel, Ctrl+= / -", "zoom (Ctrl+0: 100%)"},
                           {"Ctrl+T", "theme: dark, OLED, light"},
@@ -3277,6 +3280,7 @@ void App::keys() {
         loop_ = !loop_;
         applyRange();
     }
+    if (loaded_ && view_.highway && !ctrl && !alt && pressed(ImGuiKey_N)) state_.highwayNotes = !state_.highwayNotes;
     if (loaded_ && !ctrl && !alt && pressed(ImGuiKey_Tab)) {
         int n = int(score_.tracks.size());
         if (view_.highway) {

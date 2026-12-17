@@ -118,6 +118,9 @@ namespace {
 
 // The scrolling style: a tab staff, highest string at the top, the song
 // coming in from the right to a still play line on the left.
+// label is what's written on a note: its fret, or its note's name.
+const std::string& label(const Gem& g, const HighwayDraw& d) { return d.notes ? g.note : g.text; }
+
 void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
     const Palette& pal = PaletteOf(d.theme);
     const float k = d.k;
@@ -389,16 +392,16 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
             if (g.tap) dl->AddRect(ImVec2(a.x - 2 * k, a.y - 2 * k), ImVec2(b.x + 2 * k, b.y + 2 * k), U32(pal.ink, alpha), 0, 0, 2 * k);
         }
         if (!g.repeat || lit) {
-            float fs = (b.y - a.y) * (g.text.size() > 2 ? 0.78f : 0.9f);
-            ImVec2 ts = ff->CalcTextSizeA(fs, 1e9f, 0, g.text.c_str());
+            float fs = (b.y - a.y) * (label(g, d).size() > 2 ? 0.78f : 0.9f);
+            ImVec2 ts = ff->CalcTextSizeA(fs, 1e9f, 0, label(g, d).c_str());
             if (ts.x > w * 0.94f) {
                 fs *= w * 0.94f / ts.x;
-                ts = ff->CalcTextSizeA(fs, 1e9f, 0, g.text.c_str());
+                ts = ff->CalcTextSizeA(fs, 1e9f, 0, label(g, d).c_str());
             }
             if (fs >= 8 * k) {
                 ImFont* tf = d.fretLarge && fs > ff->FontSize * 1.15f ? d.fretLarge : ff;
-                if (tf != ff) ts = tf->CalcTextSizeA(fs, 1e9f, 0, g.text.c_str());
-                dl->AddText(tf, fs, ImVec2(x - ts.x / 2, y - ts.y / 2), open ? U32(c, alpha) : U32(dark, alpha), g.text.c_str());
+                if (tf != ff) ts = tf->CalcTextSizeA(fs, 1e9f, 0, label(g, d).c_str());
+                dl->AddText(tf, fs, ImVec2(x - ts.x / 2, y - ts.y / 2), open ? U32(c, alpha) : U32(dark, alpha), label(g, d).c_str());
             }
         }
         // How it's reached, small at its top left.
@@ -788,19 +791,19 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
             // Tapped notes are ringed: they're the other hand's.
             if (g.tap && gh > 6 * k) dl->AddRect(a, b, U32(pal.ink, alpha), 0, 0, std::max(1.5f, 2.5f * k * sc));
         }
-        float fs = gh * (g.text.size() > 2 ? 0.78f : 0.92f);
+        float fs = gh * (label(g, d).size() > 2 ? 0.78f : 0.92f);
         float textW = open ? std::min(gw, gh * 2.4f) : gw;
         if (fs >= 9 * k && !plain) {
-            ImVec2 ts = ff->CalcTextSizeA(fs, 1e9f, 0, g.text.c_str());
+            ImVec2 ts = ff->CalcTextSizeA(fs, 1e9f, 0, label(g, d).c_str());
             if (ts.x > textW * 0.92f) {
                 fs *= textW * 0.92f / ts.x;
-                ts = ff->CalcTextSizeA(fs, 1e9f, 0, g.text.c_str());
+                ts = ff->CalcTextSizeA(fs, 1e9f, 0, label(g, d).c_str());
             }
             ImU32 tc = open ? U32(c, alpha) : U32(dark, alpha);
             // Big numbers from the font made big, so they stay sharp.
             ImFont* tf = d.fretLarge && fs > (d.fret ? d.fret->FontSize : 26) * 1.15f ? d.fretLarge : ff;
-            if (tf != ff) ts = tf->CalcTextSizeA(fs, 1e9f, 0, g.text.c_str());
-            dl->AddText(tf, fs, ImVec2(x - ts.x / 2, y - ts.y / 2), tc, g.text.c_str());
+            if (tf != ff) ts = tf->CalcTextSizeA(fs, 1e9f, 0, label(g, d).c_str());
+            dl->AddText(tf, fs, ImVec2(x - ts.x / 2, y - ts.y / 2), tc, label(g, d).c_str());
         }
         ImU32 lc = U32(mix(c, pal.text, 0.45f), alpha);
         // How it's reached, to its left.
@@ -1411,12 +1414,12 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
             // Tapped notes are ringed: they're the other hand's.
             if (g.tap && gh > 6 * k) lineQ(shape(2 * k), U32(pal.ink, alpha), std::max(1.5f, 2.5f * k * sc));
         }
-        float fs = gh * (g.text.size() > 2 ? 0.78f : 0.92f);
+        float fs = gh * (label(g, d).size() > 2 ? 0.78f : 0.92f);
         float textW = open ? std::min(gw, gh * 2.4f) : gw;
         if (fs >= 9 * k && !plain) {
-            ImVec2 ts = ff->CalcTextSizeA(fs, 1e9f, 0, g.text.c_str());
+            ImVec2 ts = ff->CalcTextSizeA(fs, 1e9f, 0, label(g, d).c_str());
             if (ts.x > textW * 0.92f) fs *= textW * 0.92f / ts.x;
-            centred(digits(fs), fs, ImVec2(x, y), open ? U32(c, alpha) : U32(dark, alpha), g.text.c_str());
+            centred(digits(fs), fs, ImVec2(x, y), open ? U32(c, alpha) : U32(dark, alpha), label(g, d).c_str());
         }
         ImU32 lc = U32(mix(c, pal.text, 0.45f), alpha);
         // How it's reached, to its left, or on the side its wire doesn't
