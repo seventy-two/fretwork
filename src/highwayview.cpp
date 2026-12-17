@@ -162,15 +162,48 @@ void gemBody(ImDrawList* dl, const Quad& q, const GemLook& l, float k) {
     }
     const float a = (l.plain ? 0.8f : 1.0f) * l.alpha;
     const ImVec4 fill = mix(l.fill, kWhite, 0.55f * l.pop);
-    // Lit from above, when it's big enough to show.
-    if (l.h < 5 * k) fillQ(dl, q, U32(fill, a));
-    else if (l.mute) fx::QuadGradient(dl, q.p[0], q.p[1], q.p[2], q.p[3], U32(fill, a), U32(mix(fill, kBlack, 0.14f), a));
-    else fx::QuadGradient(dl, q.p[0], q.p[1], q.p[2], q.p[3], U32(mix(fill, kWhite, 0.22f), a), U32(mix(fill, kBlack, 0.12f), a));
+    if (l.h < 5 * k) {
+        fillQ(dl, q, U32(fill, a));
+        return;
+    }
+    // A deeper, richer shade of its colour for its foot: darker and a
+    // touch more saturated, so it doesn't go grey.
+    const float lum = 0.3f * fill.x + 0.59f * fill.y + 0.11f * fill.z;
+    ImVec4 deep = mix(fill, ImVec4(fill.x * 1.25f - lum * 0.25f, fill.y * 1.25f - lum * 0.25f, fill.z * 1.25f - lum * 0.25f, 1), 0.6f);
+    deep = mix(deep, kBlack, 0.3f);
+    if (l.mute) {
+        // Matt: lit evenly, no shine.
+        fx::QuadGradient(dl, q.p[0], q.p[1], q.p[2], q.p[3], U32(fill, a), U32(mix(fill, deep, 0.5f), a));
+        if (l.h > 12 * k && !l.plain) fillQ(dl, partQ(q, 0, 0.9f, 1, 1), U32(deep, l.alpha));
+        return;
+    }
+    // Lit from above: pale at the top, its full colour through the middle,
+    // deep at its foot.
+    const Quad top = partQ(q, 0, 0, 1, 0.45f), bot = partQ(q, 0, 0.45f, 1, 1);
+    fx::QuadGradient(dl, top.p[0], top.p[1], top.p[2], top.p[3], U32(mix(fill, kWhite, 0.32f), a), U32(fill, a));
+    fx::QuadGradient(dl, bot.p[0], bot.p[1], bot.p[2], bot.p[3], U32(fill, a), U32(deep, a));
     if (l.plain || l.h < 3 * k) return;
-    // A bevel: a bright top edge on picked notes, and a foot in shade.
-    if (l.picked && !l.mute) fillQ(dl, partQ(q, 0, 0, 1, 0.14f), U32(mix(fill, kWhite, 0.5f), l.alpha));
-    if (!l.mute && l.h > 12 * k) fillQ(dl, partQ(q, 0, 0.14f, 1, 0.5f), U32(kWhite, 0.1f * l.alpha));  // a sheen on its upper half
-    if (l.h > 12 * k) fillQ(dl, partQ(q, 0, 0.89f, 1, 1), U32(mix(fill, kBlack, 0.3f), l.alpha));
+    if (l.h > 10 * k) {
+        // Light off its sides: each edge a shade brighter than its middle.
+        for (int side = 0; side < 2; side++) {
+            const Quad e = side == 0 ? partQ(q, 0, 0, 0.12f, 1) : partQ(q, 0.88f, 0, 1, 1);
+            const int from = dl->VtxBuffer.Size;
+            fillQ(dl, e, U32(kWhite, 0.16f * l.alpha));
+            const ImVec2 lit = side == 0 ? e.p[0] : e.p[1], dim = side == 0 ? e.p[1] : e.p[0];
+            ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, from, dl->VtxBuffer.Size, lit, ImVec2(dim.x, lit.y), U32(kWhite, 0.16f * l.alpha), U32(kWhite, 0));
+        }
+        // Gloss over its upper part, fading down, and a sheen cut across it
+        // on a slant.
+        const Quad gl = partQ(q, 0.05f, 0.08f, 0.95f, 0.48f);
+        fx::QuadGradient(dl, gl.p[0], gl.p[1], gl.p[2], gl.p[3], U32(kWhite, (l.picked ? 0.24f : 0.12f) * l.alpha), U32(kWhite, 0.02f * l.alpha));
+        if (l.picked) {
+            const ImVec2 s0 = inQ(q, 0.14f, 0.0f), s1 = inQ(q, 0.3f, 0.0f), s2 = inQ(q, 0.18f, 1.0f), s3 = inQ(q, 0.02f, 1.0f);
+            dl->AddQuadFilled(s0, s1, s2, s3, U32(kWhite, 0.07f * l.alpha));
+        }
+    }
+    // A bright lip on top of picked notes, and a dark line at the foot.
+    if (l.picked) fillQ(dl, partQ(q, 0, 0, 1, 0.08f), U32(mix(fill, kWhite, 0.6f), l.alpha));
+    if (l.h > 12 * k) fillQ(dl, partQ(q, 0, 0.92f, 1, 1), U32(mix(deep, kBlack, 0.25f), l.alpha));
 }
 
 }  // namespace

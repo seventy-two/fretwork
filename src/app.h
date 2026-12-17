@@ -38,6 +38,9 @@ public:
     // SymbolFontFile fills in characters FontFile lacks (♩, arrows); none
     // if FontFile has them.
     virtual std::string SymbolFontFile() { return {}; }
+    // HighwayFontFile is a heavier face for the highway's fret numbers;
+    // none means the bold UI font.
+    virtual std::string HighwayFontFile() { return {}; }
     // SoundFont is the General MIDI soundfont's bytes; they must last.
     virtual const std::vector<uint8_t>& SoundFont() = 0;
     virtual void Minimise() = 0;

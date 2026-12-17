@@ -126,6 +126,9 @@ public:
         std::string fonts = knownFolder(FOLDERID_Fonts);
         return fonts + (bold ? "\\seguisb.ttf" : "\\segoeui.ttf");
     }
+    // Impact: tall, condensed and heavy, so two-digit frets fit a note and
+    // read at a glance.
+    std::string HighwayFontFile() override { return knownFolder(FOLDERID_Fonts) + "\\impact.ttf"; }
     std::string SymbolFontFile() override { return knownFolder(FOLDERID_Fonts) + "\\seguisym.ttf"; }
     const std::vector<uint8_t>& SoundFont() override {
         if (sf_.empty()) {

@@ -75,6 +75,10 @@ public:
         }
         return {home() + "/Documents/guitar", home() + "/Downloads"};
     }
+    std::string HighwayFontFile() override {
+        const char* f = std::getenv("SHREDLINE_HWFONT");
+        return f ? f : "";
+    }
     std::string FontFile(bool bold) override {
         const char* f = bold ? "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" : "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
         return f;

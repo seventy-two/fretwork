@@ -215,7 +215,8 @@ void App::ReloadFonts() {
         ImFontConfig hc;
         hc.OversampleH = 1;
         hc.OversampleV = 1;
-        std::string f = bold.empty() ? regular : bold;
+        std::string f = plat_->HighwayFontFile();
+        if (f.empty() || !fs::exists(fs::u8path(f))) f = bold.empty() ? regular : bold;
         float size = std::round(72 * std::max(1.0f, scale_));
         highwayFont_ = !f.empty() && fs::exists(fs::u8path(f)) ? io.Fonts->AddFontFromFileTTF(f.c_str(), size, &hc, digits) : nullptr;
     }
