@@ -472,7 +472,6 @@ Score ReadRocksmithXml(const std::vector<std::string>& xml, const std::vector<st
     s.album = song.child_value("albumName");
     std::string year = song.child_value("albumYear");
     if (!year.empty() && year != "0") s.album += (s.album.empty() ? "" : " (") + year + (s.album.empty() ? "" : ")");
-    s.tab = "Rocksmith";
 
     // Bars from the beat map: a beat per quarter, a tempo per beat (shown
     // where it moves by more than a little, else played but not written).
