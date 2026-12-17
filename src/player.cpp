@@ -293,6 +293,12 @@ void Player::Render(float* out, unsigned frames) {
             } else {
                 double pos = pos_;
                 double end = to_ > from_ ? std::min(to_, seq_.length) : seq_.length;
+                // A range set ahead of or behind the playhead starts it at
+                // the range.
+                if (to_ > from_ && (pos > end + 1e-6 || pos < from_ - 1e-6)) {
+                    seekLocked(from_);
+                    pos = from_;
+                }
                 double stop = std::min(pos + step, end);
                 while (next_ < seq_.events.size() && seq_.events[next_].time < stop) apply(seq_.events[next_++]);
                 while (nextClick_ < seq_.clicks.size() && seq_.clicks[nextClick_].time < stop) {

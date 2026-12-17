@@ -107,6 +107,9 @@ private:
     void togglePlay();
     void stop();
     void applyRange();
+    bool selectionSpan(double& a, double& b) const;
+    double selectionStart() const;
+    std::vector<BarPlay> wantedOrder() const;
     void applyMix();
     double secOfTick(int tick) const;
     int barOfTick(int tick) const;
@@ -155,6 +158,7 @@ private:
     std::vector<uint8_t> bytes_;
     Score score_;
     Sequence seq_;
+    std::vector<BarPlay> songOrder_, selOrder_;  // the song's play order; the bars looped on their own, if any
     FileState view_;
     History hist_;
     int savedVersion_ = 0;

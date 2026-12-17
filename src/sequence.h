@@ -75,8 +75,10 @@ struct Sequence {
     double BeatSecAt(const Score& s, double sec) const;
 };
 
-// BuildSequence makes the events for the whole score.
-Sequence BuildSequence(const Score& score);
+// BuildSequence makes the events for the whole score, in play order, or
+// for the bars in order if given (a loop of bars that aren't played in a
+// row, such as two endings).
+Sequence BuildSequence(const Score& score, const std::vector<BarPlay>* order = nullptr);
 
 // PitchOf is the sounding MIDI note of a note on a staff, harmonics
 // included.

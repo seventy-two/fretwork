@@ -49,12 +49,23 @@ struct Pos {
 
 class Builder {
 public:
-    Builder(const Score& s, Sequence& q) : s_(s), q_(q) {}
+    Builder(const Score& s, Sequence& q, const std::vector<BarPlay>* order) : s_(s), q_(q), custom_(order) {}
 
     void Build() {
-        auto order = PlayOrder(s_);
+        auto order = custom_ ? *custom_ : PlayOrder(s_);
         // The tempo map, carried through the plays.
         double bpm = s_.tempo > 0 ? s_.tempo : 120;
+        if (custom_ && !order.empty()) {
+            // Bars played on their own start at the tempo written before them.
+            for (int b = 0; b < order[0].bar && b < s_.Bars(); b++)
+                for (const auto& tc : s_.masterBars[size_t(b)].tempos)
+                    if (tc.bpm > 0) bpm = tc.bpm;
+            int tick = 0;
+            for (auto& bp : order) {
+                bp.tick = tick;
+                tick += s_.masterBars[size_t(bp.bar)].Duration();
+            }
+        }
         q_.tempo.push_back({0, 0, 60.0 / (bpm * kTicksPerQuarter)});
         for (const auto& bp : order) {
             const auto& mb = s_.masterBars[size_t(bp.bar)];
@@ -373,6 +384,7 @@ private:
 
     const Score& s_;
     Sequence& q_;
+    const std::vector<BarPlay>* custom_ = nullptr;
     int endTick_ = 0;
     bool wheelMoved_ = false;
 };
@@ -462,9 +474,9 @@ float Velocity(const Note& n) {
     return std::clamp(v, 0.05f, 1.0f);
 }
 
-Sequence BuildSequence(const Score& score) {
+Sequence BuildSequence(const Score& score, const std::vector<BarPlay>* order) {
     Sequence seq;
-    Builder(score, seq).Build();
+    Builder(score, seq, order).Build();
     return seq;
 }
 

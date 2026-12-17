@@ -376,10 +376,32 @@ void App::RequestClose() {
 
 // --- playing ---
 
+// wantedOrder is the bars to play on their own: the selection, in written
+// order, when the song never plays them in a row (two endings, say);
+// otherwise none, and the whole song is played.
+std::vector<BarPlay> App::wantedOrder() const {
+    if (!vs_.hasSelection || vs_.selTo <= vs_.selFrom) return {};
+    int barA = barOfTick(vs_.selFrom), barB = barOfTick(vs_.selTo - 1);
+    const auto& order = songOrder_;
+    for (size_t pb = 0; pb < order.size(); pb++) {
+        if (order[pb].bar != barB) continue;
+        for (size_t pa = pb + 1; pa-- > 0;) {
+            int bar = order[pa].bar;
+            if (bar < barA || bar > barB) break;
+            if (bar == barA) return {};
+        }
+    }
+    std::vector<BarPlay> out;
+    for (int b = barA; b <= barB; b++) out.push_back({b, 0, 0});
+    return out;
+}
+
 void App::loadSequence(bool keepPlace) {
     double pos = player_.Position();
     bool playing = player_.Playing();
-    seq_ = BuildSequence(score_);
+    songOrder_ = PlayOrder(score_);
+    selOrder_ = wantedOrder();
+    seq_ = BuildSequence(score_, selOrder_.empty() ? nullptr : &selOrder_);
     player_.Load(seq_);
     applyMix();
     player_.SetTranspose(transpose_);
@@ -420,22 +442,78 @@ double App::secOfTick(int tick) const {
 
 void App::seekTick(int tick) { player_.Seek(secOfTick(tick)); }
 
-void App::applyRange() {
-    if (!loaded_) return;
-    if (vs_.hasSelection && vs_.selTo > vs_.selFrom) {
-        int barA = barOfTick(vs_.selFrom), barB = barOfTick(vs_.selTo - 1);
-        int playA = seq_.FirstPlayOf(barA, 0);
-        int playB = playA >= 0 ? seq_.FirstPlayOf(barB, playA) : -1;
-        if (playA >= 0 && playB >= 0) {
-            double a = seq_.SecOf(playA, vs_.selFrom - score_.masterBars[size_t(barA)].start);
-            double b = seq_.SecOf(playB, vs_.selTo - score_.masterBars[size_t(barB)].start);
-            if (b > a) {
-                player_.SetRange(a, b, loop_);
-                return;
+// selectionSpan finds when the selection plays: a run of plays from bar
+// A to bar B that stays inside A..B (so a repeat or jump in between
+// doesn't drag other bars in), preferring the run the playhead is in.
+// Falls back to bar A's first play and the next play of B after it.
+bool App::selectionSpan(double& a, double& b) const {
+    if (!vs_.hasSelection || vs_.selTo <= vs_.selFrom) return false;
+    int barA = barOfTick(vs_.selFrom), barB = barOfTick(vs_.selTo - 1);
+    int offA = vs_.selFrom - score_.masterBars[size_t(barA)].start;
+    int offB = vs_.selTo - score_.masterBars[size_t(barB)].start;
+    double pos = player_.Position();
+    std::vector<std::pair<double, double>> runs;
+    const int n = int(seq_.plays.size());
+    for (int pb = 0; pb < n; pb++) {
+        if (seq_.plays[size_t(pb)].bar != barB) continue;
+        for (int pa = pb; pa >= 0; pa--) {
+            int bar = seq_.plays[size_t(pa)].bar;
+            if (bar < barA || bar > barB) break;
+            if (bar == barA) {
+                double x = seq_.SecOf(pa, offA), y = seq_.SecOf(pb, offB);
+                if (y > x) runs.push_back({x, y});
+                break;
             }
         }
     }
-    player_.SetRange(0, 0, loop_);
+    for (const auto& r : runs)
+        if (pos >= r.first - 1e-6 && pos < r.second) {
+            a = r.first, b = r.second;
+            return true;
+        }
+    if (!runs.empty()) {
+        a = runs[0].first, b = runs[0].second;
+        return true;
+    }
+    int playA = seq_.FirstPlayOf(barA, 0);
+    int playB = playA >= 0 ? seq_.FirstPlayOf(barB, playA) : -1;
+    if (playA < 0 || playB < 0) return false;
+    a = seq_.SecOf(playA, offA), b = seq_.SecOf(playB, offB);
+    return b > a;
+}
+
+// selectionStart is where playing starts again: the selection's start, or
+// the song's.
+double App::selectionStart() const {
+    double a = 0, b = 0;
+    return selectionSpan(a, b) ? a : 0;
+}
+
+void App::applyRange() {
+    if (!loaded_) return;
+    // A selection the song doesn't play in a row gets a sequence of its own.
+    auto want = wantedOrder();
+    auto bars = [](const std::vector<BarPlay>& o) {
+        std::vector<int> b;
+        for (const auto& p : o) b.push_back(p.bar);
+        return b;
+    };
+    if (bars(want) != bars(selOrder_)) {
+        bool playing = player_.Playing();
+        selOrder_ = want;
+        seq_ = BuildSequence(score_, selOrder_.empty() ? nullptr : &selOrder_);
+        player_.Load(seq_);
+        applyMix();
+        player_.SetTranspose(transpose_);
+        player_.SetSpeed(speed_);
+        double a = 0, b = 0;
+        player_.SetRange(0, 0, loop_);
+        player_.Seek(selectionSpan(a, b) ? a : 0);
+        if (playing) player_.Play();
+    }
+    double a = 0, b = 0;
+    if (selectionSpan(a, b)) player_.SetRange(a, b, loop_);
+    else player_.SetRange(0, 0, loop_);
 }
 
 void App::togglePlay() {
@@ -444,18 +522,15 @@ void App::togglePlay() {
         player_.Pause();
         return;
     }
-    if (vs_.hasSelection) {
-        double a = secOfTick(vs_.selFrom);
-        int barB = barOfTick(vs_.selTo - 1);
+    double a = 0, b = 0;
+    if (selectionSpan(a, b)) {
         double pos = player_.Position();
-        int playB = seq_.FirstPlayOf(barB, std::max(0, seq_.FirstPlayOf(barOfTick(vs_.selFrom), 0)));
-        double b = playB >= 0 ? seq_.SecOf(playB, vs_.selTo - score_.masterBars[size_t(barB)].start) : seq_.length;
         if (pos < a - 1e-6 || pos >= b - 1e-3) player_.Seek(a);
     } else if (player_.Position() >= seq_.length - 0.01) {
         player_.Seek(0);
     }
     lastLoops_ = 0;
-    if (rampOn_) {
+    if (rampOn_ && loop_) {
         speed_ = rampStart_;
         player_.SetSpeed(speed_);
     }
@@ -464,7 +539,7 @@ void App::togglePlay() {
 
 void App::stop() {
     player_.Pause();
-    player_.Seek(vs_.hasSelection ? secOfTick(vs_.selFrom) : 0);
+    player_.Seek(selectionStart());
     followSystem_ = -1;
     if (!vs_.hasSelection) wantScrollY_ = 0;
 }
@@ -847,7 +922,7 @@ void App::toolbar() {
     if (iconButton("##save", Icon::Save, false, "Save as .gp (Ctrl+S)", loaded_ && modified())) save();
     group(300);
     if (iconButton("##start", Icon::Start, false, "To the start (Home)", loaded_)) {
-        player_.Seek(vs_.hasSelection ? secOfTick(vs_.selFrom) : 0);
+        player_.Seek(selectionStart());
         wantScrollY_ = vs_.hasSelection ? -1.0f : 0.0f;
     }
     ImGui::SameLine();
@@ -1756,7 +1831,7 @@ void App::keys() {
     }
     if (pressed(ImGuiKey_Space)) togglePlay();
     if (pressed(ImGuiKey_Home) && !ctrl) {
-        player_.Seek(vs_.hasSelection ? secOfTick(vs_.selFrom) : 0);
+        player_.Seek(selectionStart());
         if (!vs_.hasSelection) wantScrollY_ = 0;
     }
     if (pressed(ImGuiKey_Escape)) {
