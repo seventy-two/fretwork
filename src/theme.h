@@ -1,0 +1,36 @@
+// Colours: light, dark and OLED (true black), with kitchensink's purple.
+#pragma once
+
+#include "imgui.h"
+
+namespace fw {
+
+enum class Theme { Dark, Light, Oled };
+
+struct Palette {
+    ImVec4 bg;       // the window
+    ImVec4 card;     // panels, the score's paper in light mode
+    ImVec4 border;
+    ImVec4 text, muted;
+    ImVec4 accent, accentText;
+    ImVec4 hover, frame;
+    ImVec4 paper;    // behind the score
+    ImVec4 staff;    // staff lines and bar lines
+    ImVec4 ink;      // notes, numbers
+    ImVec4 select;   // the selection, translucent
+    ImVec4 warn;
+};
+
+const Palette& PaletteOf(Theme t);
+const char* ThemeName(Theme t);
+Theme ThemeFromName(const char* name);
+Theme NextTheme(Theme t);
+
+// ApplyStyle sets ImGui's style for a theme at a UI scale.
+void ApplyStyle(Theme t, float scale);
+
+inline ImU32 U32(const ImVec4& c, float alpha = 1) {
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(c.x, c.y, c.z, c.w * alpha));
+}
+
+}  // namespace fw

@@ -1,0 +1,1870 @@
+#include "app.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+
+#include "gp.h"
+#include "gpwrite.h"
+#include "imgui_internal.h"
+
+// The Bravura music font, from bravura_data.cpp.
+extern const unsigned char kBravura[];
+extern const size_t kBravuraSize;
+
+namespace fw {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr float kTitleH = 36, kToolbarH = 46, kStatusH = 26, kMixerW = 330;
+// Score fonts are baked large and drawn smaller, so zooming stays sharp.
+constexpr float kScoreFontBake = 26, kMusicBake = 170;
+
+std::string u8(const fs::path& p) {
+    auto s = p.u8string();
+    return std::string(s.begin(), s.end());
+}
+
+bool readFile(const std::string& path, std::vector<uint8_t>& out) {
+    std::ifstream in(fs::u8path(path), std::ios::binary);
+    if (!in) return false;
+    out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    return true;
+}
+
+bool writeFile(const std::string& path, const std::vector<uint8_t>& data) {
+    std::string tmp = path + ".fretwork-tmp";
+    {
+        std::ofstream out(fs::u8path(tmp), std::ios::binary);
+        out.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+        if (!out) return false;
+    }
+    std::error_code ec;
+    fs::rename(fs::u8path(tmp), fs::u8path(path), ec);
+    return !ec;
+}
+
+std::string clock(double sec) {
+    if (sec < 0) sec = 0;
+    int s = int(sec);
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%d:%02d", s / 60, s % 60);
+    return buf;
+}
+
+std::string lowerExt(const std::string& path) {
+    std::string e = u8(fs::u8path(path).extension());
+    for (auto& c : e) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return e;
+}
+
+const char* noteName(int pitch) {
+    static const char* names[] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+    return names[((pitch % 12) + 12) % 12];
+}
+
+std::string tuningText(const Staff& st) {
+    std::string out;
+    for (auto it = st.tuning.rbegin(); it != st.tuning.rend(); ++it) out += std::string(out.empty() ? "" : " ") + noteName(*it);
+    return out;
+}
+
+const char* instrumentName(int program) {
+    static const char* names[] = {
+        "Acoustic Grand Piano", "Bright Piano", "Electric Grand", "Honky-tonk", "Electric Piano 1", "Electric Piano 2",
+        "Harpsichord", "Clavinet", "Celesta", "Glockenspiel", "Music Box", "Vibraphone", "Marimba", "Xylophone",
+        "Tubular Bells", "Dulcimer", "Drawbar Organ", "Percussive Organ", "Rock Organ", "Church Organ", "Reed Organ",
+        "Accordion", "Harmonica", "Tango Accordion", "Nylon Guitar", "Steel Guitar", "Jazz Guitar", "Clean Guitar",
+        "Muted Guitar", "Overdriven Guitar", "Distortion Guitar", "Guitar Harmonics", "Acoustic Bass", "Fingered Bass",
+        "Picked Bass", "Fretless Bass", "Slap Bass 1", "Slap Bass 2", "Synth Bass 1", "Synth Bass 2", "Violin", "Viola",
+        "Cello", "Contrabass", "Tremolo Strings", "Pizzicato Strings", "Harp", "Timpani", "Strings", "Slow Strings",
+        "Synth Strings 1", "Synth Strings 2", "Choir Aahs", "Voice Oohs", "Synth Voice", "Orchestra Hit", "Trumpet",
+        "Trombone", "Tuba", "Muted Trumpet", "French Horn", "Brass Section", "Synth Brass 1", "Synth Brass 2",
+        "Soprano Sax", "Alto Sax", "Tenor Sax", "Baritone Sax", "Oboe", "English Horn", "Bassoon", "Clarinet", "Piccolo",
+        "Flute", "Recorder", "Pan Flute", "Blown Bottle", "Shakuhachi", "Whistle", "Ocarina", "Square Lead", "Saw Lead",
+        "Calliope Lead", "Chiff Lead", "Charang", "Voice Lead", "Fifths Lead", "Bass Lead", "New Age Pad", "Warm Pad",
+        "Polysynth", "Choir Pad", "Bowed Pad", "Metallic Pad", "Halo Pad", "Sweep Pad", "Rain", "Soundtrack", "Crystal",
+        "Atmosphere", "Brightness", "Goblins", "Echoes", "Sci-fi", "Sitar", "Banjo", "Shamisen", "Koto", "Kalimba",
+        "Bagpipe", "Fiddle", "Shanai", "Tinkle Bell", "Agogo", "Steel Drums", "Woodblock", "Taiko Drum", "Melodic Tom",
+        "Synth Drum", "Reverse Cymbal", "Fret Noise", "Breath Noise", "Seashore", "Bird Tweet", "Telephone",
+        "Helicopter", "Applause", "Gunshot"};
+    return program >= 0 && program < 128 ? names[program] : "";
+}
+
+ImVec4 trackColour(const Track& t) {
+    return ImVec4(float(t.color >> 16 & 255) / 255.0f, float(t.color >> 8 & 255) / 255.0f, float(t.color & 255) / 255.0f, 1);
+}
+
+}  // namespace
+
+App::App(Platform* p) : plat_(p) {
+    statePath_ = u8(fs::u8path(plat_->ConfigDir()) / "state.json");
+    state_ = LoadState(statePath_);
+    std::string err;
+    const auto& sf = plat_->SoundFont();
+    if (plat_->Audio()) {
+        audio_ = player_.Open(sf.data(), sf.size(), err);
+        if (!audio_) message("No sound: " + err, true);
+    } else {
+        player_.OpenOffline(sf.data(), sf.size());
+    }
+    player_.SetClick(state_.metronome);
+    player_.SetCountIn(state_.countIn);
+    player_.SetMasterVolume(state_.masterVolume);
+    auto dirs = plat_->LibraryDirs();
+    scan_ = std::async(std::launch::async, [dirs] { return ScanTabs(dirs); });
+    setTitle();
+}
+
+App::~App() {
+    storeFileState();
+    SaveSettings();
+}
+
+void App::SaveSettings() {
+    storeFileState();
+    SaveState(state_, statePath_);
+}
+
+void App::SetScale(float s) {
+    if (s <= 0) s = 1;
+    if (std::fabs(s - scale_) > 0.001f) {
+        scale_ = s;
+        fontsDirty_ = true;
+        layoutDirty_ = true;
+    }
+}
+
+void App::ReloadFonts() {
+    ImGuiIO& io = ImGui::GetIO();
+    io.Fonts->Clear();
+    ImFontConfig cfg;
+    cfg.OversampleH = 2;
+    cfg.OversampleV = 1;
+    static const ImWchar ranges[] = {0x0020, 0x00FF, 0x0100, 0x024F, 0x0370, 0x03FF, 0x0400, 0x04FF, 0x2000, 0x206F,
+                                     0x2190, 0x21FF, 0x2200, 0x22FF, 0x2669, 0x266F, 0};
+    std::string regular = plat_->FontFile(false), bold = plat_->FontFile(true);
+    auto load = [&](const std::string& file, float size) -> ImFont* {
+        ImFont* f = nullptr;
+        if (!file.empty() && fs::exists(fs::u8path(file))) f = io.Fonts->AddFontFromFileTTF(file.c_str(), size, &cfg, ranges);
+        if (!f) {
+            ImFontConfig d;
+            d.SizePixels = size;
+            f = io.Fonts->AddFontDefault(&d);
+        }
+        return f;
+    };
+    ui_ = load(regular, std::round(15 * scale_));
+    bold_ = load(bold.empty() ? regular : bold, std::round(15 * scale_));
+    title_ = load(bold.empty() ? regular : bold, std::round(24 * scale_));
+    scoreFont_ = load(regular, kScoreFontBake * std::max(1.0f, scale_));
+    scoreBold_ = load(bold.empty() ? regular : bold, kScoreFontBake * std::max(1.0f, scale_));
+    ImFontConfig mc;
+    mc.FontDataOwnedByAtlas = false;
+    mc.OversampleH = 1;
+    mc.OversampleV = 1;
+    static const ImWchar musicRanges[] = {0xE030, 0xE0FF, 0xE1D0, 0xE1EF, 0xE220, 0xE26F, 0xE4A0, 0xE4FF,
+                                          0xE520, 0xE54F, 0xE566, 0xE567, 0xE610, 0xE62F, 0};
+    music_ = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(kBravura), int(kBravuraSize), kMusicBake, &mc,
+                                            musicRanges);
+    io.Fonts->Build();
+    io.FontDefault = ui_;
+    fontsDirty_ = false;
+    appliedScale_ = 0;  // restyle at the new scale
+}
+
+bool App::InCaption(float x, float y) const {
+    return y < captionH_ && x < captionButtonsX_ && !ImGui::IsAnyItemHovered();
+}
+
+bool App::Animating() const {
+    return player_.Playing() || dragging_ || (now_ - toastAt_ < 4.5) || (scan_.valid() && !scanned_);
+}
+
+void App::message(const std::string& text, bool error) {
+    toast_ = text;
+    toastError_ = error;
+    toastAt_ = now_;
+}
+
+void App::setTitle() {
+    std::string t = "Fretwork";
+    if (loaded_) {
+        std::string name = score_.title.empty() ? u8(fs::u8path(path_).stem()) : score_.title;
+        if (!score_.artist.empty()) name = score_.artist + " \xE2\x80\x93 " + name;
+        t = (modified() ? "\xE2\x80\xA2 " : "") + name + " \xE2\x80\x94 Fretwork";
+    }
+    plat_->SetTitle(t);
+}
+
+// --- opening and saving ---
+
+bool App::Open(const std::string& path, const StartAt& at) {
+    if (loaded_ && modified()) {
+        after_ = After::Open;
+        afterPath_ = path;
+        savePromptRequested_ = true;
+        return false;
+    }
+    std::vector<uint8_t> bytes;
+    if (!readFile(path, bytes)) {
+        message("Couldn't read " + u8(fs::u8path(path).filename()), true);
+        return false;
+    }
+    Score s;
+    try {
+        s = LoadScore(bytes);
+    } catch (const std::exception& e) {
+        message(u8(fs::u8path(path).filename()) + ": " + e.what(), true);
+        return false;
+    }
+    if (s.tracks.empty() || s.masterBars.empty()) {
+        message(u8(fs::u8path(path).filename()) + " has no music in it", true);
+        return false;
+    }
+    storeFileState();
+    player_.Pause();
+    score_ = std::move(s);
+    bytes_ = std::move(bytes);
+    path_ = path;
+    loaded_ = true;
+    hist_.Clear();
+    savedVersion_ = hist_.Version();
+    caret_ = Caret();
+    editMode_ = false;
+    vs_ = ViewState();
+    vs_.badBars = BadBars(score_);
+    state_.Touch(path_);
+    restoreFileState(at);
+    loadSequence(false);
+    layoutDirty_ = true;
+    setTitle();
+    SaveSettings();
+    return true;
+}
+
+void App::Drop(const std::vector<std::string>& paths) {
+    for (const auto& p : paths)
+        if (IsTabFile(p)) {
+            Open(p);
+            return;
+        }
+    if (!paths.empty()) message("That isn't a Guitar Pro file", true);
+}
+
+void App::defaultTracks() {
+    view_.tracks.clear();
+    const Track& t = score_.tracks[0];
+    ViewTrack v;
+    v.track = 0;
+    v.standard = t.Percussion() || t.Main().tuning.empty() || (t.Main().showStandard && !t.Main().showTab);
+    v.tab = !v.standard || t.Main().showTab;
+    if (t.Main().showStandard && t.Main().showTab) v.standard = v.tab = true;
+    view_.tracks.push_back(v);
+}
+
+void App::restoreFileState(const StartAt& at) {
+    auto it = state_.files.find(path_);
+    view_ = it != state_.files.end() ? it->second : FileState();
+    // Drop tracks the file no longer has.
+    view_.tracks.erase(std::remove_if(view_.tracks.begin(), view_.tracks.end(),
+                                      [&](const ViewTrack& v) { return v.track < 0 || v.track >= int(score_.tracks.size()); }),
+                       view_.tracks.end());
+    if (view_.tracks.empty()) defaultTracks();
+    speed_ = view_.speed;
+    player_.SetSpeed(speed_);
+    loop_ = view_.looping;
+    vs_.hasSelection = view_.hasLoop && view_.loopTo > view_.loopFrom;
+    vs_.selFrom = view_.loopFrom;
+    vs_.selTo = view_.loopTo;
+    int total = score_.masterBars.back().start + score_.masterBars.back().Duration();
+    if (vs_.selTo > total) vs_.hasSelection = false;
+    wantScrollY_ = view_.scroll;
+    caret_.track = view_.tracks[0].track;
+    if (at.loopFrom > 0 && at.loopTo >= at.loopFrom && at.loopTo <= score_.Bars()) {
+        const auto& a = score_.masterBars[size_t(at.loopFrom - 1)];
+        const auto& b = score_.masterBars[size_t(at.loopTo - 1)];
+        setSelection(a.start, b.start + b.Duration());
+        loop_ = true;
+    }
+    if (at.bar > 0 && at.bar <= score_.Bars()) {
+        caret_.bar = at.bar - 1;
+        wantScrollY_ = -1;
+        followSystem_ = -2;  // scroll to it once laid out
+    }
+}
+
+void App::storeFileState() {
+    if (!loaded_) return;
+    view_.speed = speed_;
+    view_.looping = loop_;
+    view_.hasLoop = vs_.hasSelection;
+    view_.loopFrom = vs_.selFrom;
+    view_.loopTo = vs_.selTo;
+    view_.scroll = scoreScrollY_;
+    view_.used = state_.files[path_].used;
+    state_.files[path_] = view_;
+}
+
+std::string App::savePath() const {
+    fs::path p = fs::u8path(path_);
+    if (lowerExt(path_) == ".gp") return path_;
+    fs::path out = p;
+    out.replace_extension(".gp");
+    std::error_code ec;
+    if (fs::exists(out, ec)) out = p.parent_path() / fs::u8path(u8(p.stem()) + " (edited).gp");
+    return u8(out);
+}
+
+bool App::save() {
+    if (!loaded_) return false;
+    std::string out = savePath();
+    std::vector<uint8_t> data = WriteGp(score_, &bytes_);
+    if (data.empty()) {
+        message("Couldn't write the file", true);
+        return false;
+    }
+    std::error_code ec;
+    // The first save over a .gp keeps the original beside it.
+    if (out == path_) {
+        std::string bak = path_ + ".bak";
+        if (!fs::exists(fs::u8path(bak), ec)) fs::copy_file(fs::u8path(path_), fs::u8path(bak), ec);
+    }
+    if (!writeFile(out, data)) {
+        message("Couldn't save " + u8(fs::u8path(out).filename()), true);
+        return false;
+    }
+    bool moved = out != path_;
+    if (moved) {
+        // From now on this is the file: carry the view over to it.
+        storeFileState();
+        state_.files[out] = state_.files[path_];
+        path_ = out;
+        state_.Touch(path_);
+    }
+    bytes_ = data;
+    savedVersion_ = hist_.Version();
+    message("Saved " + u8(fs::u8path(out).filename()));
+    setTitle();
+    return true;
+}
+
+void App::RequestClose() {
+    if (loaded_ && modified()) {
+        after_ = After::Quit;
+        savePromptRequested_ = true;
+        return;
+    }
+    SaveSettings();
+    plat_->Quit();
+}
+
+// --- playing ---
+
+void App::loadSequence(bool keepPlace) {
+    double pos = player_.Position();
+    bool playing = player_.Playing();
+    seq_ = BuildSequence(score_);
+    player_.Load(seq_);
+    applyMix();
+    player_.SetTranspose(transpose_);
+    player_.SetSpeed(speed_);
+    applyRange();
+    if (keepPlace) {
+        player_.Seek(std::min(pos, seq_.length));
+        if (playing) player_.Play();
+    } else if (vs_.hasSelection) {
+        player_.Seek(secOfTick(vs_.selFrom));
+    } else if (caret_.bar > 0) {
+        seekTick(score_.masterBars[size_t(caret_.bar)].start);
+    }
+}
+
+void App::applyMix() {
+    for (size_t t = 0; t < score_.tracks.size(); t++) {
+        auto it = view_.mix.find(int(t));
+        player_.SetMix(int(t), it != view_.mix.end() ? it->second : Mix());
+    }
+}
+
+int App::barOfTick(int tick) const {
+    const auto& mbs = score_.masterBars;
+    auto it = std::upper_bound(mbs.begin(), mbs.end(), tick, [](int t, const MasterBar& m) { return t < m.start; });
+    return std::max(0, int(it - mbs.begin()) - 1);
+}
+
+double App::secOfTick(int tick) const {
+    if (seq_.plays.empty()) return 0;
+    int bar = barOfTick(tick);
+    int from = std::max(0, seq_.PlayAt(player_.Position()));
+    int play = seq_.FirstPlayOf(bar, vs_.hasSelection ? 0 : from);
+    if (play < 0) play = seq_.FirstPlayOf(bar, 0);
+    if (play < 0) return 0;
+    return seq_.SecOf(play, tick - score_.masterBars[size_t(bar)].start);
+}
+
+void App::seekTick(int tick) { player_.Seek(secOfTick(tick)); }
+
+void App::applyRange() {
+    if (!loaded_) return;
+    if (vs_.hasSelection && vs_.selTo > vs_.selFrom) {
+        int barA = barOfTick(vs_.selFrom), barB = barOfTick(vs_.selTo - 1);
+        int playA = seq_.FirstPlayOf(barA, 0);
+        int playB = playA >= 0 ? seq_.FirstPlayOf(barB, playA) : -1;
+        if (playA >= 0 && playB >= 0) {
+            double a = seq_.SecOf(playA, vs_.selFrom - score_.masterBars[size_t(barA)].start);
+            double b = seq_.SecOf(playB, vs_.selTo - score_.masterBars[size_t(barB)].start);
+            if (b > a) {
+                player_.SetRange(a, b, loop_);
+                return;
+            }
+        }
+    }
+    player_.SetRange(0, 0, loop_);
+}
+
+void App::togglePlay() {
+    if (!loaded_) return;
+    if (player_.Playing()) {
+        player_.Pause();
+        return;
+    }
+    if (vs_.hasSelection) {
+        double a = secOfTick(vs_.selFrom);
+        int barB = barOfTick(vs_.selTo - 1);
+        double pos = player_.Position();
+        int playB = seq_.FirstPlayOf(barB, std::max(0, seq_.FirstPlayOf(barOfTick(vs_.selFrom), 0)));
+        double b = playB >= 0 ? seq_.SecOf(playB, vs_.selTo - score_.masterBars[size_t(barB)].start) : seq_.length;
+        if (pos < a - 1e-6 || pos >= b - 1e-3) player_.Seek(a);
+    } else if (player_.Position() >= seq_.length - 0.01) {
+        player_.Seek(0);
+    }
+    lastLoops_ = 0;
+    if (rampOn_) {
+        speed_ = rampStart_;
+        player_.SetSpeed(speed_);
+    }
+    player_.Play();
+}
+
+void App::stop() {
+    player_.Pause();
+    player_.Seek(vs_.hasSelection ? secOfTick(vs_.selFrom) : 0);
+    followSystem_ = -1;
+    if (!vs_.hasSelection) wantScrollY_ = 0;
+}
+
+void App::speedRamp() {
+    if (!rampOn_ || !player_.Playing()) return;
+    int loops = player_.Loops();
+    if (loops != lastLoops_) {
+        lastLoops_ = loops;
+        speed_ = std::min(rampTarget_, speed_ + rampStep_);
+        player_.SetSpeed(speed_);
+    }
+}
+
+void App::Advance(double dt) {
+    if (audio_) return;
+    unsigned frames = unsigned(std::min(dt, 0.25) * Player::kRate);
+    static std::vector<float> buf;
+    buf.resize(size_t(frames) * 2);
+    if (frames) player_.Render(buf.data(), frames);
+}
+
+// --- selection and view ---
+
+void App::setSelection(int from, int to) {
+    if (to <= from) {
+        clearSelection();
+        return;
+    }
+    vs_.hasSelection = true;
+    vs_.selFrom = from;
+    vs_.selTo = to;
+    applyRange();
+}
+
+void App::clearSelection() {
+    vs_.hasSelection = false;
+    applyRange();
+}
+
+void App::relayout(float width) {
+    LayoutOptions o;
+    o.tracks = view_.tracks;
+    o.width = width;
+    o.scale = state_.zoom * scale_;
+    o.horizontal = view_.horizontal;
+    layout_ = LayoutScore(score_, o);
+    layoutWidth_ = width;
+    layoutZoom_ = state_.zoom;
+    layoutDirty_ = false;
+}
+
+float App::headerHeight() const {
+    if (view_.horizontal) return 10 * scale_;
+    float k = state_.zoom * scale_;
+    float h = 22 * k;
+    h += 34 * k;  // title
+    if (!score_.subtitle.empty()) h += 20 * k;
+    if (!score_.artist.empty() || !score_.album.empty()) h += 22 * k;
+    h += 26 * k;  // credits and tuning
+    return h + 10 * k;
+}
+
+void App::ensureVisible(int bar, bool center) {
+    int si = layout_.SystemOf(bar);
+    if (si < 0) return;
+    const System& sys = layout_.systems[size_t(si)];
+    float top = headerHeight() + sys.y, bottom = top + sys.height;
+    if (view_.horizontal) {
+        const BarBox* b = layout_.Box(bar);
+        if (!b) return;
+        if (b->x < scoreScrollX_ || b->x + b->w > scoreScrollX_ + scoreViewW_ || center)
+            wantScrollX_ = std::max(0.0f, b->x - scoreViewW_ * 0.2f);
+        return;
+    }
+    if (top < scoreScrollY_ || bottom > scoreScrollY_ + scoreViewH_ || center)
+        wantScrollY_ = std::max(0.0f, top - std::min(scoreViewH_ * 0.15f, 60 * scale_));
+}
+
+// --- editing ---
+
+bool App::edit(const std::function<bool()>& op) {
+    hist_.Before(score_, caret_);
+    bool ok = op();
+    hist_.Commit(ok, caret_);
+    if (ok) afterEdit();
+    return ok;
+}
+
+void App::afterEdit() {
+    vs_.badBars = BadBars(score_);
+    layoutDirty_ = true;
+    loadSequence(true);
+    setTitle();
+}
+
+// --- the frame ---
+
+void App::Frame() {
+    now_ = ImGui::GetTime();
+    if (appliedTheme_ != state_.theme || appliedScale_ != scale_) {
+        ApplyStyle(state_.theme, scale_);
+        appliedTheme_ = state_.theme;
+        appliedScale_ = scale_;
+    }
+    if (scan_.valid() && !scanned_ && scan_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        files_ = scan_.get();
+        scanned_ = true;
+    }
+    speedRamp();
+    keys();
+
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->Pos);
+    ImGui::SetNextWindowSize(vp->Size);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+    ImGui::Begin("Fretwork", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar(2);
+    titleBar();
+    toolbar();
+    float bodyH = ImGui::GetContentRegionAvail().y - kStatusH * scale_;
+    float mixerW = state_.mixerOpen && loaded_ ? kMixerW * scale_ : 0;
+    ImVec2 scoreSize(ImGui::GetContentRegionAvail().x - mixerW, bodyH);
+    if (loaded_) scoreView(scoreSize);
+    else emptyState(scoreSize);
+    if (mixerW > 0) {
+        ImGui::SameLine(0, 0);
+        mixer(ImVec2(mixerW, bodyH));
+    }
+    statusBar();
+    ImGui::End();
+
+    if (openRequested_) {
+        ImGui::OpenPopup("Open a tab");
+        openRequested_ = false;
+        query_.clear();
+        openSel_ = 0;
+    }
+    openDialog();
+    if (savePromptRequested_) {
+        ImGui::OpenPopup("Save changes?");
+        savePromptRequested_ = false;
+    }
+    savePrompt();
+    if (helpRequested_) {
+        ImGui::OpenPopup("Keyboard");
+        helpRequested_ = false;
+    }
+    helpSheet();
+    toast();
+}
+
+// --- title bar ---
+
+void App::titleBar() {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_, h = kTitleH * k;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 o = ImGui::GetCursorScreenPos();
+    float w = ImGui::GetContentRegionAvail().x;
+    captionH_ = h;
+    // The mark: three strings and a fret.
+    ImVec2 m(o.x + 18 * k, o.y + h / 2);
+    for (int i = -1; i <= 1; i++) dl->AddLine(ImVec2(m.x - 7 * k, m.y + i * 4.5f * k), ImVec2(m.x + 7 * k, m.y + i * 4.5f * k), U32(p.accent), 1.6f * k);
+    dl->AddLine(ImVec2(m.x + 2 * k, m.y - 8 * k), ImVec2(m.x + 2 * k, m.y + 8 * k), U32(p.accent), 2.2f * k);
+    ImGui::PushFont(bold_);
+    std::string title = "Fretwork";
+    dl->AddText(ImVec2(o.x + 34 * k, o.y + (h - ImGui::GetFontSize()) / 2), U32(p.text), title.c_str());
+    float x = o.x + 34 * k + ImGui::CalcTextSize(title.c_str()).x + 14 * k;
+    ImGui::PopFont();
+    if (loaded_) {
+        std::string name = score_.title.empty() ? u8(fs::u8path(path_).stem()) : score_.title;
+        if (!score_.artist.empty()) name = score_.artist + "  \xC2\xB7  " + name;
+        if (modified()) name += "  \xE2\x80\xA2";
+        dl->AddText(ImVec2(x, o.y + (h - ImGui::GetFontSize()) / 2), U32(p.muted), name.c_str());
+    }
+    // Window buttons.
+    float bw = 46 * k;
+    captionButtonsX_ = w - bw * 3;
+    ImGui::SetCursorScreenPos(ImVec2(o.x + w - bw * 3, o.y));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0);
+    auto winButton = [&](const char* id, Icon icon, bool danger) {
+        ImVec2 at = ImGui::GetCursorScreenPos();
+        bool clicked = ImGui::InvisibleButton(id, ImVec2(bw, h));
+        bool hov = ImGui::IsItemHovered();
+        if (hov) dl->AddRectFilled(at, ImVec2(at.x + bw, at.y + h), danger ? IM_COL32(196, 43, 28, 255) : U32(p.hover));
+        drawIcon(dl, icon, ImVec2(at.x + bw / 2, at.y + h / 2), 10 * k, hov && danger ? IM_COL32_WHITE : U32(p.text));
+        ImGui::SameLine(0, 0);
+        return clicked;
+    };
+    if (winButton("##min", Icon::Minimise, false)) plat_->Minimise();
+    if (winButton("##max", plat_->Maximised() ? Icon::Restore : Icon::Maximise, false)) plat_->ToggleMaximise();
+    if (winButton("##close", Icon::Close, true)) RequestClose();
+    ImGui::PopStyleVar();
+    ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + h));
+    ImGui::Dummy(ImVec2(0, 0));
+}
+
+// --- toolbar ---
+
+void App::separator() {
+    ImGui::SameLine(0, 8 * scale_);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, p.y + 6 * scale_), ImVec2(p.x, p.y + 26 * scale_),
+                                        U32(PaletteOf(state_.theme).border), 1);
+    ImGui::Dummy(ImVec2(1, 1));
+    ImGui::SameLine(0, 8 * scale_);
+}
+
+void App::tooltip(const char* text) {
+    if (text && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8 * scale_, 6 * scale_));
+        ImGui::SetTooltip("%s", text);
+        ImGui::PopStyleVar();
+    }
+}
+
+bool App::iconButton(const char* id, Icon icon, bool active, const char* tip, bool enabled) {
+    const Palette& p = PaletteOf(state_.theme);
+    float s = 32 * scale_;
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    ImGui::BeginDisabled(!enabled);
+    bool clicked = ImGui::InvisibleButton(id, ImVec2(s, s));
+    bool hov = ImGui::IsItemHovered();
+    ImGui::EndDisabled();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (active) dl->AddRectFilled(at, ImVec2(at.x + s, at.y + s), U32(p.accent, 0.20f), 7 * scale_);
+    else if (hov && enabled) dl->AddRectFilled(at, ImVec2(at.x + s, at.y + s), U32(p.hover), 7 * scale_);
+    ImU32 col = !enabled ? U32(p.muted, 0.5f) : active ? U32(p.accent) : U32(p.text);
+    drawIcon(dl, icon, ImVec2(at.x + s / 2, at.y + s / 2), 8 * scale_, col);
+    tooltip(tip);
+    return clicked && enabled;
+}
+
+bool App::pill(const char* label, bool active, const char* tip) {
+    const Palette& p = PaletteOf(state_.theme);
+    ImGui::PushStyleColor(ImGuiCol_Button, active ? U32(p.accent, 0.20f) : U32(p.frame));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, active ? U32(p.accent, 0.28f) : U32(p.hover));
+    ImGui::PushStyleColor(ImGuiCol_Text, active ? p.accent : p.text);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10 * scale_, 7 * scale_));
+    bool clicked = ImGui::Button(label);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(3);
+    tooltip(tip);
+    return clicked;
+}
+
+void App::drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
+    const float t = std::max(1.3f, 1.5f * scale_);
+    auto L = [&](float x0, float y0, float x1, float y1) { dl->AddLine(ImVec2(c.x + x0 * s, c.y + y0 * s), ImVec2(c.x + x1 * s, c.y + y1 * s), col, t); };
+    switch (icon) {
+    case Icon::Open:
+        dl->AddRect(ImVec2(c.x - s, c.y - 0.55f * s), ImVec2(c.x + s, c.y + 0.8f * s), col, 2 * scale_, 0, t);
+        L(-1, -0.55f, -0.3f, -0.55f);
+        dl->AddLine(ImVec2(c.x - s, c.y - 0.55f * s), ImVec2(c.x - 0.6f * s, c.y - 0.9f * s), col, t);
+        dl->AddLine(ImVec2(c.x - 0.6f * s, c.y - 0.9f * s), ImVec2(c.x - 0.1f * s, c.y - 0.9f * s), col, t);
+        dl->AddLine(ImVec2(c.x - 0.1f * s, c.y - 0.9f * s), ImVec2(c.x + 0.2f * s, c.y - 0.55f * s), col, t);
+        break;
+    case Icon::Save:
+        dl->AddRect(ImVec2(c.x - 0.9f * s, c.y - 0.9f * s), ImVec2(c.x + 0.9f * s, c.y + 0.9f * s), col, 2 * scale_, 0, t);
+        dl->AddRect(ImVec2(c.x - 0.5f * s, c.y - 0.9f * s), ImVec2(c.x + 0.4f * s, c.y - 0.3f * s), col, 0, 0, t);
+        dl->AddRect(ImVec2(c.x - 0.5f * s, c.y + 0.2f * s), ImVec2(c.x + 0.5f * s, c.y + 0.9f * s), col, 0, 0, t);
+        break;
+    case Icon::Play:
+        dl->AddTriangleFilled(ImVec2(c.x - 0.6f * s, c.y - 0.9f * s), ImVec2(c.x + 0.9f * s, c.y), ImVec2(c.x - 0.6f * s, c.y + 0.9f * s), col);
+        break;
+    case Icon::Pause:
+        dl->AddRectFilled(ImVec2(c.x - 0.75f * s, c.y - 0.85f * s), ImVec2(c.x - 0.2f * s, c.y + 0.85f * s), col, 1.5f * scale_);
+        dl->AddRectFilled(ImVec2(c.x + 0.2f * s, c.y - 0.85f * s), ImVec2(c.x + 0.75f * s, c.y + 0.85f * s), col, 1.5f * scale_);
+        break;
+    case Icon::Stop: dl->AddRectFilled(ImVec2(c.x - 0.75f * s, c.y - 0.75f * s), ImVec2(c.x + 0.75f * s, c.y + 0.75f * s), col, 2 * scale_); break;
+    case Icon::Start:
+        dl->AddRectFilled(ImVec2(c.x - 0.9f * s, c.y - 0.8f * s), ImVec2(c.x - 0.6f * s, c.y + 0.8f * s), col);
+        dl->AddTriangleFilled(ImVec2(c.x + 0.8f * s, c.y - 0.8f * s), ImVec2(c.x - 0.5f * s, c.y), ImVec2(c.x + 0.8f * s, c.y + 0.8f * s), col);
+        break;
+    case Icon::Loop: {
+        dl->PathArcTo(c, 0.8f * s, -2.6f, 1.2f, 16);
+        dl->PathStroke(col, 0, t);
+        ImVec2 tip(c.x + 0.8f * s * std::cos(1.2f), c.y + 0.8f * s * std::sin(1.2f));
+        dl->AddTriangleFilled(ImVec2(tip.x - 0.55f * s, tip.y - 0.05f * s), ImVec2(tip.x + 0.25f * s, tip.y - 0.45f * s), ImVec2(tip.x + 0.25f * s, tip.y + 0.4f * s), col);
+        break;
+    }
+    case Icon::Metronome:
+        dl->AddTriangle(ImVec2(c.x - 0.75f * s, c.y + 0.9f * s), ImVec2(c.x + 0.75f * s, c.y + 0.9f * s), ImVec2(c.x, c.y - 0.95f * s), col, t);
+        L(0, 0.55f, 0.65f, -0.75f);
+        break;
+    case Icon::CountIn: {
+        for (int i = 0; i < 4; i++) dl->AddCircleFilled(ImVec2(c.x - 0.75f * s + i * 0.5f * s, c.y), 0.17f * s + (i == 0 ? 0.08f * s : 0), col);
+        break;
+    }
+    case Icon::Mixer:
+        for (int i = -1; i <= 1; i++) {
+            L(i * 0.6f, -0.9f, i * 0.6f, 0.9f);
+            float y = i == -1 ? 0.3f : i == 0 ? -0.4f : 0.1f;
+            dl->AddRectFilled(ImVec2(c.x + i * 0.6f * s - 0.25f * s, c.y + (y - 0.15f) * s), ImVec2(c.x + i * 0.6f * s + 0.25f * s, c.y + (y + 0.15f) * s), col, 1);
+        }
+        break;
+    case Icon::Tracks:
+        for (int i = 0; i < 3; i++) dl->AddRect(ImVec2(c.x - 0.9f * s, c.y - 0.9f * s + i * 0.65f * s), ImVec2(c.x + 0.9f * s, c.y - 0.5f * s + i * 0.65f * s), col, 1.5f * scale_, 0, t * 0.9f);
+        break;
+    case Icon::Page:
+        for (int i = 0; i < 3; i++) L(-0.9f, -0.7f + i * 0.7f, 0.9f, -0.7f + i * 0.7f);
+        break;
+    case Icon::Line:
+        L(-1, 0, 1, 0);
+        dl->AddTriangleFilled(ImVec2(c.x + 1.05f * s, c.y), ImVec2(c.x + 0.6f * s, c.y - 0.35f * s), ImVec2(c.x + 0.6f * s, c.y + 0.35f * s), col);
+        L(-1, -0.6f, -1, 0.6f);
+        break;
+    case Icon::Theme:
+        dl->AddCircle(c, 0.85f * s, col, 20, t);
+        dl->PathArcTo(c, 0.85f * s, -1.5708f, 1.5708f, 12);
+        dl->PathFillConvex(col);
+        break;
+    case Icon::Edit:
+        L(-0.8f, 0.8f, 0.6f, -0.6f);
+        L(-0.55f, 0.95f, 0.85f, -0.45f);
+        L(0.6f, -0.6f, 0.85f, -0.45f);
+        L(-0.8f, 0.8f, -0.9f, 1.0f);
+        break;
+    case Icon::Undo:
+    case Icon::Redo: {
+        float d = icon == Icon::Undo ? 1.0f : -1.0f;
+        dl->PathArcTo(ImVec2(c.x, c.y + 0.2f * s), 0.7f * s, icon == Icon::Undo ? -3.1f : -0.04f, icon == Icon::Undo ? 0.3f : 3.14f - 0.3f + 0.04f, 14);
+        dl->PathStroke(col, 0, t);
+        ImVec2 tip(c.x - d * 0.7f * s, c.y + 0.2f * s);
+        dl->AddTriangleFilled(ImVec2(tip.x - 0.4f * s, tip.y - 0.05f * s), ImVec2(tip.x + 0.4f * s, tip.y - 0.05f * s), ImVec2(tip.x, tip.y + 0.45f * s), col);
+        break;
+    }
+    case Icon::Help: dl->AddText(scoreBold_, 18 * scale_, ImVec2(c.x - 4 * scale_, c.y - 9 * scale_), col, "?"); break;
+    case Icon::Minimise: L(-0.6f, 0, 0.6f, 0); break;
+    case Icon::Maximise: dl->AddRect(ImVec2(c.x - 0.55f * s, c.y - 0.55f * s), ImVec2(c.x + 0.55f * s, c.y + 0.55f * s), col, 0, 0, 1); break;
+    case Icon::Restore:
+        dl->AddRect(ImVec2(c.x - 0.6f * s, c.y - 0.35f * s), ImVec2(c.x + 0.35f * s, c.y + 0.6f * s), col, 0, 0, 1);
+        L(-0.35f, -0.6f, 0.6f, -0.6f);
+        L(0.6f, -0.6f, 0.6f, 0.35f);
+        break;
+    case Icon::Close:
+        L(-0.55f, -0.55f, 0.55f, 0.55f);
+        L(-0.55f, 0.55f, 0.55f, -0.55f);
+        break;
+    case Icon::Speed: {
+        dl->PathArcTo(ImVec2(c.x, c.y + 0.3f * s), 0.9f * s, 3.14159f, 6.28318f, 16);
+        dl->PathStroke(col, 0, t);
+        L(0, 0.3f, 0.5f, -0.35f);
+        break;
+    }
+    }
+}
+
+void App::toolbar() {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_, h = kToolbarH * k;
+    ImVec2 o = ImGui::GetCursorScreenPos();
+    float w = ImGui::GetContentRegionAvail().x;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddLine(ImVec2(o.x, o.y + h - 1), ImVec2(o.x + w, o.y + h - 1), U32(p.border), 1);
+    ImGui::SetCursorScreenPos(ImVec2(o.x + 10 * k, o.y + (h - 32 * k) / 2));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4 * k, 4 * k));
+
+    if (iconButton("##open", Icon::Open, false, "Open a tab (Ctrl+O)")) openRequested_ = true;
+    ImGui::SameLine();
+    if (iconButton("##save", Icon::Save, false, "Save as .gp (Ctrl+S)", loaded_ && modified())) save();
+    separator();
+    if (iconButton("##start", Icon::Start, false, "To the start (Home)", loaded_)) {
+        player_.Seek(vs_.hasSelection ? secOfTick(vs_.selFrom) : 0);
+        wantScrollY_ = vs_.hasSelection ? -1 : 0;
+    }
+    ImGui::SameLine();
+    bool playing = player_.Playing();
+    if (iconButton("##play", playing ? Icon::Pause : Icon::Play, playing, playing ? "Pause (Space)" : "Play (Space)", loaded_)) togglePlay();
+    ImGui::SameLine();
+    if (iconButton("##stop", Icon::Stop, false, "Stop", loaded_)) stop();
+    ImGui::SameLine(0, 10 * k);
+    // Where we are.
+    {
+        double pos = player_.Position();
+        std::string where = "\xE2\x80\x94";
+        if (loaded_ && !seq_.plays.empty()) {
+            int play = std::clamp(seq_.PlayAt(pos), 0, int(seq_.plays.size()) - 1);
+            char buf[96];
+            std::snprintf(buf, sizeof buf, "Bar %d / %d   %s / %s", seq_.plays[size_t(play)].bar + 1, score_.Bars(),
+                          clock(pos).c_str(), clock(seq_.length).c_str());
+            where = buf;
+        }
+        ImGui::AlignTextToFramePadding();
+        ImVec2 at = ImGui::GetCursorScreenPos();
+        ImGui::PushFont(bold_);
+        float tw = ImGui::CalcTextSize("Bar 888 / 888   88:88 / 88:88").x;
+        dl->AddText(ImVec2(at.x, at.y + (32 * k - ImGui::GetFontSize()) / 2), U32(p.text), where.c_str());
+        ImGui::PopFont();
+        ImGui::Dummy(ImVec2(tw, 32 * k));
+    }
+    separator();
+    if (iconButton("##loop", Icon::Loop, loop_, vs_.hasSelection ? "Loop the selection (Ctrl+L)" : "Loop the song (Ctrl+L)", loaded_)) {
+        loop_ = !loop_;
+        applyRange();
+    }
+    ImGui::SameLine();
+    if (iconButton("##metro", Icon::Metronome, state_.metronome, "Metronome (M)")) {
+        state_.metronome = !state_.metronome;
+        player_.SetClick(state_.metronome);
+    }
+    ImGui::SameLine();
+    if (iconButton("##count", Icon::CountIn, state_.countIn, "Count in a bar first (C)")) {
+        state_.countIn = !state_.countIn;
+        player_.SetCountIn(state_.countIn);
+    }
+    ImGui::SameLine(0, 6 * k);
+    {
+        char buf[48];
+        std::snprintf(buf, sizeof buf, "%d%%%s##speed", int(std::lround(speed_ * 100)), rampOn_ ? " \xE2\x86\x97" : "");
+        if (pill(buf, std::fabs(speed_ - 1) > 0.001 || rampOn_, "Speed")) ImGui::OpenPopup("speed");
+        speedPopup();
+    }
+    ImGui::SameLine(0, 4 * k);
+    {
+        char buf[48];
+        std::snprintf(buf, sizeof buf, "%+d st##tr", transpose_);
+        if (transpose_ == 0) std::snprintf(buf, sizeof buf, "Pitch##tr");
+        if (pill(buf, transpose_ != 0, "Transpose playback (semitones)")) ImGui::OpenPopup("transpose");
+        if (ImGui::BeginPopup("transpose")) {
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * k, 6 * k));
+            ImGui::TextDisabled("Transpose playback");
+            ImGui::SetNextItemWidth(180 * k);
+            if (ImGui::SliderInt("##trs", &transpose_, -12, 12, "%+d semitones")) player_.SetTranspose(transpose_);
+            if (ImGui::Button("Reset")) {
+                transpose_ = 0;
+                player_.SetTranspose(0);
+            }
+            ImGui::PopStyleVar();
+            ImGui::EndPopup();
+        }
+    }
+    separator();
+    if (iconButton("##tracks", Icon::Tracks, false, "Tracks and notation", loaded_)) ImGui::OpenPopup("tracks");
+    tracksPopup();
+    ImGui::SameLine();
+    if (iconButton("##view", view_.horizontal ? Icon::Line : Icon::Page, false,
+                   view_.horizontal ? "One long line (V for pages)" : "Pages (V for one long line)", loaded_)) {
+        view_.horizontal = !view_.horizontal;
+        layoutDirty_ = true;
+    }
+    ImGui::SameLine();
+    if (iconButton("##mixer", Icon::Mixer, state_.mixerOpen, "Mixer", loaded_)) state_.mixerOpen = !state_.mixerOpen;
+    separator();
+    if (iconButton("##edit", Icon::Edit, editMode_, "Edit (E): fix frets, strings and rhythm", loaded_)) {
+        editMode_ = !editMode_;
+        if (editMode_) ClampCaret(score_, caret_);
+    }
+    ImGui::SameLine();
+    if (iconButton("##undo", Icon::Undo, false, "Undo (Ctrl+Z)", hist_.CanUndo())) {
+        if (hist_.Undo(score_, caret_)) afterEdit();
+    }
+    ImGui::SameLine();
+    if (iconButton("##redo", Icon::Redo, false, "Redo (Ctrl+Y)", hist_.CanRedo())) {
+        if (hist_.Redo(score_, caret_)) afterEdit();
+    }
+    // Right-hand side: theme and help.
+    float right = o.x + w - 10 * k - 32 * k * 2 - 4 * k;
+    ImGui::SameLine();
+    if (ImGui::GetCursorScreenPos().x < right) ImGui::SetCursorScreenPos(ImVec2(right, ImGui::GetCursorScreenPos().y));
+    const char* themeTip = state_.theme == Theme::Dark ? "Theme: dark (Ctrl+T)" : state_.theme == Theme::Oled ? "Theme: OLED black (Ctrl+T)" : "Theme: light (Ctrl+T)";
+    if (iconButton("##theme", Icon::Theme, false, themeTip)) state_.theme = NextTheme(state_.theme);
+    ImGui::SameLine();
+    if (iconButton("##help", Icon::Help, false, "Keyboard shortcuts (F1)")) helpRequested_ = true;
+    ImGui::PopStyleVar();
+    ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + h));
+    ImGui::Dummy(ImVec2(0, 0));
+}
+
+void App::speedPopup() {
+    if (!ImGui::BeginPopup("speed")) return;
+    const float k = scale_;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * k, 7 * k));
+    ImGui::TextDisabled("Speed");
+    int pct = int(std::lround(speed_ * 100));
+    ImGui::SetNextItemWidth(220 * k);
+    if (ImGui::SliderInt("##sp", &pct, 25, 150, "%d%%")) {
+        speed_ = pct / 100.0;
+        player_.SetSpeed(speed_);
+    }
+    for (int v : {50, 75, 90, 100}) {
+        char b[16];
+        std::snprintf(b, sizeof b, "%d%%", v);
+        if (pill(b, pct == v)) {
+            speed_ = v / 100.0;
+            player_.SetSpeed(speed_);
+        }
+        ImGui::SameLine();
+    }
+    ImGui::NewLine();
+    ImGui::Separator();
+    ImGui::Checkbox("Speed up each time round the loop", &rampOn_);
+    ImGui::BeginDisabled(!rampOn_);
+    int a = int(std::lround(rampStart_ * 100)), st = int(std::lround(rampStep_ * 100)), t = int(std::lround(rampTarget_ * 100));
+    ImGui::SetNextItemWidth(220 * k);
+    if (ImGui::SliderInt("##rs", &a, 25, 150, "from %d%%")) rampStart_ = a / 100.0;
+    ImGui::SetNextItemWidth(220 * k);
+    if (ImGui::SliderInt("##rst", &st, 1, 20, "by %d%% a loop")) rampStep_ = st / 100.0;
+    ImGui::SetNextItemWidth(220 * k);
+    if (ImGui::SliderInt("##rt", &t, 25, 150, "up to %d%%")) rampTarget_ = t / 100.0;
+    ImGui::EndDisabled();
+    if (rampOn_ && !loop_) ImGui::TextDisabled("Turn the loop on to use this.");
+    ImGui::PopStyleVar();
+    ImGui::EndPopup();
+}
+
+void App::tracksPopup() {
+    if (!ImGui::BeginPopup("tracks")) return;
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * k, 6 * k));
+    ImGui::TextDisabled("Tracks shown, top to bottom. Pick several for a multitrack view.");
+    bool changed = false;
+    if (ImGui::BeginTable("tr", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_PadOuterX)) {
+        for (size_t t = 0; t < score_.tracks.size(); t++) {
+            const Track& tr = score_.tracks[t];
+            ImGui::PushID(int(t));
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            auto it = std::find_if(view_.tracks.begin(), view_.tracks.end(), [&](const ViewTrack& v) { return v.track == int(t); });
+            bool shown = it != view_.tracks.end();
+            if (ImGui::Checkbox("##show", &shown)) {
+                if (shown) {
+                    ViewTrack v;
+                    v.track = int(t);
+                    v.standard = tr.Percussion() || tr.Main().tuning.empty() || tr.Main().showStandard;
+                    v.tab = !tr.Percussion() && !tr.Main().tuning.empty() && tr.Main().showTab;
+                    if (!v.standard && !v.tab) v.tab = true;
+                    // Keep the file's order.
+                    auto at = std::find_if(view_.tracks.begin(), view_.tracks.end(), [&](const ViewTrack& x) { return x.track > int(t); });
+                    view_.tracks.insert(at, v);
+                } else if (view_.tracks.size() > 1) {
+                    view_.tracks.erase(it);
+                }
+                changed = true;
+            }
+            ImGui::TableNextColumn();
+            ImVec2 c = ImGui::GetCursorScreenPos();
+            ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(c.x + 5 * k, c.y + ImGui::GetFrameHeight() / 2), 4.5f * k, U32(trackColour(tr)));
+            ImGui::Dummy(ImVec2(12 * k, ImGui::GetFrameHeight()));
+            ImGui::SameLine();
+            std::string name = tr.name.empty() ? "Track " + std::to_string(t + 1) : tr.name;
+            if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(220 * k, ImGui::GetFrameHeight()))) {
+                // Just this one.
+                ViewTrack v;
+                v.track = int(t);
+                auto old = std::find_if(view_.tracks.begin(), view_.tracks.end(), [&](const ViewTrack& x) { return x.track == int(t); });
+                if (old != view_.tracks.end()) v = *old;
+                else {
+                    v.standard = tr.Percussion() || tr.Main().tuning.empty() || tr.Main().showStandard;
+                    v.tab = !tr.Percussion() && !tr.Main().tuning.empty() && tr.Main().showTab;
+                    if (!v.standard && !v.tab) v.tab = true;
+                }
+                view_.tracks = {v};
+                caret_.track = int(t);
+                caret_.staff = 0;
+                changed = true;
+            }
+            tooltip("Show only this track");
+            ImGui::TableNextColumn();
+            ImGui::TextColored(p.muted, "%s", tr.Percussion() ? "Drums" : instrumentName(tr.program));
+            ImGui::TableNextColumn();
+            if (shown && it != view_.tracks.end()) {
+                bool stringed = !tr.Percussion() && !tr.Main().tuning.empty();
+                ViewTrack& v = *it;
+                ImGui::BeginDisabled(!stringed);
+                if (pill("Notation", v.standard && stringed) && stringed) {
+                    v.standard = !v.standard;
+                    if (!v.standard && !v.tab) v.tab = true;
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (pill("Tab", v.tab && stringed) && stringed) {
+                    v.tab = !v.tab;
+                    if (!v.standard && !v.tab) v.standard = true;
+                    changed = true;
+                }
+                ImGui::EndDisabled();
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    if (ImGui::Button("Show all")) {
+        std::vector<ViewTrack> all;
+        for (size_t t = 0; t < score_.tracks.size(); t++) {
+            auto it = std::find_if(view_.tracks.begin(), view_.tracks.end(), [&](const ViewTrack& v) { return v.track == int(t); });
+            if (it != view_.tracks.end()) all.push_back(*it);
+            else {
+                const Track& tr = score_.tracks[t];
+                ViewTrack v;
+                v.track = int(t);
+                v.standard = tr.Percussion() || tr.Main().tuning.empty();
+                v.tab = !v.standard;
+                all.push_back(v);
+            }
+        }
+        view_.tracks = all;
+        changed = true;
+    }
+    ImGui::PopStyleVar();
+    if (changed) {
+        layoutDirty_ = true;
+        bool caretShown = false;
+        for (const auto& v : view_.tracks) caretShown |= v.track == caret_.track;
+        if (!caretShown) {
+            caret_.track = view_.tracks[0].track;
+            caret_.staff = 0;
+        }
+    }
+    ImGui::EndPopup();
+}
+
+// --- the score ---
+
+void App::emptyState(ImVec2 size) {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_;
+    ImGui::BeginChild("empty", size, 0, ImGuiWindowFlags_NoScrollbar);
+    ImVec2 o = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGui::PushFont(title_);
+    const char* t = "Open a tab to start";
+    ImVec2 ts = ImGui::CalcTextSize(t);
+    float cx = o.x + size.x / 2;
+    float y = o.y + size.y * 0.3f;
+    dl->AddText(ImVec2(cx - ts.x / 2, y), U32(p.text), t);
+    ImGui::PopFont();
+    const char* s = "Ctrl+O to search your tabs, or drop a Guitar Pro file here.";
+    ImVec2 ss = ImGui::CalcTextSize(s);
+    dl->AddText(ImVec2(cx - ss.x / 2, y + ts.y + 10 * k), U32(p.muted), s);
+    ImGui::SetCursorScreenPos(ImVec2(cx - 70 * k, y + ts.y + 44 * k));
+    ImGui::PushStyleColor(ImGuiCol_Button, U32(p.accent));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, U32(p.accent, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_Text, p.accentText);
+    if (ImGui::Button("Open a tab", ImVec2(140 * k, 36 * k))) openRequested_ = true;
+    ImGui::PopStyleColor(3);
+    // Recent files.
+    float ry = y + ts.y + 110 * k;
+    int shown = 0;
+    for (const auto& r : state_.recent) {
+        if (shown >= 8) break;
+        if (!fs::exists(fs::u8path(r))) continue;
+        if (shown == 0) {
+            const char* h = "Recent";
+            dl->AddText(ImVec2(cx - 200 * k, ry), U32(p.muted), h);
+            ry += 24 * k;
+        }
+        ImGui::SetCursorScreenPos(ImVec2(cx - 200 * k, ry));
+        ImGui::PushID(shown);
+        if (ImGui::Selectable(u8(fs::u8path(r).stem()).c_str(), false, 0, ImVec2(400 * k, 26 * k))) Open(r);
+        ImGui::PopID();
+        ry += 28 * k;
+        shown++;
+    }
+    ImGui::EndChild();
+}
+
+void App::scoreHeader(ImDrawList* dl, ImVec2 o, float width) {
+    if (view_.horizontal) return;
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = state_.zoom * scale_;
+    float cx = o.x + width / 2;
+    float y = o.y + 22 * k;
+    auto centred = [&](ImFont* f, float size, const std::string& s, ImU32 col) {
+        if (s.empty()) return;
+        ImVec2 ts = f->CalcTextSizeA(size, 1e9f, 0, s.c_str());
+        dl->AddText(f, size, ImVec2(cx - ts.x / 2, y), col, s.c_str());
+        y += ts.y + 4 * k;
+    };
+    centred(scoreBold_, 28 * k, score_.title.empty() ? u8(fs::u8path(path_).stem()) : score_.title, U32(p.ink));
+    centred(scoreFont_, 16 * k, score_.subtitle, U32(p.muted));
+    std::string by = score_.artist;
+    if (!score_.album.empty()) by += (by.empty() ? "" : "  \xC2\xB7  ") + score_.album;
+    centred(scoreFont_, 17 * k, by, U32(p.muted));
+    // Credits on the right, tuning on the left.
+    float ly = y + 4 * k;
+    std::string credits;
+    if (!score_.music.empty()) credits = "Music by " + score_.music;
+    if (!score_.words.empty() && score_.words != score_.music) credits += (credits.empty() ? "" : "   ") + std::string("Words by ") + score_.words;
+    if (!score_.tab.empty()) credits += (credits.empty() ? "" : "   ") + std::string("Tab by ") + score_.tab;
+    if (!credits.empty()) {
+        ImVec2 ts = scoreFont_->CalcTextSizeA(13 * k, 1e9f, 0, credits.c_str());
+        dl->AddText(scoreFont_, 13 * k, ImVec2(o.x + width - ts.x - 16 * k, ly), U32(p.muted), credits.c_str());
+    }
+    const Track& t = score_.tracks[size_t(view_.tracks[0].track)];
+    if (!t.Percussion() && !t.Main().tuning.empty()) {
+        std::string tun = "Tuning: " + tuningText(t.Main());
+        if (t.Main().capo > 0) tun += "    Capo fret " + std::to_string(t.Main().capo);
+        dl->AddText(scoreFont_, 13 * k, ImVec2(o.x + 16 * k, ly), U32(p.muted), tun.c_str());
+    }
+}
+
+void App::scoreView(ImVec2 size) {
+    const Palette& p = PaletteOf(state_.theme);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, U32(p.paper));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::BeginChild("score", size, 0, ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoMove);
+    ImGui::PopStyleVar();
+    const float k = state_.zoom * scale_;
+    float viewW = ImGui::GetContentRegionAvail().x;
+    float width = view_.horizontal ? 1e9f : std::max(300.0f * scale_, viewW);
+    if (layoutDirty_ || std::fabs(width - layoutWidth_) > 0.5f || layoutZoom_ != state_.zoom) relayout(width);
+    if (followSystem_ == -2) {
+        ensureVisible(caret_.bar, true);
+        seekTick(score_.masterBars[size_t(caret_.bar)].start);
+        followSystem_ = -1;
+    }
+    if (wantScrollY_ >= 0) {
+        ImGui::SetScrollY(wantScrollY_);
+        wantScrollY_ = -1;
+    }
+    if (wantScrollX_ >= 0) {
+        ImGui::SetScrollX(wantScrollX_);
+        wantScrollX_ = -1;
+    }
+    scoreScrollY_ = ImGui::GetScrollY();
+    scoreScrollX_ = ImGui::GetScrollX();
+    scoreViewH_ = ImGui::GetWindowHeight();
+    scoreViewW_ = ImGui::GetWindowWidth();
+    float header = headerHeight();
+    ImVec2 origin = ImGui::GetCursorScreenPos();
+    scoreOrigin_ = ImVec2(origin.x, origin.y + header);
+    ImGui::Dummy(ImVec2(std::max(layout_.width, 10.0f), header + layout_.height + 60 * k));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    scoreHeader(dl, origin, viewW);
+
+    // The cursor: where playing is, as a written tick.
+    double pos = player_.Position();
+    vs_.cursorTick = (player_.Playing() || pos > 0.001) && !seq_.plays.empty() ? seq_.WrittenTick(score_, pos) : -1;
+    vs_.showCaret = editMode_;
+    vs_.caret = caret_;
+
+    ViewStyle st;
+    st.bg = U32(p.paper);
+    st.text = U32(p.ink);
+    st.muted = U32(p.muted);
+    st.line = U32(p.staff);
+    st.accent = U32(p.accent);
+    st.accentSoft = U32(p.accent, 0.18f);
+    st.select = U32(p.select);
+    st.warn = U32(p.warn);
+    st.fret = scoreFont_;
+    st.fretSize = 13 * k;
+    st.label = scoreFont_;
+    st.labelSize = 11 * k;
+    st.bold = scoreBold_;
+    st.boldSize = 13 * k;
+    st.music = music_;
+    st.scale = k;
+    ImVec2 clipMin = ImGui::GetWindowPos(), clipMax(clipMin.x + scoreViewW_, clipMin.y + scoreViewH_);
+    vs_.visX0 = clipMin.x - scoreOrigin_.x - 40 * k;
+    vs_.visX1 = clipMax.x - scoreOrigin_.x + 40 * k;
+    for (size_t si = 0; si < layout_.systems.size(); si++) {
+        const System& sys = layout_.systems[si];
+        float top = scoreOrigin_.y + sys.y, bottom = top + sys.height;
+        if (bottom < clipMin.y - 20 || top > clipMax.y + 20) continue;
+        DrawSystem(dl, scoreOrigin_, score_, layout_, int(si), st, vs_);
+    }
+    scoreMouse(scoreOrigin_, ImGui::IsWindowHovered());
+
+    // Follow the cursor while playing.
+    if (player_.Playing() && vs_.cursorTick >= 0 && now_ - lastUserScroll_ > 2.5) {
+        int bar = barOfTick(int(vs_.cursorTick));
+        int si = layout_.SystemOf(bar);
+        if (view_.horizontal) {
+            const BarBox* b = layout_.Box(bar);
+            if (b) {
+                const auto& mb = score_.masterBars[size_t(bar)];
+                float x = b->XAt(int(vs_.cursorTick) - mb.start, mb.Duration());
+                if (x < scoreScrollX_ + scoreViewW_ * 0.1f || x > scoreScrollX_ + scoreViewW_ * 0.7f)
+                    ImGui::SetScrollX(std::max(0.0f, x - scoreViewW_ * 0.25f));
+            }
+        } else if (si >= 0 && si != followSystem_) {
+            followSystem_ = si;
+            const System& sys = layout_.systems[size_t(si)];
+            float top = header + sys.y, bottom = top + sys.height;
+            bool nextVisible = true;
+            if (si + 1 < int(layout_.systems.size())) {
+                const System& n = layout_.systems[size_t(si + 1)];
+                nextVisible = header + n.y + n.height <= scoreScrollY_ + scoreViewH_;
+            }
+            if (top < scoreScrollY_ || bottom > scoreScrollY_ + scoreViewH_ || !nextVisible)
+                ImGui::SetScrollY(std::max(0.0f, top - std::min(scoreViewH_ * 0.12f, 40 * k)));
+        }
+    }
+    if (ImGui::IsWindowHovered() && ImGui::GetIO().MouseWheel != 0 && !ImGui::GetIO().KeyCtrl) lastUserScroll_ = now_;
+    // Ctrl+wheel zooms.
+    if (ImGui::IsWindowHovered() && ImGui::GetIO().KeyCtrl && ImGui::GetIO().MouseWheel != 0) {
+        state_.zoom = std::clamp(state_.zoom * (ImGui::GetIO().MouseWheel > 0 ? 1.1f : 1 / 1.1f), 0.5f, 2.5f);
+        layoutDirty_ = true;
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+}
+
+void App::scoreMouse(ImVec2 origin, bool hovered) {
+    ImGuiIO& io = ImGui::GetIO();
+    ImVec2 rel(io.MousePos.x - origin.x, io.MousePos.y - origin.y);
+    auto onsetEnd = [&](const Hit& h) {
+        const BarBox* b = layout_.Box(h.bar);
+        const auto& mb = score_.masterBars[size_t(h.bar)];
+        if (!b || h.onset < 0 || h.onset + 1 >= int(b->onsets.size())) return mb.start + mb.Duration();
+        return mb.start + b->onsets[size_t(h.onset + 1)];
+    };
+    if (std::getenv("FRETWORK_DEBUG") && (ImGui::IsMouseClicked(0) || ImGui::IsMouseDown(0)))
+        std::fprintf(stderr, "frame %d mouse %.0f,%.0f clicked %d hovered %d\n", ImGui::GetFrameCount(), io.MousePos.x, io.MousePos.y, ImGui::IsMouseClicked(0), hovered);
+    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        Hit h = HitTest(score_, layout_, rel);
+        if (h.ok) {
+            if (io.KeyShift && vs_.hasSelection) {
+                int a = std::min(vs_.selFrom, h.tick);
+                int b = std::max(vs_.selTo, onsetEnd(h));
+                setSelection(a, b);
+                return;
+            }
+            dragging_ = true;
+            dragAnchor_ = h.tick;
+            dragStart_ = io.MousePos;
+            // The caret goes to the beat clicked, on its string.
+            const Track& t = score_.tracks[size_t(h.track)];
+            const Staff& st = t.staves[size_t(h.staff)];
+            caret_.track = h.track;
+            caret_.staff = h.staff;
+            caret_.bar = h.bar;
+            const Bar& bar = st.bars[size_t(h.bar)];
+            int rel2 = h.tick - score_.masterBars[size_t(h.bar)].start;
+            // The voice with a beat starting there, preferring the current one.
+            int voice = std::clamp(caret_.voice, 0, int(bar.voices.size()) - 1);
+            auto startsAt = [&](int v) {
+                for (const auto& b : bar.voices[size_t(v)].beats)
+                    if (b.grace == Grace::None && b.start == rel2 && !b.empty) return true;
+                return false;
+            };
+            if (!startsAt(voice))
+                for (int v = 0; v < int(bar.voices.size()); v++)
+                    if (startsAt(v)) {
+                        voice = v;
+                        break;
+                    }
+            caret_.voice = voice;
+            caret_.beat = std::max(0, BeatAt(bar.voices[size_t(voice)], rel2));
+            if (h.string > 0) caret_.string = h.string;
+            ClampCaret(score_, caret_);
+            pendingDigit_ = -1;
+        }
+    }
+    if (dragging_) {
+        Hit h = HitTest(score_, layout_, rel);
+        if (std::getenv("FRETWORK_DEBUG"))
+            std::fprintf(stderr, "drag rel %.0f,%.0f ok %d bar %d tick %d down %d\n", rel.x, rel.y, h.ok, h.bar, h.tick, ImGui::IsMouseDown(0));
+        float moved = std::fabs(io.MousePos.x - dragStart_.x) + std::fabs(io.MousePos.y - dragStart_.y);
+        if (h.ok && moved > 6 * scale_) {
+            int a = std::min(dragAnchor_, h.tick);
+            int b = std::max(dragAnchor_, h.tick);
+            // The end takes in the beat it's on.
+            Hit end = h.tick >= dragAnchor_ ? h : HitTest(score_, layout_, ImVec2(dragStart_.x - origin.x, dragStart_.y - origin.y));
+            b = std::max(b, onsetEnd(end));
+            vs_.hasSelection = true;
+            vs_.selFrom = a;
+            vs_.selTo = b;
+        }
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            dragging_ = false;
+            if (moved <= 6 * scale_) {
+                // A click: play from there, and drop the selection unless it's inside it.
+                if (vs_.hasSelection && (dragAnchor_ < vs_.selFrom || dragAnchor_ >= vs_.selTo)) clearSelection();
+                seekTick(dragAnchor_);
+            } else {
+                setSelection(vs_.selFrom, vs_.selTo);
+                if (!player_.Playing()) seekTick(vs_.selFrom);
+            }
+        }
+    }
+}
+
+// --- the mixer ---
+
+void App::mixer(ImVec2 size) {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_;
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, U32(p.card));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14 * k, 12 * k));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * k, 6 * k));
+    ImGui::BeginChild("mixer", size, ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PushFont(bold_);
+    ImGui::TextUnformatted("Mixer");
+    ImGui::PopFont();
+    ImGui::SameLine();
+    ImGui::TextDisabled("  changes playback only");
+    ImGui::Spacing();
+    float master = state_.masterVolume;
+    ImGui::TextDisabled("Master");
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::SliderFloat("##master", &master, 0, 1, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) {
+        state_.masterVolume = master;
+        player_.SetMasterVolume(master);
+    }
+    // The slider shows a fraction; label it as a percentage.
+    ImGui::Separator();
+    for (size_t t = 0; t < score_.tracks.size(); t++) {
+        const Track& tr = score_.tracks[t];
+        Mix& m = view_.mix[int(t)];
+        ImGui::PushID(int(t));
+        ImVec2 c = ImGui::GetCursorScreenPos();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddCircleFilled(ImVec2(c.x + 5 * k, c.y + 9 * k), 4.5f * k, U32(trackColour(tr)));
+        ImGui::Dummy(ImVec2(14 * k, 18 * k));
+        ImGui::SameLine();
+        std::string name = tr.name.empty() ? "Track " + std::to_string(t + 1) : tr.name;
+        ImGui::PushFont(bold_);
+        ImGui::TextUnformatted(name.c_str());
+        ImGui::PopFont();
+        float right = ImGui::GetWindowContentRegionMax().x;
+        ImGui::SameLine(right - 2 * (26 * k) - 4 * k);
+        auto toggle = [&](const char* label, bool& v, ImVec4 on, const char* tip) {
+            ImGui::PushStyleColor(ImGuiCol_Button, v ? U32(on, 0.85f) : U32(p.frame));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, v ? U32(on) : U32(p.hover));
+            ImGui::PushStyleColor(ImGuiCol_Text, v ? ImVec4(1, 1, 1, 1) : p.muted);
+            bool clicked = ImGui::Button(label, ImVec2(26 * k, 22 * k));
+            ImGui::PopStyleColor(3);
+            tooltip(tip);
+            if (clicked) v = !v;
+            return clicked;
+        };
+        bool changed = toggle("M", m.mute, ImVec4(0.86f, 0.30f, 0.30f, 1), "Mute");
+        ImGui::SameLine(0, 4 * k);
+        changed |= toggle("S", m.solo, ImVec4(0.85f, 0.62f, 0.10f, 1), "Solo");
+        ImGui::TextDisabled("%s", tr.Percussion() ? "Drums" : instrumentName(tr.program));
+        float vol = m.volume * 100;
+        ImGui::SetNextItemWidth((ImGui::GetContentRegionAvail().x - 6 * k) * 0.6f);
+        if (ImGui::SliderFloat("##vol", &vol, 0, 150, "Vol %.0f%%")) {
+            m.volume = vol / 100;
+            changed = true;
+        }
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
+            m.volume = 1;
+            changed = true;
+        }
+        ImGui::SameLine();
+        float pan = m.pan < 0 ? tr.balance / 16.0f : m.pan;
+        int panPct = int(std::lround((pan - 0.5f) * 200));
+        char fmt[32];
+        std::snprintf(fmt, sizeof fmt, panPct == 0 ? "Centre" : panPct < 0 ? "L %d" : "R %d", std::abs(panPct));
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::SliderFloat("##pan", &pan, 0, 1, fmt)) {
+            m.pan = pan;
+            changed = true;
+        }
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
+            m.pan = -1;
+            changed = true;
+        }
+        tooltip("Pan. Double-click to reset.");
+        if (changed) player_.SetMix(int(t), m);
+        ImGui::Spacing();
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+}
+
+// --- status bar ---
+
+void App::statusBar() {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_, h = kStatusH * k;
+    ImVec2 o = ImGui::GetCursorScreenPos();
+    float w = ImGui::GetContentRegionAvail().x;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(o, ImVec2(o.x + w, o.y + h), U32(p.bg));
+    dl->AddLine(o, ImVec2(o.x + w, o.y), U32(p.border), 1);
+    float ty = o.y + (h - ImGui::GetFontSize()) / 2;
+    float x = o.x + 12 * k;
+    auto put = [&](const std::string& s, ImU32 col) {
+        dl->AddText(ImVec2(x, ty), col, s.c_str());
+        x += ImGui::CalcTextSize(s.c_str()).x + 18 * k;
+    };
+    if (loaded_) {
+        if (editMode_) {
+            const Track& t = score_.tracks[size_t(caret_.track)];
+            const Staff& st = t.staves[size_t(caret_.staff)];
+            put("EDITING", U32(p.accent));
+            std::string where = (t.name.empty() ? "Track " + std::to_string(caret_.track + 1) : t.name) + "  \xC2\xB7  Bar " +
+                                std::to_string(caret_.bar + 1) + "  \xC2\xB7  Beat " + std::to_string(caret_.beat + 1);
+            if (caret_.voice > 0) where += "  \xC2\xB7  Voice " + std::to_string(caret_.voice + 1);
+            if (Editable(st)) where += "  \xC2\xB7  String " + std::to_string(st.Strings() - caret_.string + 1);
+            else where += "  \xC2\xB7  not editable here";
+            put(where, U32(p.text));
+        } else {
+            const auto& mb = score_.masterBars[size_t(std::clamp(barOfTick(std::max(0, int(vs_.cursorTick))), 0, score_.Bars() - 1))];
+            char buf[64];
+            double bpm = score_.tempo;
+            for (int b = 0; b <= mb.index; b++)
+                for (const auto& tc : score_.masterBars[size_t(b)].tempos) bpm = tc.bpm;
+            std::snprintf(buf, sizeof buf, "%d/%d   \xE2\x99\xA9 = %g", mb.numerator, mb.denominator, std::round(bpm * speed_));
+            put(buf, U32(p.muted));
+        }
+        if (vs_.hasSelection) {
+            int a = barOfTick(vs_.selFrom) + 1, b = barOfTick(vs_.selTo - 1) + 1;
+            put(a == b ? "Selected: bar " + std::to_string(a) : "Selected: bars " + std::to_string(a) + "\xE2\x80\x93" + std::to_string(b), U32(p.accent));
+        }
+        int bad = 0;
+        for (bool b : vs_.badBars) bad += b;
+        if (bad) put(std::to_string(bad) + (bad == 1 ? " bar doesn't" : " bars don't") + " add up", U32(p.warn));
+    }
+    // Zoom on the right.
+    char z[32];
+    std::snprintf(z, sizeof z, "%d%%", int(std::lround(state_.zoom * 100)));
+    ImVec2 zs = ImGui::CalcTextSize(z);
+    dl->AddText(ImVec2(o.x + w - zs.x - 14 * k, ty), U32(p.muted), z);
+    ImGui::Dummy(ImVec2(w, h));
+}
+
+// --- dialogs ---
+
+void App::openDialog() {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_;
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImVec2 size(std::min(640 * k, vp->Size.x - 40 * k), std::min(560 * k, vp->Size.y - 80 * k));
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x / 2, vp->Pos.y + 70 * k), ImGuiCond_Always, ImVec2(0.5f, 0));
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14 * k, 14 * k));
+    if (!ImGui::BeginPopupModal("Open a tab", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::PopStyleVar();
+        return;
+    }
+    ImGui::PopStyleVar();
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    char buf[256];
+    std::snprintf(buf, sizeof buf, "%s", query_.c_str());
+    ImGui::SetNextItemWidth(-1);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10 * k, 9 * k));
+    if (ImGui::InputTextWithHint("##q", "Search your tabs: artist, song\xE2\x80\xA6", buf, sizeof buf)) {
+        query_ = buf;
+        openSel_ = 0;
+    }
+    ImGui::PopStyleVar();
+    // What to list: matches, best first; or recent files then everything.
+    std::vector<const TabFile*> list;
+    std::vector<TabFile> recent;
+    if (query_.empty()) {
+        for (const auto& r : state_.recent) {
+            if (!fs::exists(fs::u8path(r))) continue;
+            TabFile f;
+            f.path = r;
+            f.name = u8(fs::u8path(r).stem());
+            f.folder = "Recent";
+            recent.push_back(f);
+        }
+        for (const auto& f : recent) list.push_back(&f);
+        for (const auto& f : files_) list.push_back(&f);
+    } else {
+        for (const auto& f : files_)
+            if (Matches(f, query_)) list.push_back(&f);
+        std::stable_sort(list.begin(), list.end(), [&](const TabFile* a, const TabFile* b) { return MatchScore(*a, query_) < MatchScore(*b, query_); });
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) openSel_ = std::min(openSel_ + 1, int(list.size()) - 1);
+    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) openSel_ = std::max(openSel_ - 1, 0);
+    if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) openSel_ = std::min(openSel_ + 10, int(list.size()) - 1);
+    if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) openSel_ = std::max(openSel_ - 10, 0);
+    std::string chosen;
+    if ((ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) && openSel_ >= 0 && openSel_ < int(list.size()))
+        chosen = list[size_t(openSel_)]->path;
+    ImGui::Spacing();
+    float listH = ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() - 6 * k;
+    ImGui::BeginChild("files", ImVec2(0, listH));
+    if (!scanned_) ImGui::TextDisabled("Looking for tabs\xE2\x80\xA6");
+    else if (list.empty()) ImGui::TextDisabled(query_.empty() ? "No tabs found in your Documents\\guitar or Downloads folders." : "Nothing matches.");
+    ImGuiListClipper clip;
+    clip.Begin(int(list.size()), 34 * k);
+    while (clip.Step()) {
+        for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) {
+            const TabFile& f = *list[size_t(i)];
+            ImGui::PushID(i);
+            ImVec2 at = ImGui::GetCursorScreenPos();
+            bool sel = i == openSel_;
+            if (ImGui::Selectable("##f", sel, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, 30 * k))) {
+                openSel_ = i;
+                if (ImGui::IsMouseDoubleClicked(0)) chosen = f.path;
+            }
+            if (sel && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow) ||
+                        ImGui::IsKeyPressed(ImGuiKey_PageDown) || ImGui::IsKeyPressed(ImGuiKey_PageUp)))
+                ImGui::SetScrollHereY();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddText(ImVec2(at.x + 8 * k, at.y + (30 * k - ImGui::GetFontSize()) / 2), U32(p.text), f.name.c_str());
+            std::string ext = lowerExt(f.path).substr(1);
+            std::string right = f.folder + "  " + ext;
+            ImVec2 rs = ImGui::CalcTextSize(right.c_str());
+            dl->AddText(ImVec2(at.x + ImGui::GetContentRegionAvail().x - rs.x - 8 * k, at.y + (30 * k - ImGui::GetFontSize()) / 2),
+                        U32(p.muted), right.c_str());
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+    ImGui::Spacing();
+    if (ImGui::Button("Browse\xE2\x80\xA6")) {
+        std::string path;
+        if (plat_->PickFile(path)) chosen = path;
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("%d tabs", int(files_.size()));
+    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 80 * k);
+    bool close = ImGui::Button("Cancel", ImVec2(80 * k, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+    if (!chosen.empty()) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        Open(chosen);
+        return;
+    }
+    if (close) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
+void App::savePrompt() {
+    const float k = scale_;
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x / 2, vp->Pos.y + vp->Size.y / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18 * k, 16 * k));
+    if (!ImGui::BeginPopupModal("Save changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::PopStyleVar();
+        return;
+    }
+    ImGui::PopStyleVar();
+    ImGui::TextUnformatted("This tab has changes that aren't saved.");
+    ImGui::TextDisabled("They'd be saved to %s", u8(fs::u8path(savePath()).filename()).c_str());
+    ImGui::Spacing();
+    auto proceed = [&] {
+        After a = after_;
+        after_ = After::Nothing;
+        if (a == After::Quit) {
+            SaveSettings();
+            plat_->Quit();
+        } else if (a == After::Open) {
+            savedVersion_ = hist_.Version();  // let Open go ahead
+            Open(afterPath_);
+        }
+    };
+    if (ImGui::Button("Save", ImVec2(110 * k, 0))) {
+        ImGui::CloseCurrentPopup();
+        if (save()) proceed();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Don't save", ImVec2(110 * k, 0))) {
+        ImGui::CloseCurrentPopup();
+        savedVersion_ = hist_.Version();
+        proceed();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel", ImVec2(110 * k, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        after_ = After::Nothing;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+void App::helpSheet() {
+    const float k = scale_;
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x / 2, vp->Pos.y + vp->Size.y / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20 * k, 16 * k));
+    if (!ImGui::BeginPopupModal("Keyboard", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar)) {
+        ImGui::PopStyleVar();
+        return;
+    }
+    ImGui::PopStyleVar();
+    const Palette& p = PaletteOf(state_.theme);
+    auto section = [&](const char* title, std::initializer_list<std::pair<const char*, const char*>> rows) {
+        ImGui::PushFont(bold_);
+        ImGui::TextColored(p.accent, "%s", title);
+        ImGui::PopFont();
+        if (ImGui::BeginTable(title, 2, ImGuiTableFlags_SizingFixedFit)) {
+            for (auto& [key, what] : rows) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(key);
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("%s", what);
+            }
+            ImGui::EndTable();
+        }
+        ImGui::Spacing();
+    };
+    ImGui::BeginGroup();
+    section("Playing", {{"Space", "play / pause"},
+                        {"Home", "back to the start (of the selection)"},
+                        {"Click", "play from there"},
+                        {"Drag, Shift+click", "select bars and beats to loop"},
+                        {"Ctrl+L", "loop on / off"},
+                        {"Esc", "drop the selection"},
+                        {"M", "metronome"},
+                        {"C", "count in (not while editing)"},
+                        {"\xE2\x86\x90 \xE2\x86\x92", "a bar back / on (not while editing)"}});
+    section("View", {{"V", "pages / one long line (not while editing)"},
+                     {"Ctrl+wheel, Ctrl+= / -", "zoom"},
+                     {"Ctrl+0", "zoom to 100%"},
+                     {"Ctrl+T", "theme: dark, OLED, light"},
+                     {"Ctrl+O", "open a tab"}});
+    ImGui::EndGroup();
+    ImGui::SameLine(0, 30 * k);
+    ImGui::BeginGroup();
+    section("Editing (E to start and stop)", {{"\xE2\x86\x90 \xE2\x86\x92", "beat"},
+                                              {"\xE2\x86\x91 \xE2\x86\x93", "string"},
+                                              {"Ctrl+\xE2\x86\x90 \xE2\x86\x92", "bar"},
+                                              {"0\xE2\x80\x93" "9", "fret (type two digits quickly for 10+)"},
+                                              {"Alt+\xE2\x86\x91 \xE2\x86\x93", "move the note a string up / down, same pitch"},
+                                              {"Del", "delete the note"},
+                                              {"Num + / Num -", "shorter / longer"},
+                                              {". / /", "dotted / triplet"},
+                                              {"Ins, Ctrl+Del", "insert a rest / delete the beat"},
+                                              {"H S B V", "hammer-on, slide, bend, vibrato"},
+                                              {"P X G L T A", "palm mute, dead, ghost, let ring, tie, accent"},
+                                              {"Ctrl+Z, Ctrl+Y", "undo, redo"},
+                                              {"Ctrl+S", "save as .gp"}});
+    ImGui::EndGroup();
+    if (ImGui::Button("Close", ImVec2(100 * k, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_F1))
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
+void App::toast() {
+    double age = now_ - toastAt_;
+    if (toast_.empty() || age > 4.5) return;
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_;
+    float alpha = float(std::min(1.0, (4.5 - age) / 0.4));
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImVec2 ts = ImGui::CalcTextSize(toast_.c_str());
+    ImVec2 size(ts.x + 32 * k, ts.y + 18 * k);
+    ImVec2 at(vp->Pos.x + (vp->Size.x - size.x) / 2, vp->Pos.y + vp->Size.y - size.y - (kStatusH + 18) * k);
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), U32(p.card, alpha), 8 * k);
+    dl->AddRect(at, ImVec2(at.x + size.x, at.y + size.y), U32(toastError_ ? p.warn : p.border, alpha), 8 * k, 0, 1);
+    dl->AddText(ImVec2(at.x + 16 * k, at.y + 9 * k), U32(p.text, alpha), toast_.c_str());
+}
+
+// --- keys ---
+
+void App::keys() {
+    ImGuiIO& io = ImGui::GetIO();
+    if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) return;
+    auto pressed = [](ImGuiKey key, bool repeat = false) { return ImGui::IsKeyPressed(key, repeat); };
+    const bool ctrl = io.KeyCtrl, shift = io.KeyShift, alt = io.KeyAlt;
+    if (ctrl && pressed(ImGuiKey_O)) openRequested_ = true;
+    if (ctrl && pressed(ImGuiKey_T)) state_.theme = NextTheme(state_.theme);
+    if (pressed(ImGuiKey_F1)) helpRequested_ = true;
+    if (ctrl && (pressed(ImGuiKey_Equal, true) || pressed(ImGuiKey_KeypadAdd, true))) {
+        state_.zoom = std::min(2.5f, state_.zoom * 1.1f);
+        layoutDirty_ = true;
+    }
+    if (ctrl && (pressed(ImGuiKey_Minus, true) || pressed(ImGuiKey_KeypadSubtract, true))) {
+        state_.zoom = std::max(0.5f, state_.zoom / 1.1f);
+        layoutDirty_ = true;
+    }
+    if (ctrl && pressed(ImGuiKey_0)) {
+        state_.zoom = 1;
+        layoutDirty_ = true;
+    }
+    if (!loaded_) return;
+    if (ctrl && pressed(ImGuiKey_S)) save();
+    if (ctrl && (pressed(ImGuiKey_Z, true) && !shift)) {
+        if (hist_.Undo(score_, caret_)) afterEdit();
+    }
+    if (ctrl && (pressed(ImGuiKey_Y, true) || (shift && pressed(ImGuiKey_Z, true)))) {
+        if (hist_.Redo(score_, caret_)) afterEdit();
+    }
+    if (ctrl && pressed(ImGuiKey_L)) {
+        loop_ = !loop_;
+        applyRange();
+    }
+    if (pressed(ImGuiKey_Space)) togglePlay();
+    if (pressed(ImGuiKey_Home) && !ctrl) {
+        player_.Seek(vs_.hasSelection ? secOfTick(vs_.selFrom) : 0);
+        if (!vs_.hasSelection) wantScrollY_ = 0;
+    }
+    if (pressed(ImGuiKey_Escape)) {
+        if (vs_.hasSelection) clearSelection();
+        else if (editMode_) editMode_ = false;
+    }
+    if (!ctrl && !alt && pressed(ImGuiKey_M)) {
+        state_.metronome = !state_.metronome;
+        player_.SetClick(state_.metronome);
+    }
+    if (!ctrl && !alt && pressed(ImGuiKey_E)) {
+        editMode_ = !editMode_;
+        pendingDigit_ = -1;
+        if (editMode_) {
+            ClampCaret(score_, caret_);
+            ensureVisible(caret_.bar, false);
+        }
+        return;
+    }
+    if (editMode_) {
+        editKeys();
+        return;
+    }
+    if (!ctrl && !alt && pressed(ImGuiKey_C)) {
+        state_.countIn = !state_.countIn;
+        player_.SetCountIn(state_.countIn);
+    }
+    if (!ctrl && !alt && pressed(ImGuiKey_V)) {
+        view_.horizontal = !view_.horizontal;
+        layoutDirty_ = true;
+    }
+    // Arrows step a bar through what's played.
+    if (pressed(ImGuiKey_LeftArrow, true) || pressed(ImGuiKey_RightArrow, true)) {
+        int dir = pressed(ImGuiKey_RightArrow, true) ? 1 : -1;
+        int play = std::max(0, seq_.PlayAt(player_.Position()));
+        double into = player_.Position() - seq_.plays[size_t(play)].sec;
+        if (dir < 0 && into > 0.6) dir = 0;  // back to this bar's start first
+        int to = std::clamp(play + dir, 0, int(seq_.plays.size()) - 1);
+        player_.Seek(seq_.plays[size_t(to)].sec);
+        int bar = seq_.plays[size_t(to)].bar;
+        ensureVisible(bar, false);
+        lastUserScroll_ = -10;
+    }
+}
+
+void App::editKeys() {
+    ImGuiIO& io = ImGui::GetIO();
+    auto pressed = [](ImGuiKey key, bool repeat = true) { return ImGui::IsKeyPressed(key, repeat); };
+    const bool ctrl = io.KeyCtrl, alt = io.KeyAlt, shift = io.KeyShift;
+    ClampCaret(score_, caret_);
+    Caret before = caret_;
+    // Moving.
+    if (alt && pressed(ImGuiKey_UpArrow)) {
+        if (!edit([&] { return MoveString(score_, caret_, +1); })) message("Can't move it up a string", true);
+    } else if (alt && pressed(ImGuiKey_DownArrow)) {
+        if (!edit([&] { return MoveString(score_, caret_, -1); })) message("Can't move it down a string", true);
+    } else if (pressed(ImGuiKey_UpArrow)) {
+        caret_.string = std::min(caret_.string + 1, std::max(1, score_.tracks[size_t(caret_.track)].staves[size_t(caret_.staff)].Strings()));
+    } else if (pressed(ImGuiKey_DownArrow)) {
+        caret_.string = std::max(1, caret_.string - 1);
+    } else if (ctrl && pressed(ImGuiKey_LeftArrow)) {
+        CaretNextBar(score_, caret_, -1);
+    } else if (ctrl && pressed(ImGuiKey_RightArrow)) {
+        CaretNextBar(score_, caret_, +1);
+    } else if (pressed(ImGuiKey_LeftArrow)) {
+        CaretNextBeat(score_, caret_, -1);
+    } else if (pressed(ImGuiKey_RightArrow)) {
+        CaretNextBeat(score_, caret_, +1);
+    } else if (pressed(ImGuiKey_PageDown) || pressed(ImGuiKey_PageUp)) {
+        // Between the staves of a track and between tracks shown.
+        int dir = pressed(ImGuiKey_PageDown) ? 1 : -1;
+        std::vector<std::pair<int, int>> rows;
+        for (const auto& v : view_.tracks)
+            for (int s = 0; s < int(score_.tracks[size_t(v.track)].staves.size()); s++) rows.push_back({v.track, s});
+        auto it = std::find(rows.begin(), rows.end(), std::make_pair(caret_.track, caret_.staff));
+        int i = it == rows.end() ? 0 : int(it - rows.begin()) + dir;
+        i = std::clamp(i, 0, int(rows.size()) - 1);
+        caret_.track = rows[size_t(i)].first;
+        caret_.staff = rows[size_t(i)].second;
+        ClampCaret(score_, caret_);
+    }
+    if (caret_.bar != before.bar || caret_.beat != before.beat || caret_.track != before.track) {
+        pendingDigit_ = -1;
+        ensureVisible(caret_.bar, false);
+        if (!player_.Playing()) {
+            const Staff& st = score_.tracks[size_t(caret_.track)].staves[size_t(caret_.staff)];
+            const auto& beats = st.bars[size_t(caret_.bar)].voices[size_t(caret_.voice)].beats;
+            seekTick(score_.masterBars[size_t(caret_.bar)].start + beats[size_t(caret_.beat)].start);
+        }
+    }
+    if (caret_.string != before.string) pendingDigit_ = -1;
+    if (ctrl || alt) {
+        if (ctrl && pressed(ImGuiKey_Delete)) {
+            Caret c = caret_;
+            edit([&] { return DeleteBeat(score_, c); });
+            caret_ = c;
+            ClampCaret(score_, caret_);
+        }
+        return;
+    }
+    // Frets: a second digit soon after the first makes 10 and up.
+    for (int d = 0; d <= 9; d++) {
+        if (!pressed(ImGuiKey(ImGuiKey_0 + d), false) && !pressed(ImGuiKey(ImGuiKey_Keypad0 + d), false)) continue;
+        int fret = d;
+        bool same = pendingDigit_ >= 0 && now_ - pendingDigitAt_ < 0.9 && pendingCaret_.bar == caret_.bar &&
+                    pendingCaret_.beat == caret_.beat && pendingCaret_.string == caret_.string && pendingCaret_.track == caret_.track;
+        if (same && pendingDigit_ * 10 + d <= kMaxFret) fret = pendingDigit_ * 10 + d;
+        if (edit([&] { return SetFret(score_, caret_, fret); }) || true) {
+            pendingDigit_ = fret < 10 ? d : -1;
+            pendingDigitAt_ = now_;
+            pendingCaret_ = caret_;
+        }
+        if (!Editable(score_.tracks[size_t(caret_.track)].staves[size_t(caret_.staff)]))
+            message("Only stringed tracks with tab can be edited", true);
+    }
+    if (pressed(ImGuiKey_Delete, false) || pressed(ImGuiKey_Backspace, false)) edit([&] { return DeleteNote(score_, caret_); });
+    if (pressed(ImGuiKey_KeypadAdd, false) || (pressed(ImGuiKey_Equal, false) && !shift))
+        edit([&] { return ChangeDuration(score_, caret_, +1); });
+    if (pressed(ImGuiKey_KeypadSubtract, false) || pressed(ImGuiKey_Minus, false)) edit([&] { return ChangeDuration(score_, caret_, -1); });
+    if (pressed(ImGuiKey_Period, false) || pressed(ImGuiKey_KeypadDecimal, false)) edit([&] { return ToggleDot(score_, caret_); });
+    if (pressed(ImGuiKey_Slash, false) || pressed(ImGuiKey_KeypadDivide, false)) edit([&] { return ToggleTriplet(score_, caret_); });
+    if (pressed(ImGuiKey_Insert, false)) edit([&] { return InsertBeat(score_, caret_); });
+    struct {
+        ImGuiKey key;
+        Effect effect;
+    } techniques[] = {{ImGuiKey_H, Effect::HammerPull}, {ImGuiKey_S, Effect::Slide},   {ImGuiKey_B, Effect::Bend},
+                      {ImGuiKey_V, Effect::Vibrato},    {ImGuiKey_P, Effect::PalmMute}, {ImGuiKey_X, Effect::Dead},
+                      {ImGuiKey_G, Effect::Ghost},      {ImGuiKey_L, Effect::LetRing},  {ImGuiKey_T, Effect::Tie},
+                      {ImGuiKey_A, Effect::Accent}};
+    for (const auto& t : techniques)
+        if (pressed(t.key, false)) edit([&] { return ToggleEffect(score_, caret_, t.effect); });
+}
+
+}  // namespace fw

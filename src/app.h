@@ -1,0 +1,208 @@
+// Fretwork's window: the toolbar, the score, the mixer and the dialogs.
+// Platform-neutral; main_win.cpp and linux/main_linux.cpp give it a
+// window and a Platform.
+#pragma once
+
+#include <chrono>
+#include <future>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "edit.h"
+#include "imgui.h"
+#include "layout.h"
+#include "library.h"
+#include "player.h"
+#include "scoreview.h"
+#include "sequence.h"
+#include "state.h"
+#include "theme.h"
+
+namespace fw {
+
+// What the app needs from the system.
+class Platform {
+public:
+    virtual ~Platform() = default;
+    virtual std::string ConfigDir() = 0;
+    virtual std::vector<std::string> LibraryDirs() = 0;
+    virtual std::string FontFile(bool bold) = 0;
+    // SoundFont is the General MIDI soundfont's bytes; they must last.
+    virtual const std::vector<uint8_t>& SoundFont() = 0;
+    virtual void Minimise() = 0;
+    virtual void ToggleMaximise() = 0;
+    virtual bool Maximised() = 0;
+    virtual void Quit() = 0;
+    virtual void SetTitle(const std::string& title) = 0;
+    // PickFile shows the system's open dialog; false if cancelled or there's none.
+    virtual bool PickFile(std::string& path) { return false; }
+    // Audio is false to play nothing (tests): the app renders silently instead.
+    virtual bool Audio() { return true; }
+};
+
+// Where to start, from the command line.
+struct StartAt {
+    int bar = 0;                    // 1-based; 0 for none
+    int loopFrom = 0, loopTo = 0;   // 1-based bars, inclusive; 0 for none
+};
+
+class App {
+public:
+    explicit App(Platform* p);
+    ~App();
+
+    void Frame();
+    bool FontsDirty() const { return fontsDirty_; }
+    void ReloadFonts();
+    void SetScale(float s);
+    float Scale() const { return scale_; }
+    // InCaption says whether a point (client pixels) drags the window.
+    bool InCaption(float x, float y) const;
+    // Animating is true while something moves (playing), so the main
+    // loop keeps drawing.
+    bool Animating() const;
+
+    bool Open(const std::string& path, const StartAt& at = {});
+    void Drop(const std::vector<std::string>& paths);
+    // RequestClose asks to quit, offering to save first.
+    void RequestClose();
+    // Advance plays silently for dt seconds when there's no audio output.
+    void Advance(double dt);
+
+    const ImVec4& Background() const { return PaletteOf(state_.theme).bg; }
+    State& Settings() { return state_; }
+    void SaveSettings();
+
+private:
+    // --- the window's parts ---
+    void titleBar();
+    void toolbar();
+    void scoreView(ImVec2 size);
+    void scoreHeader(ImDrawList* dl, ImVec2 origin, float width);
+    float headerHeight() const;
+    void mixer(ImVec2 size);
+    void statusBar();
+    void openDialog();
+    void tracksPopup();
+    void speedPopup();
+    void savePrompt();
+    void helpSheet();
+    void toast();
+    void emptyState(ImVec2 size);
+
+    // --- input ---
+    void keys();
+    void editKeys();
+    bool edit(const std::function<bool()>& op);
+    void afterEdit();
+    void scoreMouse(ImVec2 origin, bool hovered);
+
+    // --- playback ---
+    void loadSequence(bool keepPlace);
+    void togglePlay();
+    void stop();
+    void applyRange();
+    void applyMix();
+    double secOfTick(int tick) const;
+    int barOfTick(int tick) const;
+    void seekTick(int tick);
+    void speedRamp();
+
+    // --- the view ---
+    void relayout(float width);
+    void ensureVisible(int bar, bool center);
+    void setSelection(int from, int to);
+    void clearSelection();
+    void defaultTracks();
+    void storeFileState();
+    void restoreFileState(const StartAt& at);
+    void setTitle();
+    bool save();
+    std::string savePath() const;
+    void message(const std::string& text, bool error = false);
+    bool modified() const { return hist_.Version() != savedVersion_; }
+
+    // --- widgets ---
+    enum class Icon { Open, Save, Play, Pause, Stop, Start, Loop, Metronome, CountIn, Mixer, Tracks, Page, Line, Theme, Edit, Undo, Redo, Help, Minimise, Maximise, Restore, Close, Speed };
+    bool iconButton(const char* id, Icon icon, bool active = false, const char* tip = nullptr, bool enabled = true);
+    void drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col);
+    bool pill(const char* label, bool active, const char* tip = nullptr);
+    void tooltip(const char* text);
+    void separator();
+
+    Platform* plat_;
+    State state_;
+    std::string statePath_;
+    float scale_ = 1;
+    bool fontsDirty_ = true;
+    ImFont* ui_ = nullptr;
+    ImFont* bold_ = nullptr;
+    ImFont* title_ = nullptr;
+    ImFont* scoreFont_ = nullptr;
+    ImFont* scoreBold_ = nullptr;
+    ImFont* music_ = nullptr;
+    Theme appliedTheme_ = Theme::Dark;
+    float appliedScale_ = 0;
+
+    // The score.
+    bool loaded_ = false;
+    std::string path_;
+    std::vector<uint8_t> bytes_;
+    Score score_;
+    Sequence seq_;
+    FileState view_;
+    History hist_;
+    int savedVersion_ = 0;
+
+    // Playing.
+    Player player_;
+    bool audio_ = false;
+    bool loop_ = false;
+    double speed_ = 1;
+    int transpose_ = 0;
+    bool rampOn_ = false;
+    double rampStart_ = 0.6, rampStep_ = 0.05, rampTarget_ = 1.0;
+    int lastLoops_ = 0;
+
+    // The view.
+    Layout layout_;
+    bool layoutDirty_ = true;
+    float layoutWidth_ = 0, layoutZoom_ = 0;
+    ViewState vs_;
+    ImVec2 scoreOrigin_{0, 0};
+    float scoreScrollY_ = 0, scoreViewH_ = 0, scoreScrollX_ = 0, scoreViewW_ = 0;
+    float wantScrollY_ = -1, wantScrollX_ = -1;
+    int followSystem_ = -1;
+    double lastUserScroll_ = -10;
+    bool dragging_ = false;
+    int dragAnchor_ = 0;
+    ImVec2 dragStart_{0, 0};
+
+    // Editing.
+    bool editMode_ = false;
+    Caret caret_;
+    int pendingDigit_ = -1;
+    double pendingDigitAt_ = 0;
+    Caret pendingCaret_;
+
+    // Dialogs.
+    bool openRequested_ = false;
+    std::string query_;
+    int openSel_ = 0;
+    std::vector<TabFile> files_;
+    std::future<std::vector<TabFile>> scan_;
+    bool scanned_ = false;
+    enum class After { Nothing, Quit, Open };
+    After after_ = After::Nothing;
+    std::string afterPath_;
+    bool savePromptRequested_ = false;
+    bool helpRequested_ = false;
+    std::string toast_;
+    bool toastError_ = false;
+    double toastAt_ = -10;
+    float captionH_ = 0, captionButtonsX_ = 0;
+    double now_ = 0;
+};
+
+}  // namespace fw

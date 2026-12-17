@@ -1,0 +1,45 @@
+// What Fretwork remembers between runs (state.json in the config
+// folder): settings, recent files, and per file the view, mixer, loop
+// and speed last used with it.
+#pragma once
+
+#include <map>
+#include <string>
+#include <vector>
+
+#include "layout.h"
+#include "player.h"
+#include "theme.h"
+
+namespace fw {
+
+struct FileState {
+    std::vector<ViewTrack> tracks;
+    bool horizontal = false;
+    std::map<int, Mix> mix;  // by track
+    double speed = 1;
+    bool hasLoop = false;
+    int loopFrom = 0, loopTo = 0;  // written ticks
+    bool looping = false;
+    float scroll = 0;
+    long long used = 0;  // when it was last open, for trimming
+};
+
+struct State {
+    Theme theme = Theme::Dark;
+    float zoom = 1;
+    bool metronome = false, countIn = false;
+    bool mixerOpen = false;
+    float masterVolume = 0.9f;
+    std::vector<std::string> recent;  // newest first
+    std::map<std::string, FileState> files;
+    int windowX = -1, windowY = -1, windowW = 1400, windowH = 900;
+    bool maximised = false;
+
+    void Touch(const std::string& path);  // to the top of recent
+};
+
+State LoadState(const std::string& path);
+void SaveState(const State& s, const std::string& path);
+
+}  // namespace fw

@@ -1,0 +1,359 @@
+// Fretwork on Linux: an SDL3 window drawn with OpenGL. Mainly for testing
+// under Xvfb: --mute plays nothing (time still moves), and --script runs
+// a list of keys, clicks and screenshots:
+//
+//   fretwork [--mute] [--size WxH] [--scale S] [--script file] [--bar N]
+//            [--loop A-B] [file]
+//
+// Script lines: wait N | key NAME [ctrl] [shift] [alt] | click X Y |
+// drag X1 Y1 X2 Y2 | move X Y | wheel DY [ctrl] | shot FILE.ppm |
+// theme dark|light|oled | zoom Z | play SECONDS | open FILE | quit
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_opengl.h>
+#include <unistd.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <sstream>
+#include <string>
+
+#include "app.h"
+#include "imgui.h"
+#include "imgui_impl_opengl3.h"
+#include "imgui_impl_sdl3.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+SDL_Window* window = nullptr;
+std::unique_ptr<fw::App> app;
+bool running = true;
+
+std::string home() {
+    const char* h = std::getenv("HOME");
+    return h ? h : ".";
+}
+
+std::string exeDir() {
+    char buf[4096];
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
+    if (n <= 0) return ".";
+    buf[n] = 0;
+    return fs::path(buf).parent_path().string();
+}
+
+class LinuxPlatform : public fw::Platform {
+public:
+    bool mute = false;
+
+    std::string ConfigDir() override {
+        if (const char* c = std::getenv("FRETWORK_CONFIG")) return c;
+        const char* x = std::getenv("XDG_CONFIG_HOME");
+        return (x && *x ? std::string(x) : home() + "/.config") + "/fretwork";
+    }
+    std::vector<std::string> LibraryDirs() override {
+        if (const char* l = std::getenv("FRETWORK_LIBRARY")) {
+            std::vector<std::string> out;
+            std::stringstream in(l);
+            std::string d;
+            while (std::getline(in, d, ':'))
+                if (!d.empty()) out.push_back(d);
+            return out;
+        }
+        return {home() + "/Documents/guitar", home() + "/Downloads"};
+    }
+    std::string FontFile(bool bold) override {
+        const char* f = bold ? "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" : "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+        return f;
+    }
+    const std::vector<uint8_t>& SoundFont() override {
+        if (sf_.empty()) {
+            for (const auto& p : {exeDir() + "/../res/sonivox.sf2", exeDir() + "/res/sonivox.sf2", std::string("res/sonivox.sf2")}) {
+                std::ifstream in(p, std::ios::binary);
+                if (!in) continue;
+                sf_.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+                break;
+            }
+        }
+        return sf_;
+    }
+    void Minimise() override { SDL_MinimizeWindow(window); }
+    void ToggleMaximise() override {
+        if (Maximised()) SDL_RestoreWindow(window);
+        else SDL_MaximizeWindow(window);
+    }
+    bool Maximised() override { return SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED; }
+    void Quit() override { running = false; }
+    void SetTitle(const std::string& t) override {
+        if (window) SDL_SetWindowTitle(window, t.c_str());
+    }
+    bool Audio() override { return !mute; }
+
+private:
+    std::vector<uint8_t> sf_;
+};
+
+LinuxPlatform platform;
+
+void (*glViewportFn)(GLint, GLint, GLsizei, GLsizei) = nullptr;
+void (*glClearColorFn)(GLfloat, GLfloat, GLfloat, GLfloat) = nullptr;
+void (*glClearFn)(GLbitfield) = nullptr;
+void (*glReadPixelsFn)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*) = nullptr;
+void (*glPixelStoreiFn)(GLenum, GLint) = nullptr;
+
+void screenshot(const std::string& path) {
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(window, &w, &h);
+    std::vector<unsigned char> px(size_t(w) * size_t(h) * 3);
+    glPixelStoreiFn(GL_PACK_ALIGNMENT, 1);
+    glReadPixelsFn(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+    std::ofstream out(path, std::ios::binary);
+    out << "P6\n" << w << " " << h << "\n255\n";
+    for (int y = h - 1; y >= 0; y--) out.write(reinterpret_cast<const char*>(&px[size_t(y) * size_t(w) * 3]), w * 3);
+}
+
+ImGuiKey keyNamed(const std::string& n) {
+    static const std::pair<const char*, ImGuiKey> named[] = {
+        {"space", ImGuiKey_Space}, {"left", ImGuiKey_LeftArrow}, {"right", ImGuiKey_RightArrow}, {"up", ImGuiKey_UpArrow},
+        {"down", ImGuiKey_DownArrow}, {"home", ImGuiKey_Home}, {"end", ImGuiKey_End}, {"esc", ImGuiKey_Escape},
+        {"del", ImGuiKey_Delete}, {"ins", ImGuiKey_Insert}, {"enter", ImGuiKey_Enter}, {"pgdn", ImGuiKey_PageDown},
+        {"pgup", ImGuiKey_PageUp}, {"backspace", ImGuiKey_Backspace}, {"f1", ImGuiKey_F1}, {"kpadd", ImGuiKey_KeypadAdd},
+        {"kpsub", ImGuiKey_KeypadSubtract}, {"period", ImGuiKey_Period}, {"slash", ImGuiKey_Slash}, {"equal", ImGuiKey_Equal},
+        {"minus", ImGuiKey_Minus}, {"tab", ImGuiKey_Tab}};
+    for (auto& [name, key] : named)
+        if (n == name) return key;
+    if (n.size() == 1 && n[0] >= 'a' && n[0] <= 'z') return ImGuiKey(ImGuiKey_A + (n[0] - 'a'));
+    if (n.size() == 1 && n[0] >= '0' && n[0] <= '9') return ImGuiKey(ImGuiKey_0 + (n[0] - '0'));
+    return ImGuiKey_None;
+}
+
+// moveMouse puts the real pointer there too: the SDL backend reads it
+// back every frame.
+void moveMouse(ImGuiIO& io, float x, float y) {
+    SDL_WarpMouseInWindow(window, x, y);
+    io.AddMousePosEvent(x, y);
+}
+
+// The script: one step a frame, with key and mouse releases a frame
+// after their presses.
+struct Script {
+    std::deque<std::string> lines;
+    int waitFrames = 0;
+    std::deque<std::function<void()>> pending;  // to do next frame
+    std::string shotPath;
+    double playFor = 0;
+
+    void step(ImGuiIO& io) {
+        if (!pending.empty()) {
+            auto f = std::move(pending.front());
+            pending.pop_front();
+            f();
+            return;
+        }
+        if (waitFrames > 0) {
+            waitFrames--;
+            return;
+        }
+        if (playFor > 0) return;
+        if (lines.empty()) return;
+        std::string line = lines.front();
+        lines.pop_front();
+        std::istringstream in(line);
+        std::string cmd;
+        in >> cmd;
+        if (cmd.empty() || cmd[0] == '#') return;
+        if (cmd == "wait") in >> waitFrames;
+        else if (cmd == "key") {
+            std::string name, mod;
+            in >> name;
+            bool ctrl = false, shift = false, alt = false;
+            while (in >> mod) {
+                ctrl |= mod == "ctrl";
+                shift |= mod == "shift";
+                alt |= mod == "alt";
+            }
+            ImGuiKey k = keyNamed(name);
+            io.AddKeyEvent(ImGuiMod_Ctrl, ctrl);
+            io.AddKeyEvent(ImGuiMod_Shift, shift);
+            io.AddKeyEvent(ImGuiMod_Alt, alt);
+            io.AddKeyEvent(k, true);
+            pending.push_back([&io, k] {
+                io.AddKeyEvent(k, false);
+                io.AddKeyEvent(ImGuiMod_Ctrl, false);
+                io.AddKeyEvent(ImGuiMod_Shift, false);
+                io.AddKeyEvent(ImGuiMod_Alt, false);
+            });
+        } else if (cmd == "move") {
+            float x, y;
+            in >> x >> y;
+            moveMouse(io, x, y);
+        } else if (cmd == "click") {
+            float x, y;
+            in >> x >> y;
+            moveMouse(io, x, y);
+            pending.push_back([&io] { io.AddMouseButtonEvent(0, true); });
+            pending.push_back([&io] { io.AddMouseButtonEvent(0, false); });
+        } else if (cmd == "drag") {
+            float x1, y1, x2, y2;
+            in >> x1 >> y1 >> x2 >> y2;
+            moveMouse(io, x1, y1);
+            pending.push_back([&io] { io.AddMouseButtonEvent(0, true); });
+            for (int i = 1; i <= 6; i++)
+                pending.push_back([&io, x1, y1, x2, y2, i] { moveMouse(io, x1 + (x2 - x1) * i / 6, y1 + (y2 - y1) * i / 6); });
+            pending.push_back([&io] { io.AddMouseButtonEvent(0, false); });
+        } else if (cmd == "wheel") {
+            float dy;
+            std::string mod;
+            in >> dy >> mod;
+            if (mod == "ctrl") io.AddKeyEvent(ImGuiMod_Ctrl, true);
+            io.AddMouseWheelEvent(0, dy);
+            if (mod == "ctrl") pending.push_back([&io] { io.AddKeyEvent(ImGuiMod_Ctrl, false); });
+        } else if (cmd == "shot") {
+            in >> shotPath;
+        } else if (cmd == "theme") {
+            std::string t;
+            in >> t;
+            app->Settings().theme = fw::ThemeFromName(t.c_str());
+        } else if (cmd == "zoom") {
+            in >> app->Settings().zoom;
+        } else if (cmd == "play") {
+            in >> playFor;
+        } else if (cmd == "open") {
+            std::string rest;
+            std::getline(in, rest);
+            app->Open(rest.substr(rest.find_first_not_of(' ')));
+        } else if (cmd == "quit") {
+            running = false;
+        }
+    }
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::string file, scriptPath;
+    int w = 1400, h = 900;
+    float forceScale = 0;
+    fw::StartAt at;
+    for (int i = 1; i < argc; i++) {
+        std::string a = argv[i];
+        if (a == "--mute") platform.mute = true;
+        else if (a == "--size" && i + 1 < argc) std::sscanf(argv[++i], "%dx%d", &w, &h);
+        else if (a == "--scale" && i + 1 < argc) forceScale = float(std::atof(argv[++i]));
+        else if (a == "--script" && i + 1 < argc) scriptPath = argv[++i];
+        else if (a == "--bar" && i + 1 < argc) at.bar = std::atoi(argv[++i]);
+        else if (a == "--loop" && i + 1 < argc) std::sscanf(argv[++i], "%d-%d", &at.loopFrom, &at.loopTo);
+        else file = a;
+    }
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
+        return 1;
+    }
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    window = SDL_CreateWindow("Fretwork", w, h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    if (!window) {
+        std::fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
+        return 1;
+    }
+    SDL_GLContext gl = SDL_GL_CreateContext(window);
+    SDL_GL_MakeCurrent(window, gl);
+    SDL_GL_SetSwapInterval(scriptPath.empty() ? 1 : 0);
+    glViewportFn = reinterpret_cast<decltype(glViewportFn)>(SDL_GL_GetProcAddress("glViewport"));
+    glClearColorFn = reinterpret_cast<decltype(glClearColorFn)>(SDL_GL_GetProcAddress("glClearColor"));
+    glClearFn = reinterpret_cast<decltype(glClearFn)>(SDL_GL_GetProcAddress("glClear"));
+    glReadPixelsFn = reinterpret_cast<decltype(glReadPixelsFn)>(SDL_GL_GetProcAddress("glReadPixels"));
+    glPixelStoreiFn = reinterpret_cast<decltype(glPixelStoreiFn)>(SDL_GL_GetProcAddress("glPixelStorei"));
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    ImGui_ImplSDL3_InitForOpenGL(window, gl);
+    ImGui_ImplOpenGL3_Init("#version 130");
+
+    app = std::make_unique<fw::App>(&platform);
+    float scale = forceScale > 0 ? forceScale : SDL_GetWindowDisplayScale(window);
+    app->SetScale(scale > 0 ? scale : 1);
+    SDL_SetWindowHitTest(window, [](SDL_Window* win, const SDL_Point* pt, void*) -> SDL_HitTestResult {
+        int ww = 0, wh = 0;
+        SDL_GetWindowSize(win, &ww, &wh);
+        const int band = 6;
+        if (pt->y >= wh - band && pt->x >= ww - band * 3) return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+        if (pt->x >= ww - band) return SDL_HITTEST_RESIZE_RIGHT;
+        if (pt->y >= wh - band) return SDL_HITTEST_RESIZE_BOTTOM;
+        if (app && app->InCaption(float(pt->x), float(pt->y))) return SDL_HITTEST_DRAGGABLE;
+        return SDL_HITTEST_NORMAL;
+    }, nullptr);
+    if (!file.empty()) app->Open(file, at);
+
+    Script script;
+    if (!scriptPath.empty()) {
+        std::ifstream in(scriptPath);
+        std::string line;
+        while (std::getline(in, line)) script.lines.push_back(line);
+    }
+    Uint64 last = SDL_GetTicksNS();
+    while (running) {
+        SDL_Event e;
+        bool any = false;
+        while (SDL_PollEvent(&e)) {
+            any = true;
+            ImGui_ImplSDL3_ProcessEvent(&e);
+            if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) app->RequestClose();
+            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) app->Drop({e.drop.data});
+        }
+        Uint64 now = SDL_GetTicksNS();
+        double dt = double(now - last) / 1e9;
+        last = now;
+        if (!scriptPath.empty()) {
+            // Scripts run on a steady clock: a frame is 1/60 s of music.
+            dt = 1.0 / 60;
+            if (script.playFor > 0) script.playFor -= dt;
+            script.step(io);
+            if (script.lines.empty() && script.pending.empty() && script.waitFrames == 0 && script.playFor <= 0) running = false;
+        } else if (!any && !app->Animating()) {
+            SDL_WaitEventTimeout(nullptr, 250);
+        }
+        app->Advance(dt);
+        if (app->FontsDirty()) {
+            app->ReloadFonts();
+            ImGui_ImplOpenGL3_DestroyFontsTexture();
+            ImGui_ImplOpenGL3_CreateFontsTexture();
+        }
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
+        if (!scriptPath.empty()) io.DeltaTime = 1.0f / 60;
+        ImGui::NewFrame();
+        app->Frame();
+        ImGui::Render();
+        int pw = 0, ph = 0;
+        SDL_GetWindowSizeInPixels(window, &pw, &ph);
+        const ImVec4& bg = app->Background();
+        glViewportFn(0, 0, pw, ph);
+        glClearColorFn(bg.x, bg.y, bg.z, 1);
+        glClearFn(GL_COLOR_BUFFER_BIT);
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        if (!script.shotPath.empty()) {
+            screenshot(script.shotPath);
+            script.shotPath.clear();
+        }
+        SDL_GL_SwapWindow(window);
+    }
+    app.reset();
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::DestroyContext();
+    SDL_GL_DestroyContext(gl);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}

@@ -5,7 +5,7 @@ https://github.com/steinbergmedia/bravura (redist/otf).
     tools/fontdata.py Bravura.otf"""
 import subprocess, sys, tempfile, os
 
-RANGES = "U+E030-E07F,U+E080-E09F,U+E0A0-E0FF,U+E1E7,U+E220-E22F,U+E240-E26F,U+E4A0-E4AF,U+E4C0-E4C9," \
+RANGES = "U+E030-E07F,U+E080-E09F,U+E0A0-E0FF,U+E1D0-E1EF,U+E220-E22F,U+E240-E26F,U+E4A0-E4AF,U+E4C0-E4C9," \
          "U+E4E0-E4FF,U+E520-E54F,U+E566-E567,U+E610-E62F,U+E880-E88F,U+EAA0-EABF"
 
 def main():
