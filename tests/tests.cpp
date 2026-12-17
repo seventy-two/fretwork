@@ -6,6 +6,7 @@
 
 #include "gp.h"
 #include "highway.h"
+#include "piano.h"
 #include "layout.h"
 #include "notation.h"
 #include "playorder.h"
@@ -668,6 +669,68 @@ void testEightString() {
 
 void RunRocksmithTests();
 
+void testPiano() {
+    // Key ranges: whole octaves, at least three, on the keyboard.
+    int a = 0, b = 0;
+    KeyRange(60, 64, a, b);
+    CHECK(a % 12 == 0 && b % 12 == 11 && b - a + 1 >= 36 && a <= 60 && b >= 64);
+    KeyRange(30, 100, a, b);
+    CHECK(a == 24 && b == 107);
+    KeyRange(21, 108, a, b);
+    CHECK(a == 21 && b == 108);
+    CHECK(IsBlackKey(61) && !IsBlackKey(60) && IsBlackKey(70) && !IsBlackKey(71));
+    Track t;
+    t.staves.emplace_back();
+    t.program = 0;
+    CHECK(IsKeyboard(t));
+    t.program = 29;
+    CHECK(!IsKeyboard(t));
+    t.name = "Keyboard II";
+    CHECK(IsKeyboard(t));
+
+    // A piano at 60 bpm on two staves: the right hand a C tied over the
+    // bar, the left a low G each bar.
+    auto bars = std::vector<MasterBar>{bar(), bar()};
+    bars[0].tempos.push_back({0, 60, {}});
+    Score s = scoreOf(bars);
+    Track& tr = s.tracks[0];
+    tr.name = "Piano";
+    tr.staves.push_back(tr.staves[0]);
+    for (int st = 0; st < 2; st++)
+        for (int bi = 0; bi < 2; bi++) {
+            auto& beats = tr.staves[size_t(st)].bars[size_t(bi)].voices[0].beats;
+            beats.clear();
+            Beat bt;
+            bt.duration = 1;
+            Note n;
+            n.string = st == 0 ? 6 : 1;
+            n.fret = st == 0 ? 8 : 3;  // C5 on the top string; G2 on the bottom
+            n.tieDestination = st == 0 && bi == 1;
+            bt.notes.push_back(n);
+            beats.push_back(bt);
+        }
+    Finish(s);
+    Sequence q = BuildSequence(s);
+    PianoRoll r = BuildPianoRoll(s, q, 0);
+    CHECK_EQ(r.hands, 2);
+    CHECK_EQ(r.notes.size(), size_t(3));  // the tied C is one note
+    int right = 0, left = 0;
+    for (const auto& n : r.notes) {
+        if (n.hand == 0) {
+            right++;
+            CHECK_EQ(n.pitch, PitchOf(tr.staves[0], tr.staves[0].bars[0].voices[0].beats[0].notes[0]));
+            CHECK(std::fabs(n.sec) < 1e-9 && std::fabs(n.endSec - 8.0) < 1e-6);
+        } else {
+            left++;
+        }
+    }
+    CHECK(right == 1 && left == 2);
+    CHECK(r.lo <= r.notes[0].pitch && r.hi >= r.notes[0].pitch);
+    int barLines = 0;
+    for (const auto& l : r.lines) barLines += l.barStart;
+    CHECK_EQ(barLines, 2);
+}
+
 int main() {
     testSpell();
     testOutBy();
@@ -689,6 +752,7 @@ int main() {
     testHighwayRuns();
     testHighwayHand();
     testHighwayLookAhead();
+    testPiano();
     RunEditTests();
     RunWriterTests();
     RunRocksmithTests();

@@ -15,6 +15,7 @@
 #include "edit.h"
 #include "imgui.h"
 #include "highway.h"
+#include "piano.h"
 #include "layout.h"
 #include "library.h"
 #include "player.h"
@@ -127,6 +128,9 @@ private:
     // highwayView draws the highway (H) in place of the score, for the
     // first stringed track shown.
     void highwayView(ImVec2 size);
+    // pianoView is the highway for a keyboard part: notes falling onto a
+    // keyboard, in the highway's child window.
+    void pianoView(ImVec2 size, int track);
     // stringedTracks are the tracks the highway can show (not drums).
     std::vector<int> stringedTracks() const;
     // highwayTrack is the one it shows: the one picked on it, else the
@@ -254,6 +258,8 @@ private:
     Sequence seq_;
     int seqStamp_ = 0;  // counts sequence rebuilds, for the highway
     Highway hw_;
+    PianoRoll piano_;
+    int pianoTrack_ = -2, pianoStamp_ = -1;
     int hwTrack_ = -2, hwStamp_ = -1;
     float hwStyleW_ = 0;  // the highway's style buttons' width, top right
     float hwLo_ = 0, hwHi_ = 7;  // the fretboard highway's frets, easing to…
