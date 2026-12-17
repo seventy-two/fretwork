@@ -1,0 +1,219 @@
+// fretwork's tests: everything but the window. Builds on Windows (in
+// build.bat) and Linux (make test).
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+#include "gp.h"
+#include "notation.h"
+#include "playorder.h"
+#include "sequence.h"
+#include "tests.h"
+
+int failures = 0, checks = 0;
+
+using namespace fw;
+
+namespace {
+
+MasterBar bar(int num = 4, int den = 4) {
+    MasterBar m;
+    m.numerator = num;
+    m.denominator = den;
+    return m;
+}
+
+Score scoreOf(std::vector<MasterBar> bars) {
+    Score s;
+    s.masterBars = std::move(bars);
+    Track t;
+    t.staves.emplace_back();
+    t.staves[0].tuning = {64, 59, 55, 50, 45, 40};
+    s.tracks.push_back(t);
+    Finish(s);
+    return s;
+}
+
+std::string order(const Score& s) {
+    std::string out;
+    for (const auto& p : PlayOrder(s)) out += std::to_string(p.bar + 1) + " ";
+    if (!out.empty()) out.pop_back();
+    return out;
+}
+
+void testSpell() {
+    Spelling c = Spell(60, 0);
+    CHECK_EQ(c.step, 0);
+    CHECK_EQ(c.octave, 4);
+    CHECK_EQ(c.alter, 0);
+    Spelling fs = Spell(66, 1);  // F# in G
+    CHECK_EQ(fs.step, 3);
+    CHECK_EQ(fs.alter, 1);
+    Spelling bb = Spell(70, -1);  // Bb in F
+    CHECK_EQ(bb.step, 6);
+    CHECK_EQ(bb.alter, -1);
+    Spelling cs = Spell(61, 0);  // C# in C (sharps by default)
+    CHECK_EQ(cs.step, 0);
+    CHECK_EQ(cs.alter, 1);
+    Spelling db = Spell(61, 0, -1);  // the file says flat
+    CHECK_EQ(db.step, 1);
+    CHECK_EQ(db.alter, -1);
+    Spelling eb = Spell(63, -3);  // Eb in Eb
+    CHECK_EQ(eb.step, 2);
+    CHECK_EQ(eb.alter, -1);
+    Spelling fn = Spell(65, 1);  // F natural in G
+    CHECK_EQ(fn.step, 3);
+    CHECK_EQ(fn.alter, 0);
+    Spelling cb = Spell(59, -7);  // Cb in Cb major: written Cb5? no, Cb4 sounds B3
+    CHECK_EQ(cb.step, 0);
+    CHECK_EQ(cb.alter, -1);
+    CHECK_EQ(cb.octave, 4);
+    Spelling bs = Spell(60, 7);  // B#3 in C# major
+    CHECK_EQ(bs.step, 6);
+    CHECK_EQ(bs.alter, 1);
+    CHECK_EQ(bs.octave, 3);
+}
+
+void testStaffLines() {
+    CHECK_EQ(StaffLine(Spell(64, 0), Clef::Treble), 0);  // E4 bottom line
+    CHECK_EQ(StaffLine(Spell(77, 0), Clef::Treble), 8);  // F5 top line
+    CHECK_EQ(StaffLine(Spell(60, 0), Clef::Treble), -2);  // middle C, a ledger line
+    CHECK_EQ(StaffLine(Spell(43, 0), Clef::Bass), 0);  // G2
+    CHECK_EQ(StaffLine(Spell(57, 0), Clef::Bass), 8);  // A3
+    auto sharps = KeyAccidentalLines(2, Clef::Treble);
+    CHECK_EQ(sharps.size(), size_t(2));
+    CHECK_EQ(sharps[0], 8);
+    CHECK_EQ(sharps[1], 5);
+    CHECK_EQ(KeyAccidentalLines(-1, Clef::Bass)[0], 2);
+}
+
+void testBarAccidentals() {
+    BarAccidentals acc(0);
+    CHECK_EQ(acc.Show(Spell(61, 0)), 1);  // C#: a sharp
+    CHECK_EQ(acc.Show(Spell(61, 0)), BarAccidentals::kNone);  // again: none
+    CHECK_EQ(acc.Show(Spell(60, 0)), 0);  // back to C: a natural
+    CHECK_EQ(acc.Show(Spell(73, 0)), 1);  // C#5: another octave, shown
+    BarAccidentals g(1);
+    CHECK_EQ(g.Show(Spell(66, 1)), BarAccidentals::kNone);  // F# in G
+    CHECK_EQ(g.Show(Spell(65, 1)), 0);  // F natural
+}
+
+void testWritten() {
+    Staff st;
+    st.tuning = {64, 59, 55, 50, 45, 40};
+    st.transpose = -12;
+    CHECK_EQ(WrittenPitch(st, 40), 52);
+    CHECK(DefaultClef(st) == Clef::Treble);
+    Staff bass;
+    bass.tuning = {43, 38, 33, 28};
+    bass.transpose = -12;
+    CHECK(DefaultClef(bass) == Clef::Bass);
+}
+
+void testPlayOrder() {
+    // Plain.
+    CHECK_EQ(order(scoreOf({bar(), bar(), bar()})), std::string("1 2 3"));
+    // A repeat: bars 2–3 twice.
+    {
+        auto b = std::vector<MasterBar>{bar(), bar(), bar(), bar()};
+        b[1].repeatStart = true;
+        b[2].repeatCount = 2;
+        CHECK_EQ(order(scoreOf(b)), std::string("1 2 3 2 3 4"));
+    }
+    // Three times.
+    {
+        auto b = std::vector<MasterBar>{bar(), bar()};
+        b[0].repeatStart = true;
+        b[0].repeatCount = 3;
+        CHECK_EQ(order(scoreOf(b)), std::string("1 1 1 2"));
+    }
+    // Alternate endings: 1 2 [1. 3] [2. 4] 5.
+    {
+        auto b = std::vector<MasterBar>{bar(), bar(), bar(), bar(), bar()};
+        b[0].repeatStart = true;
+        b[2].alternateEndings = 1;
+        b[2].repeatCount = 2;
+        b[3].alternateEndings = 2;
+        CHECK_EQ(order(scoreOf(b)), std::string("1 2 3 1 2 4 5"));
+    }
+    // D.S. al Coda: 1 [segno]2 3[to coda] 4[D.S. al coda] [coda]5.
+    {
+        auto b = std::vector<MasterBar>{bar(), bar(), bar(), bar(), bar()};
+        b[1].directions = {Direction::Segno};
+        b[2].directions = {Direction::DaCoda};
+        b[3].directions = {Direction::DalSegnoAlCoda};
+        b[4].directions = {Direction::Coda};
+        CHECK_EQ(order(scoreOf(b)), std::string("1 2 3 4 2 3 5"));
+    }
+    // D.C. al Fine.
+    {
+        auto b = std::vector<MasterBar>{bar(), bar(), bar()};
+        b[1].directions = {Direction::Fine};
+        b[2].directions = {Direction::DaCapoAlFine};
+        CHECK_EQ(order(scoreOf(b)), std::string("1 2 3 1 2"));
+    }
+}
+
+void testSequenceTiming() {
+    auto b = std::vector<MasterBar>{bar(), bar(3, 4), bar()};
+    b[0].tempos.push_back({0, 120, {}});
+    b[2].tempos.push_back({0, 60, {}});
+    Score s = scoreOf(b);
+    Sequence q = BuildSequence(s);
+    CHECK_EQ(q.plays.size(), size_t(3));
+    CHECK(std::fabs(q.plays[1].sec - 2.0) < 1e-9);    // 4 beats at 120
+    CHECK(std::fabs(q.plays[2].sec - 3.5) < 1e-9);    // + 3 beats
+    CHECK(std::fabs(q.length - 7.5) < 1e-9);          // + 4 beats at 60
+    CHECK_EQ(q.PlayAt(2.1), 1);
+    CHECK(std::fabs(q.WrittenTick(s, 2.5) - (s.masterBars[1].start + 960)) < 1e-6);
+    CHECK_EQ(q.FirstPlayOf(2), 2);
+    // Clicks: a beat each.
+    int ons = 0;
+    for (const auto& e : q.clicks) ons += e.type == Event::On;
+    CHECK_EQ(ons, 11);
+}
+
+void testSwing() {
+    // Two eighths in a swung bar: the second starts two-thirds into the beat.
+    auto b = std::vector<MasterBar>{bar(1, 4)};
+    b[0].tempos.push_back({0, 60, {}});
+    b[0].tripletFeel = TripletFeel::Eighth;
+    Score s = scoreOf(b);
+    auto& beats = s.tracks[0].staves[0].bars[0].voices[0].beats;
+    beats.clear();
+    for (int i = 0; i < 2; i++) {
+        Beat bt;
+        bt.duration = 8;
+        Note n;
+        n.string = 1;
+        n.fret = i;
+        bt.notes.push_back(n);
+        beats.push_back(bt);
+    }
+    Finish(s);
+    Sequence q = BuildSequence(s);
+    std::vector<double> ons;
+    for (const auto& e : q.events)
+        if (e.type == Event::On) ons.push_back(e.time);
+    CHECK_EQ(ons.size(), size_t(2));
+    if (ons.size() == 2) CHECK(std::fabs(ons[1] - 2 / 3.0) < 0.01);
+}
+
+}  // namespace
+
+void RunEditTests();
+void RunWriterTests();
+
+int main() {
+    testSpell();
+    testStaffLines();
+    testBarAccidentals();
+    testWritten();
+    testPlayOrder();
+    testSequenceTiming();
+    testSwing();
+    RunEditTests();
+    RunWriterTests();
+    std::printf("%d checks, %d failed\n", checks, failures);
+    return failures ? 1 : 0;
+}

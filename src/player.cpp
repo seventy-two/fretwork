@@ -1,0 +1,323 @@
+#include "player.h"
+
+#include <algorithm>
+#include <cstring>
+
+#define TSF_IMPLEMENTATION
+#include "tsf/tsf.h"
+// miniaudio's implementation is compiled in miniaudio.c.
+#include "miniaudio/miniaudio.h"
+
+namespace fw {
+
+struct Player::Device {
+    ma_device device{};
+    bool open = false;
+};
+
+Player::Player() : dev_(std::make_unique<Device>()) {}
+
+Player::~Player() {
+    if (dev_->open) ma_device_uninit(&dev_->device);
+    if (synth_) tsf_close(synth_);
+}
+
+bool Player::OpenOffline(const void* sf2, size_t size) {
+    synth_ = tsf_load_memory(sf2, int(size));
+    if (!synth_) return false;
+    tsf_set_output(synth_, TSF_STEREO_INTERLEAVED, kRate, -6.0f);
+    tsf_set_max_voices(synth_, 384);
+    return true;
+}
+
+bool Player::Open(const void* sf2, size_t size, std::string& err) {
+    if (!OpenOffline(sf2, size)) {
+        err = "couldn't read the soundfont";
+        return false;
+    }
+    ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
+    cfg.playback.format = ma_format_f32;
+    cfg.playback.channels = 2;
+    cfg.sampleRate = kRate;
+    cfg.performanceProfile = ma_performance_profile_low_latency;
+    cfg.pUserData = this;
+    cfg.dataCallback = [](ma_device* d, void* out, const void*, ma_uint32 frames) {
+        static_cast<Player*>(d->pUserData)->Render(static_cast<float*>(out), frames);
+    };
+    if (ma_device_init(nullptr, &cfg, &dev_->device) != MA_SUCCESS) {
+        err = "couldn't open the sound output";
+        return false;
+    }
+    dev_->open = true;
+    if (ma_device_start(&dev_->device) != MA_SUCCESS) {
+        err = "couldn't start the sound output";
+        return false;
+    }
+    return true;
+}
+
+const Mix* Player::mixOf(int channel) const {
+    for (const auto& c : seq_.channels)
+        if (c.channel == channel && c.track >= 0 && c.track < int(mix_.size())) return &mix_[size_t(c.track)];
+    return nullptr;
+}
+
+void Player::applyMix(int channel) {
+    if (!synth_ || channel == kClickChannel) return;
+    const Mix* m = mixOf(channel);
+    size_t slot = size_t(channel);
+    float vol = slot < autoVolume_.size() ? autoVolume_[slot] : 1;
+    float pan = slot < autoPan_.size() ? autoPan_[slot] : 0.5f;
+    if (m) {
+        vol *= m->volume;
+        if (m->pan >= 0) pan = m->pan;
+    }
+    tsf_channel_set_volume(synth_, channel, std::clamp(vol * master_, 0.0f, 1.5f));
+    tsf_channel_set_pan(synth_, channel, std::clamp(pan, 0.0f, 1.0f));
+}
+
+void Player::setupChannels() {
+    autoVolume_.assign(kClickChannel + 1, 1.0f);
+    autoPan_.assign(kClickChannel + 1, 0.5f);
+    for (const auto& c : seq_.channels) {
+        if (c.channel == kClickChannel) {
+            tsf_channel_set_presetnumber(synth_, c.channel, 0, 1);
+            tsf_channel_set_volume(synth_, c.channel, master_);
+            continue;
+        }
+        if (c.drums) tsf_channel_set_presetnumber(synth_, c.channel, c.program, 1);
+        else if (!tsf_channel_set_bank_preset(synth_, c.channel, c.bank, c.program))
+            tsf_channel_set_presetnumber(synth_, c.channel, c.program, 0);
+        autoVolume_[size_t(c.channel)] = c.volume;
+        autoPan_[size_t(c.channel)] = c.pan;
+        tsf_channel_set_pitchrange(synth_, c.channel, float(kWheelRange));
+        tsf_channel_set_pitchwheel(synth_, c.channel, 8192);
+        tsf_channel_set_tuning(synth_, c.channel, c.drums ? 0.0f : float(transpose_));
+        applyMix(c.channel);
+    }
+}
+
+void Player::silence() {
+    if (!synth_) return;
+    for (const auto& c : seq_.channels) {
+        tsf_channel_note_off_all(synth_, c.channel);
+        tsf_channel_set_pitchwheel(synth_, c.channel, 8192);
+    }
+}
+
+void Player::Load(Sequence seq) {
+    std::lock_guard<std::mutex> lock(mu_);
+    playing_ = false;
+    silence();
+    seq_ = std::move(seq);
+    int tracks = 0;
+    for (const auto& c : seq_.channels) tracks = std::max(tracks, c.track + 1);
+    mix_.resize(size_t(tracks));
+    from_ = to_ = 0;
+    loops_ = 0;
+    countIn_ = 0;
+    if (synth_) setupChannels();
+    seekLocked(0);
+}
+
+void Player::seekLocked(double sec) {
+    silence();
+    sec = std::clamp(sec, 0.0, seq_.length);
+    auto byTime = [](const Event& e, double t) { return e.time < t; };
+    next_ = size_t(std::lower_bound(seq_.events.begin(), seq_.events.end(), sec, byTime) - seq_.events.begin());
+    nextClick_ = size_t(std::lower_bound(seq_.clicks.begin(), seq_.clicks.end(), sec, byTime) - seq_.clicks.begin());
+    // Instrument and mixer changes before here still hold.
+    if (synth_) {
+        setupChannels();
+        for (size_t i = 0; i < next_; i++) {
+            const Event& e = seq_.events[i];
+            if (e.type == Event::Program || e.type == Event::Volume || e.type == Event::Pan) apply(e);
+        }
+    }
+    pos_ = sec;
+}
+
+void Player::Seek(double sec) {
+    std::lock_guard<std::mutex> lock(mu_);
+    seekLocked(sec);
+    countIn_ = 0;
+}
+
+void Player::Play() {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (playing_ || seq_.length <= 0) return;
+    double end = to_ > from_ ? to_ : seq_.length;
+    if (pos_ >= end - 1e-6 || pos_ < from_ - 1e-6) seekLocked(from_);
+    loops_ = 0;
+    if (countInOn_) {
+        // A bar's beats at the tempo where playing starts.
+        int p = seq_.PlayAt(pos_);
+        countBeats_ = 4;
+        countBeat_ = 0.5;
+        if (p >= 0) {
+            const auto& pl = seq_.plays[size_t(p)];
+            int beats = 0;
+            for (const auto& e : seq_.clicks)
+                if (e.type == Event::On && e.time >= pl.sec - 1e-9 && e.time < pl.endSec - 1e-9) beats++;
+            if (beats > 0) {
+                countBeats_ = beats;
+                countBeat_ = (pl.endSec - pl.sec) / beats;
+            }
+        }
+        countDone_ = 0;
+        countIn_ = countBeats_ * countBeat_;
+    }
+    playing_ = true;
+}
+
+void Player::Pause() {
+    std::lock_guard<std::mutex> lock(mu_);
+    playing_ = false;
+    countIn_ = 0;
+    silence();
+}
+
+void Player::SetRange(double from, double to, bool loop) {
+    std::lock_guard<std::mutex> lock(mu_);
+    from_ = std::max(0.0, from);
+    to_ = to;
+    loop_ = loop;
+}
+
+void Player::SetSpeed(double s) {
+    std::lock_guard<std::mutex> lock(mu_);
+    speed_ = std::clamp(s, 0.1, 2.0);
+}
+
+void Player::SetClick(bool on) {
+    std::lock_guard<std::mutex> lock(mu_);
+    click_ = on;
+    if (!on && synth_) tsf_channel_note_off_all(synth_, kClickChannel);
+}
+
+void Player::SetCountIn(bool on) {
+    std::lock_guard<std::mutex> lock(mu_);
+    countInOn_ = on;
+}
+
+void Player::SetTranspose(int semitones) {
+    std::lock_guard<std::mutex> lock(mu_);
+    transpose_ = semitones;
+    if (!synth_) return;
+    for (const auto& c : seq_.channels)
+        if (!c.drums && c.channel != kClickChannel) tsf_channel_set_tuning(synth_, c.channel, float(semitones));
+}
+
+void Player::SetMix(int track, const Mix& m) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (track < 0) return;
+    if (size_t(track) >= mix_.size()) mix_.resize(size_t(track) + 1);
+    mix_[size_t(track)] = m;
+    if (!synth_) return;
+    for (const auto& c : seq_.channels) {
+        if (c.channel == kClickChannel) continue;
+        applyMix(c.channel);
+        if (!audible(c.channel)) tsf_channel_note_off_all(synth_, c.channel);
+    }
+}
+
+void Player::SetMasterVolume(float v) {
+    std::lock_guard<std::mutex> lock(mu_);
+    master_ = std::clamp(v, 0.0f, 1.5f);
+    if (!synth_) return;
+    for (const auto& c : seq_.channels) applyMix(c.channel);
+    tsf_channel_set_volume(synth_, kClickChannel, master_);
+}
+
+bool Player::audible(int channel) const {
+    if (channel == kClickChannel) return click_;
+    bool anySolo = false;
+    for (const auto& m : mix_) anySolo |= m.solo;
+    const Mix* m = mixOf(channel);
+    if (!m) return !anySolo;
+    if (m->mute) return false;
+    return !anySolo || m->solo;
+}
+
+void Player::apply(const Event& e) {
+    switch (e.type) {
+    case Event::Off: tsf_channel_note_off(synth_, e.channel, e.key); break;
+    case Event::Wheel: tsf_channel_set_pitchwheel(synth_, e.channel, e.wheel); break;
+    case Event::Program: {
+        bool drums = false;
+        for (const auto& c : seq_.channels)
+            if (c.channel == e.channel) drums = c.drums;
+        if (!drums) tsf_channel_set_presetnumber(synth_, e.channel, e.key, 0);
+        tsf_channel_set_pitchrange(synth_, e.channel, float(kWheelRange));
+        tsf_channel_set_tuning(synth_, e.channel, drums ? 0.0f : float(transpose_));
+        applyMix(e.channel);
+        break;
+    }
+    case Event::Volume:
+        if (size_t(e.channel) < autoVolume_.size()) autoVolume_[size_t(e.channel)] = e.velocity;
+        applyMix(e.channel);
+        break;
+    case Event::Pan:
+        if (size_t(e.channel) < autoPan_.size()) autoPan_[size_t(e.channel)] = e.velocity;
+        applyMix(e.channel);
+        break;
+    case Event::On:
+        if (audible(e.channel)) tsf_channel_note_on(synth_, e.channel, e.key, e.velocity);
+        break;
+    }
+}
+
+void Player::Render(float* out, unsigned frames) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!synth_) {
+        std::memset(out, 0, sizeof(float) * 2 * frames);
+        return;
+    }
+    const unsigned kBlock = 64;
+    while (frames > 0) {
+        unsigned n = std::min(frames, kBlock);
+        if (playing_) {
+            double step = double(n) / kRate * speed_;
+            if (countIn_ > 0) {
+                // Count-in clicks: always heard, the metronome or not.
+                double elapsed = countBeats_ * countBeat_ - countIn_;
+                while (countDone_ < countBeats_ && countDone_ * countBeat_ <= elapsed + step) {
+                    tsf_channel_note_on(synth_, kClickChannel, countDone_ == 0 ? 76 : 77, countDone_ == 0 ? 1.0f : 0.75f);
+                    countDone_++;
+                }
+                countIn_ = countIn_ - step;
+                if (countIn_ <= 0) {
+                    countIn_ = 0;
+                    tsf_channel_note_off_all(synth_, kClickChannel);
+                }
+            } else {
+                double pos = pos_;
+                double end = to_ > from_ ? std::min(to_, seq_.length) : seq_.length;
+                double stop = std::min(pos + step, end);
+                while (next_ < seq_.events.size() && seq_.events[next_].time < stop) apply(seq_.events[next_++]);
+                while (nextClick_ < seq_.clicks.size() && seq_.clicks[nextClick_].time < stop) {
+                    const Event& e = seq_.clicks[nextClick_++];
+                    if (e.type == Event::Off) tsf_channel_note_off(synth_, e.channel, e.key);
+                    else if (click_) tsf_channel_note_on(synth_, e.channel, e.key, e.velocity);
+                }
+                pos = stop;
+                if (pos >= end - 1e-9) {
+                    loops_++;
+                    if (loop_ && to_ > from_) {
+                        seekLocked(from_);
+                        pos = from_;
+                    } else {
+                        playing_ = false;
+                        silence();
+                    }
+                }
+                pos_ = pos;
+            }
+        }
+        tsf_render_float(synth_, out, int(n), 0);
+        out += 2 * n;
+        frames -= n;
+    }
+}
+
+}  // namespace fw

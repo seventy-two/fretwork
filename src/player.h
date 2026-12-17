@@ -1,0 +1,101 @@
+// The player: a soundfont synth (TinySoundFont) fed by a Sequence on the
+// audio thread (miniaudio), over the whole song or a looped range, at any
+// speed, through a mixer that changes as it plays.
+#pragma once
+
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "sequence.h"
+
+struct tsf;
+
+namespace fw {
+
+// How a track is mixed: on top of the file's own volume and pan.
+struct Mix {
+    float volume = 1;  // 0–1.5, times the file's
+    float pan = -1;    // 0 left … 1 right; < 0 keeps the file's
+    bool mute = false, solo = false;
+};
+
+class Player {
+public:
+    Player();
+    ~Player();
+    Player(const Player&) = delete;
+    Player& operator=(const Player&) = delete;
+
+    // Open loads the soundfont (an .sf2 in memory, which must outlive the
+    // player) and opens the default audio output.
+    bool Open(const void* sf2, size_t size, std::string& err);
+    // OpenOffline loads the soundfont without a sound output, for tests
+    // and tools that call Render themselves.
+    bool OpenOffline(const void* sf2, size_t size);
+
+    // Load replaces what's played, stopping first; mixes are kept by track.
+    void Load(Sequence seq);
+
+    void Play();
+    void Pause();
+    bool Playing() const { return playing_; }
+    // Seek moves to a time in the song (seconds at full speed).
+    void Seek(double sec);
+
+    // SetRange plays [from, to) and, if loop, round again; to ≤ from
+    // means the whole song.
+    void SetRange(double from, double to, bool loop);
+    void SetSpeed(double s);  // 1 is the tab's tempo
+    void SetClick(bool on);   // the metronome
+    void SetCountIn(bool on); // a bar of clicks before playing from a stop
+    void SetTranspose(int semitones);
+    void SetMix(int track, const Mix& m);
+    void SetMasterVolume(float v);
+
+    // Position is where playing is, in seconds into the song at full
+    // speed; during a count-in it stays where playing will start.
+    double Position() const { return pos_; }
+    bool CountingIn() const { return countIn_ > 0; }
+    // Loops counts the times round the range since playing started.
+    int Loops() const { return loops_; }
+
+    // Render fills out with interleaved stereo frames; the audio thread's
+    // work, public for tests and tools.
+    void Render(float* out, unsigned frames);
+
+    static constexpr int kRate = 44100;
+
+private:
+    void setupChannels();
+    void silence();
+    void seekLocked(double sec);
+    void applyMix(int channel);
+    bool audible(int channel) const;
+    const Mix* mixOf(int channel) const;
+    void apply(const Event& e);
+
+    struct Device;
+    std::unique_ptr<Device> dev_;
+    tsf* synth_ = nullptr;
+    std::mutex mu_;
+    Sequence seq_;
+    size_t next_ = 0, nextClick_ = 0;
+    std::atomic<double> pos_{0};
+    std::atomic<int> loops_{0};
+    std::atomic<bool> playing_{false};
+    std::atomic<double> countIn_{0};  // seconds of count-in left
+    double countBeat_ = 0.5;          // its beat length
+    int countBeats_ = 0, countDone_ = 0;
+    double speed_ = 1;
+    double from_ = 0, to_ = 0;
+    bool loop_ = false, click_ = false, countInOn_ = false;
+    int transpose_ = 0;
+    float master_ = 1;
+    std::vector<Mix> mix_;  // by track
+    std::vector<float> autoVolume_, autoPan_;  // by channel slot: the file's, as it changes
+};
+
+}  // namespace fw
