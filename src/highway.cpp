@@ -45,11 +45,25 @@ void add(std::string& s, const std::string& part) {
 // markReached links each note that's hammered, pulled or slid to with the
 // one it comes from on its string, and says so on it; palm mutes and
 // tremolo picking are named where they start, not on every note. A palm
-// mute also runs on from each muted note to the next on its string.
+// mute also runs on from each muted note to the next on its string, and
+// is named once where it starts: on a note whose string wasn't muted just
+// before, unless the notes struck just before it were muted too (then
+// the hand is already down, and it's the same P.M.).
 void markReached(Highway& h) {
     std::vector<int> last(size_t(h.strings + 1), -1);
+    // The notes struck together now, and those before them: when, and
+    // whether muted.
+    double nowOn = -1e9, prevOn = -1e9;
+    bool nowMuted = false, prevMuted = false, named = false;
     for (size_t i = 0; i < h.gems.size(); i++) {
         Gem& g = h.gems[i];
+        if (!g.grace && g.sec > nowOn + 1e-6) {
+            prevOn = nowOn;
+            prevMuted = nowMuted;
+            nowOn = g.sec;
+            nowMuted = g.palmMute;
+            named = false;
+        }
         int pi = last[size_t(g.string)];
         const Gem* prev = pi >= 0 ? &h.gems[size_t(pi)] : nullptr;
         if (prev && g.sec - prev->endSec > 2) prev = nullptr;  // too long ago to be joined
@@ -69,8 +83,9 @@ void markReached(Highway& h) {
             if (carriesOn && prev->palmMute) {
                 h.gems[size_t(pi)].muteEnd = g.sec;
                 h.gems[size_t(pi)].muteJoins = true;
-            } else {
+            } else if (!g.grace && !named && !(prevMuted && nowOn - prevOn < 0.6)) {
                 add(g.detail, "P.M.");
+                named = true;
             }
         }
         last[size_t(g.string)] = int(i);
@@ -405,6 +420,8 @@ Highway collect(const Score& score, const Sequence& seq, int track) {
                     const Beat& gb = beats[i - size_t(graces - g)];
                     int at = gb.grace == Grace::OnBeat ? onTick + g * kGraceTicks : onTick - (graces - g) * kGraceTicks;
                     if (gb.grace == Grace::OnBeat) delay = (g + 1) * kGraceTicks;
+                    bool graceMuted = false;
+                    for (const auto& n : gb.notes) graceMuted |= n.palmMute;
                     for (const auto& n : gb.notes) {
                         if (n.string < 1 || n.string > h.strings) continue;
                         Gem gem;
@@ -415,7 +432,7 @@ Highway collect(const Score& score, const Sequence& seq, int track) {
                         gem.bar = play.bar;
                         gem.grace = true;
                         gem.dead = n.dead;
-                        gem.palmMute = n.palmMute;
+                        gem.palmMute = graceMuted;
                         gem.text = textOf(n);
                         last[n.string] = h.gems.size();
                         h.gems.push_back(gem);
@@ -424,8 +441,14 @@ Highway collect(const Score& score, const Sequence& seq, int track) {
                 double on = sec(onTick + delay), off = sec(play.tick + beat.start + beat.ticks);
                 if (!beat.chord.empty()) h.chords.push_back({on, beat.chord});
                 int struck = 0;
-                for (const auto& n : beat.notes)
+                // A palm mute is the whole hand's: tab writes P.M. over a
+                // beat if any of its notes is muted, and files often mark
+                // only one note of a chord. So here it mutes them all.
+                bool muted = false;
+                for (const auto& n : beat.notes) {
                     if (!n.tieDestination) struck++;
+                    muted |= n.palmMute;
+                }
                 for (const auto& n : beat.notes) {
                     if (n.string < 1 || n.string > h.strings) continue;
                     auto prev = last.find(n.string);
@@ -454,7 +477,7 @@ Highway collect(const Score& score, const Sequence& seq, int track) {
                     gem.chord = struck > 1;
                     gem.ghost = n.ghost;
                     gem.dead = n.dead;
-                    gem.palmMute = n.palmMute;
+                    gem.palmMute = muted;
                     gem.harmonic = n.harmonic != Harmonic::None;
                     gem.vibrato = n.vibrato || beat.whammyVibrato;
                     gem.tremolo = beat.tremoloPicking != 0;

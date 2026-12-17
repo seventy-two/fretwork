@@ -490,13 +490,48 @@ void testHighwayRuns() {
         CHECK_EQ(m.gems[4].detail, std::string("P.M."));  // muted again after the chord
         CHECK(m.gems[4].palmMute && !m.gems[4].muteJoins);  // nothing for a second: it lets go
         CHECK_EQ(m.gems[5].detail, std::string("P.M."));
-        // Each string has its own: the fifth's string is muted for one note,
-        // while the low string's mute runs under it to the next low note.
-        CHECK(m.gems[6].palmMute && !m.gems[6].muteJoins && m.gems[6].detail == "P.M.");
+        // Each string has its own stretch: the fifth's string is muted for
+        // one note, while the low string's mute runs under it to the next
+        // low note. It's all one P.M., so it isn't named again.
+        CHECK(m.gems[6].palmMute && !m.gems[6].muteJoins && m.gems[6].detail.empty());
         CHECK(m.gems[5].muteJoins && m.gems[5].muteEnd == m.gems[7].sec);
         CHECK(!m.gems[7].muteJoins && !m.gems[8].palmMute);
         // A muted note is never taken for the open one before it again.
         CHECK(!m.gems[8].repeat);
+    }
+
+    // Muted chugs on the low string with open notes on another between
+    // them: the low string's mute is one stretch under the open notes, so
+    // it's named once, not at every chug.
+    std::vector<Beat> gallop;
+    for (int i = 0; i < 8; i++) {
+        gallop.push_back(i % 2 ? hwBeat(3, 5 + i, 8) : hwBeat(1, 0, 8));
+        gallop.back().notes[0].palmMute = i % 2 == 0;
+    }
+    Highway ga = highwayOf({gallop}, 120);
+    CHECK_EQ(ga.gems.size(), size_t(8));
+    if (ga.gems.size() == 8) {
+        CHECK_EQ(ga.gems[0].detail, std::string("P.M."));
+        for (size_t i = 2; i < 8; i += 2) CHECK(ga.gems[i].palmMute && ga.gems[i].detail.empty() && ga.gems[i - 2].muteJoins);
+        for (size_t i = 1; i < 8; i += 2) CHECK(!ga.gems[i].palmMute && ga.gems[i].muteEnd == 0);
+    }
+
+    // A chord with only one of its notes marked as muted is muted all
+    // through, as tab writes P.M. over the whole beat.
+    std::vector<Beat> part{hwBeat(1, 0, 4), hwBeat(1, 0, 4)};
+    for (auto& bt : part) {
+        Note up;
+        up.string = 2;
+        up.fret = 2;
+        bt.notes.push_back(up);
+    }
+    part[0].notes[0].palmMute = true;
+    Highway pc = highwayOf({part}, 120);
+    CHECK_EQ(pc.gems.size(), size_t(4));
+    if (pc.gems.size() == 4) {
+        CHECK(pc.gems[0].palmMute && pc.gems[1].palmMute && pc.gems[0].chord);
+        CHECK(pc.gems[0].detail == "P.M." && pc.gems[1].detail.empty());  // named once for the chord
+        CHECK(!pc.gems[2].palmMute && !pc.gems[3].palmMute);
     }
     CHECK_EQ(g.positions.size(), size_t(1));
     if (!g.positions.empty()) CHECK(g.positions[0].fret == 5 && g.positions[0].span == 4);
