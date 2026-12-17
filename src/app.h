@@ -28,6 +28,9 @@ public:
     virtual std::string ConfigDir() = 0;
     virtual std::vector<std::string> LibraryDirs() = 0;
     virtual std::string FontFile(bool bold) = 0;
+    // SymbolFontFile fills in characters FontFile lacks (♩, arrows); none
+    // if FontFile has them.
+    virtual std::string SymbolFontFile() { return {}; }
     // SoundFont is the General MIDI soundfont's bytes; they must last.
     virtual const std::vector<uint8_t>& SoundFont() = 0;
     virtual void Minimise() = 0;
@@ -45,6 +48,7 @@ public:
 struct StartAt {
     int bar = 0;                    // 1-based; 0 for none
     int loopFrom = 0, loopTo = 0;   // 1-based bars, inclusive; 0 for none
+    int track = 0;                  // 1-based track to show alone; 0 for the usual
 };
 
 class App {
@@ -114,7 +118,7 @@ private:
     void ensureVisible(int bar, bool center);
     void setSelection(int from, int to);
     void clearSelection();
-    void defaultTracks();
+    void defaultTracks(int track);
     void storeFileState();
     void restoreFileState(const StartAt& at);
     void setTitle();

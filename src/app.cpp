@@ -157,6 +157,15 @@ void App::ReloadFonts() {
             d.SizePixels = size;
             f = io.Fonts->AddFontDefault(&d);
         }
+        // Symbols the main font may lack (Segoe UI has no ♩) come from
+        // the system's symbol font, merged in.
+        std::string sym = plat_->SymbolFontFile();
+        if (!sym.empty() && fs::exists(fs::u8path(sym))) {
+            static const ImWchar symRanges[] = {0x2190, 0x21FF, 0x2669, 0x266F, 0};
+            ImFontConfig mcfg = cfg;
+            mcfg.MergeMode = true;
+            io.Fonts->AddFontFromFileTTF(sym.c_str(), size, &mcfg, symRanges);
+        }
         return f;
     };
     ui_ = load(regular, std::round(15 * scale_));
@@ -257,11 +266,11 @@ void App::Drop(const std::vector<std::string>& paths) {
     if (!paths.empty()) message("That isn't a Guitar Pro file", true);
 }
 
-void App::defaultTracks() {
+void App::defaultTracks(int track) {
     view_.tracks.clear();
-    const Track& t = score_.tracks[0];
+    const Track& t = score_.tracks[size_t(track)];
     ViewTrack v;
-    v.track = 0;
+    v.track = track;
     v.standard = t.Percussion() || t.Main().tuning.empty() || (t.Main().showStandard && !t.Main().showTab);
     v.tab = !v.standard || t.Main().showTab;
     if (t.Main().showStandard && t.Main().showTab) v.standard = v.tab = true;
@@ -275,7 +284,8 @@ void App::restoreFileState(const StartAt& at) {
     view_.tracks.erase(std::remove_if(view_.tracks.begin(), view_.tracks.end(),
                                       [&](const ViewTrack& v) { return v.track < 0 || v.track >= int(score_.tracks.size()); }),
                        view_.tracks.end());
-    if (view_.tracks.empty()) defaultTracks();
+    if (at.track > 0 && at.track <= int(score_.tracks.size())) defaultTracks(at.track - 1);
+    if (view_.tracks.empty()) defaultTracks(0);
     speed_ = view_.speed;
     player_.SetSpeed(speed_);
     loop_ = view_.looping;
@@ -813,17 +823,32 @@ void App::toolbar() {
     ImVec2 o = ImGui::GetCursorScreenPos();
     float w = ImGui::GetContentRegionAvail().x;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddLine(ImVec2(o.x, o.y + h - 1), ImVec2(o.x + w, o.y + h - 1), U32(p.border), 1);
     ImGui::SetCursorScreenPos(ImVec2(o.x + 10 * k, o.y + (h - 32 * k) / 2));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4 * k, 4 * k));
+    // A narrow window wraps the toolbar's groups onto more rows: group
+    // starts the next group (width, in unscaled pixels) after a separator,
+    // or on a new row if it wouldn't fit.
+    int rows = 1;
+    const float limit = o.x + w - 10 * k - 76 * k;  // theme and help stay on the first row
+    auto group = [&](float width) {
+        ImGui::SameLine(0, 0);
+        float x = ImGui::GetCursorScreenPos().x;
+        if (x + 17 * k + width * k > (rows == 1 ? limit : o.x + w - 10 * k)) {
+            ImGui::NewLine();
+            ImGui::SetCursorScreenPos(ImVec2(o.x + 10 * k, o.y + h * float(rows) + (h - 32 * k) / 2));
+            rows++;
+        } else {
+            separator();
+        }
+    };
 
     if (iconButton("##open", Icon::Open, false, "Open a tab (Ctrl+O)")) openRequested_ = true;
     ImGui::SameLine();
     if (iconButton("##save", Icon::Save, false, "Save as .gp (Ctrl+S)", loaded_ && modified())) save();
-    separator();
+    group(300);
     if (iconButton("##start", Icon::Start, false, "To the start (Home)", loaded_)) {
         player_.Seek(vs_.hasSelection ? secOfTick(vs_.selFrom) : 0);
-        wantScrollY_ = vs_.hasSelection ? -1 : 0;
+        wantScrollY_ = vs_.hasSelection ? -1.0f : 0.0f;
     }
     ImGui::SameLine();
     bool playing = player_.Playing();
@@ -850,7 +875,7 @@ void App::toolbar() {
         ImGui::PopFont();
         ImGui::Dummy(ImVec2(tw, 32 * k));
     }
-    separator();
+    group(230);
     if (iconButton("##loop", Icon::Loop, loop_, vs_.hasSelection ? "Loop the selection (Ctrl+L)" : "Loop the song (Ctrl+L)", loaded_)) {
         loop_ = !loop_;
         applyRange();
@@ -891,7 +916,7 @@ void App::toolbar() {
             ImGui::EndPopup();
         }
     }
-    separator();
+    group(110);
     if (iconButton("##tracks", Icon::Tracks, false, "Tracks and notation", loaded_)) ImGui::OpenPopup("tracks");
     tracksPopup();
     ImGui::SameLine();
@@ -902,7 +927,7 @@ void App::toolbar() {
     }
     ImGui::SameLine();
     if (iconButton("##mixer", Icon::Mixer, state_.mixerOpen, "Mixer", loaded_)) state_.mixerOpen = !state_.mixerOpen;
-    separator();
+    group(110);
     if (iconButton("##edit", Icon::Edit, editMode_, "Edit (E): fix frets, strings and rhythm", loaded_)) {
         editMode_ = !editMode_;
         if (editMode_) ClampCaret(score_, caret_);
@@ -915,16 +940,18 @@ void App::toolbar() {
     if (iconButton("##redo", Icon::Redo, false, "Redo (Ctrl+Y)", hist_.CanRedo())) {
         if (hist_.Redo(score_, caret_)) afterEdit();
     }
-    // Right-hand side: theme and help.
+    // Right-hand side of the first row: theme and help.
     float right = o.x + w - 10 * k - 32 * k * 2 - 4 * k;
     ImGui::SameLine();
-    if (ImGui::GetCursorScreenPos().x < right) ImGui::SetCursorScreenPos(ImVec2(right, ImGui::GetCursorScreenPos().y));
+    ImGui::SetCursorScreenPos(ImVec2(right, o.y + (h - 32 * k) / 2));
     const char* themeTip = state_.theme == Theme::Dark ? "Theme: dark (Ctrl+T)" : state_.theme == Theme::Oled ? "Theme: OLED black (Ctrl+T)" : "Theme: light (Ctrl+T)";
     if (iconButton("##theme", Icon::Theme, false, themeTip)) state_.theme = NextTheme(state_.theme);
-    ImGui::SameLine();
+    ImGui::SetCursorScreenPos(ImVec2(right + 36 * k, o.y + (h - 32 * k) / 2));
     if (iconButton("##help", Icon::Help, false, "Keyboard shortcuts (F1)")) helpRequested_ = true;
     ImGui::PopStyleVar();
-    ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + h));
+    float total = h * float(rows);
+    dl->AddLine(ImVec2(o.x, o.y + total - 1), ImVec2(o.x + w, o.y + total - 1), U32(p.border), 1);
+    ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + total));
     ImGui::Dummy(ImVec2(0, 0));
 }
 
@@ -1264,8 +1291,6 @@ void App::scoreMouse(ImVec2 origin, bool hovered) {
         if (!b || h.onset < 0 || h.onset + 1 >= int(b->onsets.size())) return mb.start + mb.Duration();
         return mb.start + b->onsets[size_t(h.onset + 1)];
     };
-    if (std::getenv("FRETWORK_DEBUG") && (ImGui::IsMouseClicked(0) || ImGui::IsMouseDown(0)))
-        std::fprintf(stderr, "frame %d mouse %.0f,%.0f clicked %d hovered %d\n", ImGui::GetFrameCount(), io.MousePos.x, io.MousePos.y, ImGui::IsMouseClicked(0), hovered);
     if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         Hit h = HitTest(score_, layout_, rel);
         if (h.ok) {
@@ -1308,8 +1333,6 @@ void App::scoreMouse(ImVec2 origin, bool hovered) {
     }
     if (dragging_) {
         Hit h = HitTest(score_, layout_, rel);
-        if (std::getenv("FRETWORK_DEBUG"))
-            std::fprintf(stderr, "drag rel %.0f,%.0f ok %d bar %d tick %d down %d\n", rel.x, rel.y, h.ok, h.bar, h.tick, ImGui::IsMouseDown(0));
         float moved = std::fabs(io.MousePos.x - dragStart_.x) + std::fabs(io.MousePos.y - dragStart_.y);
         if (h.ok && moved > 6 * scale_) {
             int a = std::min(dragAnchor_, h.tick);

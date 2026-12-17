@@ -1079,11 +1079,10 @@ private:
         float x = beatX(b, beats[size_t(c.beat)]);
         float k = k_;
         float top = r.y + r.top, bottom = r.y + r.Bottom();
-        dl_->AddRect(at(x - 10 * k, top - 6 * k), at(x + 10 * k, bottom + 6 * k), st_.accent, 3 * k, 0, 1.5f * k);
+        dl_->AddRectFilled(at(x - 11 * k, top - 6 * k), at(x + 11 * k, bottom + 6 * k), st_.accentSoft, 3 * k);
         if (r.kind == RowKind::Tab) {
             float y = top + r.gap * float(st.Strings() - c.string);
-            dl_->AddRectFilled(at(x - 9 * k, y - r.gap * 0.45f), at(x + 9 * k, y + r.gap * 0.45f), st_.accentSoft, 2 * k);
-            dl_->AddRect(at(x - 9 * k, y - r.gap * 0.45f), at(x + 9 * k, y + r.gap * 0.45f), st_.accent, 2 * k, 0, 1.5f * k);
+            dl_->AddRect(at(x - 10 * k, y - r.gap * 0.5f), at(x + 10 * k, y + r.gap * 0.5f), st_.accent, 3 * k, 0, 1.6f * k);
         }
         (void)t;
     }

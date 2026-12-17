@@ -249,6 +249,7 @@ int main(int argc, char** argv) {
         else if (a == "--scale" && i + 1 < argc) forceScale = float(std::atof(argv[++i]));
         else if (a == "--script" && i + 1 < argc) scriptPath = argv[++i];
         else if (a == "--bar" && i + 1 < argc) at.bar = std::atoi(argv[++i]);
+        else if (a == "--track" && i + 1 < argc) at.track = std::atoi(argv[++i]);
         else if (a == "--loop" && i + 1 < argc) std::sscanf(argv[++i], "%d-%d", &at.loopFrom, &at.loopTo);
         else file = a;
     }
