@@ -262,7 +262,7 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
     const double past = -(hitX - left) / std::max(1.0f, right - hitX) * d.ahead;
     const float pps = (right - hitX) / float(d.ahead);  // pixels a second
     auto xOf = [&](double t) { return hitX + float(t) * pps; };
-    const float top = yOf(n) - row * 0.6f, bottom = yOf(1) + row * 0.6f;
+    const float top = y0 - row * 0.6f, bottom = y0 + staffH + row * 0.6f;  // either way up
 
     // Times to draw, as the other styles: a loop comes round again.
     std::vector<double> offsets{0};
