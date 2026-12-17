@@ -587,6 +587,10 @@ void App::relayout(float width) {
     o.scale = state_.zoom * scale_;
     o.horizontal = view_.horizontal;
     layout_ = LayoutScore(score_, o);
+    // Bars that don't add up, in the tracks shown.
+    std::vector<int> shown;
+    for (const auto& vt : view_.tracks) shown.push_back(vt.track);
+    vs_.badBars = BadBars(score_, &shown);
     layoutWidth_ = width;
     layoutZoom_ = state_.zoom;
     layoutDirty_ = false;

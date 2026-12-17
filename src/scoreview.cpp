@@ -345,8 +345,12 @@ private:
             barLines(r, b, top, bottom, i);
             if (r.kind == RowKind::Standard) standardBar(r, t, st, b);
             else tabBar(r, t, st, b, ri);
-            if (vs_.badBars.size() > size_t(b.bar) && vs_.badBars[size_t(b.bar)] && ri == 0)
-                dl_->AddRectFilled(at(b.x + 1, top - 3 * k_), at(b.x + b.w - 1, top - 1 * k_), st_.warn);
+            // A bar that doesn't add up: a mark under the system, clear of
+            // the notes.
+            if (vs_.badBars.size() > size_t(b.bar) && vs_.badBars[size_t(b.bar)] && ri + 1 == sys_.rows.size()) {
+                float y = r.y + r.height - 4 * k_;
+                dl_->AddRectFilled(at(b.x + 3 * k_, y), at(b.x + b.w - 3 * k_, y + 2.5f * k_), st_.warn, 1.5f * k_);
+            }
         }
         if (vs_.showCaret && vs_.caret.track == r.track && vs_.caret.staff == r.staff) caret(r, t, st);
     }
