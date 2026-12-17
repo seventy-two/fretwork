@@ -1420,16 +1420,30 @@ private:
             float w = std::max(1.0f, std::round(1.5f * k_));
             ImVec2 a = at(x, y0), z = at(x, y1);
             a.x = std::round(a.x - w / 2);
-            // A soft light round it: the line stays slim but is easy to
-            // find. Playing, a little more of it trails behind than runs
-            // ahead, and it fades out towards the line's ends.
+            // A soft light just behind it, only while a note it has just
+            // passed rings: bright as the note is struck, gone over about
+            // a beat, so the line glows on notes and not on rests.
             if (st_.glow > 0) {
-                const float behind = (vs_.playing ? 14 : 11) * k_, ahead = (vs_.playing ? 7 : 11) * k_, cx = a.x + w / 2, mid = (a.y + z.y) / 2;
-                const ImU32 lit = fx::Fade(st_.accent, 0.26f * st_.glow), none = st_.accent & ~IM_COL32_A_MASK;
-                dl_->AddRectFilledMultiColor(ImVec2(cx - behind, a.y), ImVec2(cx, mid), none, fx::Fade(lit, 0.35f), lit, none);
-                dl_->AddRectFilledMultiColor(ImVec2(cx - behind, mid), ImVec2(cx, z.y), none, lit, fx::Fade(lit, 0.35f), none);
-                dl_->AddRectFilledMultiColor(ImVec2(cx, a.y), ImVec2(cx + ahead, mid), fx::Fade(lit, 0.35f), none, none, lit);
-                dl_->AddRectFilledMultiColor(ImVec2(cx, mid), ImVec2(cx + ahead, z.y), lit, none, none, fx::Fade(lit, 0.35f));
+                float fresh = 0;
+                for (const auto& r : sys_.rows) {
+                    if (r.track < 0 || r.track >= int(s_.tracks.size())) continue;
+                    const Track& t = s_.tracks[size_t(r.track)];
+                    if (r.staff < 0 || size_t(r.staff) >= t.staves.size()) continue;
+                    const Staff& sf = t.staves[size_t(r.staff)];
+                    if (size_t(b.bar) >= sf.bars.size()) continue;
+                    for (const auto& v : sf.bars[size_t(b.bar)].voices)
+                        for (const auto& beat : v.beats) {
+                            bool fresh_note = false;
+                            for (const auto& n : beat.notes) fresh_note |= !n.tieDestination;
+                            if (fresh_note && beat.start <= vs_.cursorTick - mb.start) fresh = std::max(fresh, struck(b.bar, beat));
+                        }
+                }
+                if (fresh > 0) {
+                    const float behind = 14 * k_, cx = a.x + w / 2, mid = (a.y + z.y) / 2;
+                    const ImU32 lit = fx::Fade(st_.accent, 0.26f * st_.glow * fresh), none = st_.accent & ~IM_COL32_A_MASK;
+                    dl_->AddRectFilledMultiColor(ImVec2(cx - behind, a.y), ImVec2(cx, mid), none, fx::Fade(lit, 0.35f), lit, none);
+                    dl_->AddRectFilledMultiColor(ImVec2(cx - behind, mid), ImVec2(cx, z.y), none, lit, fx::Fade(lit, 0.35f), none);
+                }
             }
             dl_->AddRectFilled(a, ImVec2(a.x + w, z.y), (st_.accent & 0x00FFFFFF) | 0xE0000000);
         }
