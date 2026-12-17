@@ -25,3 +25,7 @@ inline void FwImAssertFailed(const char* expr, const char* file, int line) {
 }
 
 #define IM_ASSERT(e) ((e) ? (void)0 : FwImAssertFailed(#e, __FILE__, __LINE__))
+
+// 32-bit indices: the highway can pass 65536 vertices in one window, and
+// WebGL (OpenGL ES 3) can't draw from a vertex offset to get round that.
+#define ImDrawIdx ImU32
