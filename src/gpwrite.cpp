@@ -100,7 +100,7 @@ const char* fingerName(int f) {
 void noteKey(std::ostringstream& o, const Note& n) {
     o << n.string << ',' << n.fret << ',' << n.tieDestination << n.tieOrigin << n.dead << n.ghost << n.palmMute << n.letRing
       << n.hammerPullOrigin << n.hammerPullDestination << n.vibrato << n.staccato << int(n.accent) << int(n.dynamic)
-      << int(n.slideOut) << int(n.slideIn) << int(n.harmonic) << ',' << n.harmonicFret << ',' << n.trillFret << ','
+      << int(n.slideOut) << int(n.slideIn) << int(n.harmonic) << ',' << n.harmonicFret << ',' << n.trillFret << '/' << n.trillSpeed << ','
       << n.leftFinger << ',' << n.rightFinger << ',' << int(n.spell) << ',' << n.srcId << ':';
     for (const auto& p : n.bend) o << p.offset << '/' << p.value << ' ';
     o << ';';
@@ -657,7 +657,21 @@ private:
                    bool isNew) {
         if (note.ghost) add(n, "AntiAccent", "normal");
         if (note.letRing) add(n, "LetRing");
-        if (note.trillFret >= 0) add(n, "Trill", str(note.trillFret + st.capo + st.StringPitch(note.string)));  // a pitch
+        if (note.trillFret >= 0) {
+            add(n, "Trill", str(note.trillFret + st.capo + st.StringPitch(note.string)));  // a pitch
+            // Its speed, as Guitar Pro keeps it: a trilled note's length at
+            // 480 ticks a quarter.
+            xml_node xs = n.child("XProperties");
+            if (!xs) xs = n.append_child("XProperties");
+            for (xml_node x = xs.child("XProperty"); x;) {
+                xml_node next = x.next_sibling("XProperty");
+                if (std::string(x.attribute("id").value()) == "688062467") xs.remove_child(x);
+                x = next;
+            }
+            xml_node x = xs.append_child("XProperty");
+            x.append_attribute("id") = "688062467";
+            add(x, "Int", str(1920 / std::max(1, note.trillSpeed ? note.trillSpeed : 16)));
+        }
         int accent = (note.staccato ? 1 : 0) | (note.accent == Accent::Normal ? 8 : note.accent == Accent::Heavy ? 4 : 0);
         if (accent) add(n, "Accent", str(accent));
         if (note.tieOrigin || note.tieDestination) {

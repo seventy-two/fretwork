@@ -516,7 +516,15 @@ private:
             } else if (name == "AntiAccent") n.ghost = true;
             else if (name == "Trill") {
                 trillPitch_[id] = toInt(text(c), -1);  // a pitch; made a fret once the string's known
-                n.trillSpeed = 16;
+                if (n.trillSpeed == 0) n.trillSpeed = 16;
+            } else if (name == "XProperties") {
+                // 688062467 is the trill's speed: each trilled note's length
+                // at 480 ticks a quarter (120 a 16th, 60 a 32nd, 30 a 64th).
+                for (auto x : c.children("XProperty"))
+                    if (std::string(x.attribute("id").value()) == "688062467") {
+                        int v = toInt(text(x.child("Int")), 0);
+                        if (v > 0) n.trillSpeed = std::clamp(int(std::lround(1920.0 / v)), 4, 128);
+                    }
             } else if (name == "LeftFingering") n.leftFinger = finger(text(c));
             else if (name == "RightFingering") n.rightFinger = finger(text(c));
             else if (name == "InstrumentArticulation") drums_[id].articulation = toInt(text(c), -1);
