@@ -174,6 +174,20 @@ void testSequenceTiming() {
     CHECK_EQ(ons, 11);
 }
 
+void testTempoRamp() {
+    // 120 ramping to 60 over a 4/4 bar: between 2 s (all at 120) and 4 s (all
+    // at 60), about 2.8 s (the harmonic mean, 80 bpm, is 3 s; steps of 16 run
+    // a little fast).
+    auto b = std::vector<MasterBar>{bar(), bar()};
+    b[0].tempos.push_back({0, 120, {}, true});
+    b[1].tempos.push_back({0, 60, {}});
+    Score s = scoreOf(b);
+    Sequence q = BuildSequence(s);
+    CHECK_EQ(q.plays.size(), size_t(2));
+    if (q.plays.size() == 2) CHECK(q.plays[1].sec > 2.7 && q.plays[1].sec < 3.0);
+    CHECK(std::fabs(q.length - q.plays[1].sec - 4.0) < 1e-6);  // then steady at 60
+}
+
 void testSwing() {
     // Two eighths in a swung bar: the second starts two-thirds into the beat.
     auto b = std::vector<MasterBar>{bar(1, 4)};
@@ -263,6 +277,7 @@ int main() {
     testPlayOrder();
     testSequenceTiming();
     testSwing();
+    testTempoRamp();
     testLyrics();
     testHarmonics();
     testText();

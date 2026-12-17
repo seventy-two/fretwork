@@ -68,14 +68,32 @@ public:
             }
         }
         q_.tempo.push_back({0, 0, 60.0 / (bpm * kTicksPerQuarter)});
+        // The changes in playing order; a linear one ramps to the next.
+        struct Change {
+            int tick;
+            double bpm;
+            bool linear;
+        };
+        std::vector<Change> changes;
         for (const auto& bp : order) {
             const auto& mb = s_.masterBars[size_t(bp.bar)];
-            for (const auto& tc : mb.tempos) {
-                if (tc.bpm <= 0) continue;
-                int tick = bp.tick + int(tc.ratio * mb.Duration());
-                double sec = q_.TickToSec(tick);
-                if (tick == q_.tempo.back().tick) q_.tempo.pop_back();
-                q_.tempo.push_back({tick, sec, 60.0 / (tc.bpm * kTicksPerQuarter)});
+            for (const auto& tc : mb.tempos)
+                if (tc.bpm > 0) changes.push_back({bp.tick + int(tc.ratio * mb.Duration()), tc.bpm, tc.linear});
+        }
+        auto setTempo = [&](int tick, double at) {
+            double sec = q_.TickToSec(tick);
+            if (tick == q_.tempo.back().tick) q_.tempo.pop_back();
+            q_.tempo.push_back({tick, sec, 60.0 / (at * kTicksPerQuarter)});
+        };
+        for (size_t i = 0; i < changes.size(); i++) {
+            const Change& c = changes[i];
+            const Change* n = i + 1 < changes.size() ? &changes[i + 1] : nullptr;
+            if (c.linear && n && n->tick > c.tick && n->bpm != c.bpm) {
+                const int steps = 16;
+                for (int k = 0; k < steps; k++)
+                    setTempo(c.tick + (n->tick - c.tick) * k / steps, c.bpm + (n->bpm - c.bpm) * (k + 0.5) / steps);
+            } else {
+                setTempo(c.tick, c.bpm);
             }
         }
         for (const auto& bp : order) {
@@ -294,9 +312,10 @@ private:
         // kept for its own bend.
         struct Span {
             const Note* note;
+            const Beat* beat;
             int from, to;  // played ticks
         };
-        std::vector<Span> spans{{&n, onTick, endTick}};
+        std::vector<Span> spans{{&n, &beat, onTick, endTick}};
         Pos p{pi, i};
         while (!st.percussion) {
             Pos q = p;
@@ -310,7 +329,7 @@ private:
             bool st2 = nb->tupletNumerator != nb->tupletDenominator;
             int from = tickOf(q.play, nb->start, st2);
             endTick = tickOf(q.play, nb->start + nb->ticks, st2);
-            spans.push_back({tied, from, endTick});
+            spans.push_back({tied, nb, from, endTick});
         }
         int dur = endTick - onTick;
         float vel = Velocity(n);
@@ -331,39 +350,41 @@ private:
         const int key = st.percussion ? drumKey(n.fret) : PitchOf(st, n);
         if (!st.percussion) centre(c, tOn);
         double extendTo = tOff;  // a legato slide carries the note on
-        // Bends, slides and vibrato move this channel's pitch wheel.
+        // Bends, whammy, slides and vibrato move this channel's pitch wheel:
+        // each is a curve over time, summed and sent as one stream, so a
+        // whammy dive with vibrato wobbles around the dive, not around zero.
         if (!st.percussion && !n.dead) {
             const double len = tOff - tOn;
-            // Each note of a tie chain bends over its own span; a note
-            // without a bend holds where the one before it ended.
-            bool bent = false;
-            for (const auto& sp : spans)
-                for (const auto& bp : sp.note->bend) bent |= bp.value != 0;
-            auto shape = [&](const std::vector<BendPoint>& pts, double t0, double t1) {
-                for (int k = 0; k <= 20; k++) {
-                    double pos = k / 20.0 * 60;
-                    double val = pts.front().value;
-                    for (size_t b = 0; b + 1 < pts.size(); b++) {
-                        const auto &a = pts[b], &e = pts[b + 1];
-                        if (pos >= a.offset && pos <= e.offset) {
-                            double f = e.offset == a.offset ? 1 : (pos - a.offset) / (e.offset - a.offset);
-                            val = a.value + (e.value - a.value) * f;
-                            break;
-                        }
-                        if (pos > e.offset) val = e.value;
-                    }
-                    wheel(c, t0 + (t1 - t0) * k / 20.0 * 0.98, val / 2.0);
-                }
+            struct Key {
+                double t, v;  // seconds, semitones
             };
-            if (bent) {
-                for (const auto& sp : spans) {
-                    bool has = false;
-                    for (const auto& bp : sp.note->bend) has |= bp.value != 0;
-                    if (has && sp.note->bend.size() >= 2) shape(sp.note->bend, sec(sp.from), sec(std::min(sp.to, offTick)));
+            std::vector<std::vector<Key>> curves;
+            struct Wobble {
+                double from, to, depth;
+            };
+            std::vector<Wobble> wobbles;
+            // A bend or whammy shape (offsets 0–60, quarter tones) over t0–t1.
+            auto shape = [&](const std::vector<BendPoint>& pts, double t0, double t1, std::vector<Key>& out) {
+                for (const auto& bp : pts) out.push_back({t0 + (t1 - t0) * std::clamp(bp.offset, 0, 60) / 60.0 * 0.98, bp.value / 2.0});
+            };
+            // Each note of a tie chain bends, and each beat dips the bar,
+            // over its own span; one without holds where the last left off.
+            std::vector<Key> bends, whammies;
+            for (const auto& sp : spans) {
+                double a = sec(sp.from), b = sec(std::min(sp.to, offTick));
+                if (b <= a) continue;
+                bool has = false;
+                for (const auto& bp : sp.note->bend) has |= bp.value != 0;
+                if (has && sp.note->bend.size() >= 2) shape(sp.note->bend, a, b, bends);
+                if (sp.beat->whammy.size() >= 2) shape(sp.beat->whammy, a, b, whammies);
+                if (sp.note->vibrato || sp.beat->whammyVibrato) {
+                    double from = &sp == &spans.front() ? a + (b - a) * 0.2 : a;
+                    wobbles.push_back({from, b - 0.02, sp.beat->whammyVibrato ? 0.45 : 0.3});
                 }
-            } else if (beat.whammy.size() >= 2) {
-                shape(beat.whammy, tOn, tOff);
-            } else if (n.slideOut == Slide::Shift || n.slideOut == Slide::Legato) {
+            }
+            if (!bends.empty()) curves.push_back(bends);
+            if (!whammies.empty()) curves.push_back(whammies);
+            if (bends.empty() && whammies.empty() && (n.slideOut == Slide::Shift || n.slideOut == Slide::Legato)) {
                 // Glide to the next note on this string.
                 Pos q = p;
                 const Note* target = nullptr;
@@ -375,7 +396,7 @@ private:
                 }
                 if (target) {
                     double d = PitchOf(st, *target) - key;
-                    for (int k = 0; k <= 6; k++) wheel(c, tOn + len * (0.6 + 0.38 * k / 6.0), d * k / 6.0);
+                    curves.push_back({{tOn + len * 0.6, 0}, {tOn + len * 0.98, d}});
                     if (n.slideOut == Slide::Legato && std::fabs(d) <= kWheelRange && !target->tieDestination) {
                         // A legato slide isn't picked again: this note sounds
                         // on through the one it slides to.
@@ -388,15 +409,36 @@ private:
             } else if (n.slideOut == Slide::OutDown || n.slideOut == Slide::OutUp || n.slideOut == Slide::PickDown ||
                        n.slideOut == Slide::PickUp) {
                 double d = n.slideOut == Slide::OutUp || n.slideOut == Slide::PickUp ? 5 : -5;
-                for (int k = 0; k <= 6; k++) wheel(c, tOn + len * (0.6 + 0.38 * k / 6.0), d * k / 6.0);
+                curves.push_back({{tOn + len * 0.6, 0}, {tOn + len * 0.98, d}});
             }
-            if (n.slideIn == Slide::IntoFromBelow || n.slideIn == Slide::IntoFromAbove) {
-                double d = n.slideIn == Slide::IntoFromBelow ? -3 : 3;
-                for (int k = 0; k <= 4; k++) wheel(c, tOn + std::min(0.08, len * 0.2) * k / 4.0, d * (1 - k / 4.0));
-            }
-            if ((n.vibrato || beat.whammyVibrato) && !bent && len > 0.15) {
-                for (double t = tOn + len * 0.2; t < tOff - 0.02; t += 1 / 40.0)
-                    wheel(c, t, 0.3 * std::sin((t - tOn) * 2 * kPi * 5.5));
+            if (n.slideIn == Slide::IntoFromBelow || n.slideIn == Slide::IntoFromAbove)
+                curves.push_back({{tOn, n.slideIn == Slide::IntoFromBelow ? -3.0 : 3.0}, {tOn + std::min(0.08, len * 0.2), 0}});
+            if (len <= 0.15) wobbles.clear();
+            if (!curves.empty() || !wobbles.empty()) {
+                // A curve is 0 before its first point (unless that's at the
+                // start), straight between points, and holds after its last.
+                auto at = [&](const std::vector<Key>& ks, double t) {
+                    if (t < ks.front().t) return ks.front().t <= tOn + 1e-3 ? ks.front().v : 0.0;
+                    for (size_t j = 0; j + 1 < ks.size(); j++)
+                        if (t <= ks[j + 1].t) {
+                            double span = ks[j + 1].t - ks[j].t;
+                            return span <= 0 ? ks[j + 1].v : ks[j].v + (ks[j + 1].v - ks[j].v) * (t - ks[j].t) / span;
+                        }
+                    return ks.back().v;
+                };
+                const double end = std::max(tOn, extendTo - 0.005);
+                double last = 1e9;
+                for (double t = tOn;; t = std::min(end, t + 0.012)) {
+                    double val = 0;
+                    for (const auto& cv : curves) val += at(cv, t);
+                    for (const auto& w : wobbles)
+                        if (t >= w.from && t <= w.to) val += w.depth * std::sin((t - w.from) * 2 * kPi * 5.5);
+                    if (std::fabs(val - last) > 0.01) {
+                        wheel(c, t, val);
+                        last = val;
+                    }
+                    if (t >= end) break;
+                }
             }
         }
         // Trills alternate with the trilled fret; tremolo picking repeats.

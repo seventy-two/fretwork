@@ -222,7 +222,8 @@ public:
             int ref = parts.size() > 1 ? toInt(parts[1].c_str()) : 1;
             static const double refs[] = {1, 0.5, 1, 1.5, 2, 3};
             if (ref < 1 || ref > 5) ref = 2;
-            tempos_[bar].push_back({toFloat(text(a.child("Position"))), v * refs[ref], text(a.child("Text"))});
+            tempos_[bar].push_back({toFloat(text(a.child("Position"))), v * refs[ref], text(a.child("Text")),
+                                    std::strcmp(text(a.child("Linear")), "true") == 0});
         }
 
         for (auto t : root.child("Tracks").children("Track")) parseTrack(t);

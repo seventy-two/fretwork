@@ -299,7 +299,7 @@ private:
         bool first = s_.masterBars.empty() || s_.masterBars[0].tempos.empty() || s_.masterBars[0].tempos[0].ratio > 0;
         if (first) tempoAutomation(autos, 0, 0, s_.tempo, s_.tempoLabel);
         for (const auto& mb : s_.masterBars)
-            for (const auto& tc : mb.tempos) tempoAutomation(autos, mb.index, tc.ratio, tc.bpm, tc.text);
+            for (const auto& tc : mb.tempos) tempoAutomation(autos, mb.index, tc.ratio, tc.bpm, tc.text, tc.linear);
         add(gpif, "AudioTracks");
         xml_node tracks = add(gpif, "Tracks");
         for (const auto& t : s_.tracks) track(tracks, t);
@@ -307,10 +307,10 @@ private:
         for (const auto& mb : s_.masterBars) masterBar(mbs, mb);
     }
 
-    void tempoAutomation(xml_node autos, int bar, double ratio, double bpm, const std::string& text) {
+    void tempoAutomation(xml_node autos, int bar, double ratio, double bpm, const std::string& text, bool linear = false) {
         xml_node a = add(autos, "Automation");
         add(a, "Type", "Tempo");
-        add(a, "Linear", "false");
+        add(a, "Linear", linear ? "true" : "false");
         add(a, "Bar", str(bar));
         add(a, "Position", num(ratio));
         add(a, "Visible", "true");

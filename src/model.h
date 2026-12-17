@@ -188,6 +188,7 @@ struct TempoChange {
     double ratio = 0;  // where in the bar, 0–1
     double bpm = 120;
     std::string text;  // a label such as "Moderato", if any
+    bool linear = false;  // ramps from here to the next change's tempo
 };
 
 struct MasterBar {
