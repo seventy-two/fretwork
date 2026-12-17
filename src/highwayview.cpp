@@ -153,79 +153,24 @@ struct GemLook {
     float pop = 0;  // how fresh its strike is, 1 fading to 0: it's lit white for a moment
 };
 
-// A quad with its corners cut by about c pixels: a gem's outline. The
-// eight points go round clockwise from the top left.
-void chamferQ(const Quad& q, float c, ImVec2 out[8]) {
-    const float w = std::max(1.0f, std::hypot(q.p[1].x - q.p[0].x, q.p[1].y - q.p[0].y));
-    const float h = std::max(1.0f, std::hypot(q.p[3].x - q.p[0].x, q.p[3].y - q.p[0].y));
-    const float cu = std::min(0.3f, c / w), cv = std::min(0.3f, c / h);
-    out[0] = inQ(q, cu, 0), out[1] = inQ(q, 1 - cu, 0), out[2] = inQ(q, 1, cv), out[3] = inQ(q, 1, 1 - cv);
-    out[4] = inQ(q, 1 - cu, 1), out[5] = inQ(q, cu, 1), out[6] = inQ(q, 0, 1 - cv), out[7] = inQ(q, 0, cv);
-}
-
-// fillShaded fills a convex outline lit from top to bottom.
-void fillShaded(ImDrawList* dl, const ImVec2* pts, int n, ImU32 top, ImU32 bottom) {
-    float y0 = pts[0].y, y1 = pts[0].y;
-    for (int i = 1; i < n; i++) y0 = std::min(y0, pts[i].y), y1 = std::max(y1, pts[i].y);
-    const int from = dl->VtxBuffer.Size;
-    dl->AddConvexPolyFilled(pts, n, (top & IM_COL32_A_MASK) | 0x00FFFFFF);
-    fx::Shade(dl, from, y0, y1, top, bottom);
-}
-
 void gemBody(ImDrawList* dl, const Quad& q, const GemLook& l, float k) {
-    const float h = l.h, a = (l.plain ? 0.8f : 1.0f) * l.alpha;
-    const ImVec4 fill = mix(l.fill, kWhite, 0.55f * l.pop);
-    if (h < 5 * k) {  // far away: a plain chip
-        fillQ(dl, q, U32(l.open ? l.hollow : fill, a));
-        if (l.open) lineQ(dl, q, U32(fill, l.alpha), std::max(1.0f, l.line * 0.5f));
-        return;
-    }
-    const float cut = std::min(h * 0.22f, 6 * k);
-    // A ringing note casts its colour on the road under it.
-    if (!l.mute && !l.plain && h >= 9 * k) {
-        const ImVec2 foot = inQ(q, 0.5f, 1.05f);
-        const float w = std::max(1.0f, q.p[1].x - q.p[0].x);
-        fx::Glow(dl, foot, w * 0.8f, h * 0.7f, U32(l.fill, (0.22f + 0.3f * l.pop) * l.alpha));
-    }
-    ImVec2 body[8], face[8];
-    // Its thickness: the gem's side, in shade, showing under its face.
-    {
-        const float t = std::min(h * 0.16f, 5 * k);
-        Quad s = q;
-        for (auto& p : s.p) p.y += t;
-        chamferQ(s, cut, body);
-        dl->AddConvexPolyFilled(body, 8, U32(mix(l.fill, kBlack, l.mute ? 0.6f : 0.5f), a));
-    }
-    chamferQ(q, cut, body);
     if (l.open) {
-        // Open strings: a ring of the string's colour round a dark middle.
-        fillShaded(dl, body, 8, U32(mix(fill, kWhite, 0.25f), a), U32(mix(fill, kBlack, 0.25f), a));
-        const float in = std::min(l.line, h * 0.2f);
-        const float w = std::max(1.0f, q.p[1].x - q.p[0].x);
-        Quad iq = partQ(q, in / w, in / h, 1 - in / w, 1 - in / h);
-        chamferQ(iq, cut * 0.7f, face);
-        fillShaded(dl, face, 8, U32(mix(l.hollow, fill, 0.18f + 0.5f * l.pop), 0.95f * a), U32(mix(l.hollow, fill, 0.06f + 0.5f * l.pop), 0.95f * a));
+        // Open strings: hollow, the string's colour round a dark middle.
+        fillQ(dl, q, U32(mix(l.hollow, l.fill, 0.5f * l.pop), 0.9f * l.alpha));
+        lineQ(dl, q, U32(mix(l.fill, kWhite, 0.5f * l.pop), l.alpha), l.line);
         return;
     }
-    // The rim: deeper than the face, a little darker at its foot.
-    fillShaded(dl, body, 8, U32(mix(fill, kBlack, 0.12f), a), U32(mix(fill, kBlack, 0.38f), a));
-    // The face, set in from the rim, lit from above; a muted one is matt.
-    const float w = std::max(1.0f, q.p[1].x - q.p[0].x), in = std::clamp(h * 0.09f, 1.0f, 3 * k);
-    Quad fq = partQ(q, in / w, in / h, 1 - in / w, 1 - in / h);
-    chamferQ(fq, cut * 0.75f, face);
-    if (l.mute) fillShaded(dl, face, 8, U32(mix(fill, kBlack, 0.02f), a), U32(mix(fill, kBlack, 0.16f), a));
-    else fillShaded(dl, face, 8, U32(mix(fill, kWhite, 0.3f), a), U32(mix(fill, kBlack, 0.05f), a));
-    if (l.plain || l.mute || h < 10 * k) return;
-    // Gloss: a soft bright band over the face's upper part, and a glint at
-    // its top left. Picked notes shine more than slurred ones.
-    const float gloss = l.picked ? 0.34f : 0.18f;
-    ImVec2 g[8];
-    chamferQ(partQ(fq, 0.06f, 0.07f, 0.94f, 0.45f), cut * 0.5f, g);
-    fillShaded(dl, g, 8, U32(kWhite, gloss * l.alpha), U32(kWhite, 0.02f * l.alpha));
-    if (l.picked && h > 16 * k) {
-        const ImVec2 p0 = inQ(fq, 0.1f, 0.16f), p1 = inQ(fq, 0.3f, 0.16f);
-        dl->AddLine(p0, p1, U32(kWhite, 0.7f * l.alpha), std::max(1.0f, 1.5f * k));
-    }
+    const float a = (l.plain ? 0.8f : 1.0f) * l.alpha;
+    const ImVec4 fill = mix(l.fill, kWhite, 0.55f * l.pop);
+    // Lit from above, when it's big enough to show.
+    if (l.h < 5 * k) fillQ(dl, q, U32(fill, a));
+    else if (l.mute) fx::QuadGradient(dl, q.p[0], q.p[1], q.p[2], q.p[3], U32(fill, a), U32(mix(fill, kBlack, 0.14f), a));
+    else fx::QuadGradient(dl, q.p[0], q.p[1], q.p[2], q.p[3], U32(mix(fill, kWhite, 0.22f), a), U32(mix(fill, kBlack, 0.12f), a));
+    if (l.plain || l.h < 3 * k) return;
+    // A bevel: a bright top edge on picked notes, and a foot in shade.
+    if (l.picked && !l.mute) fillQ(dl, partQ(q, 0, 0, 1, 0.14f), U32(mix(fill, kWhite, 0.5f), l.alpha));
+    if (!l.mute && l.h > 12 * k) fillQ(dl, partQ(q, 0, 0.14f, 1, 0.5f), U32(kWhite, 0.1f * l.alpha));  // a sheen on its upper half
+    if (l.h > 12 * k) fillQ(dl, partQ(q, 0, 0.89f, 1, 1), U32(mix(fill, kBlack, 0.3f), l.alpha));
 }
 
 }  // namespace
@@ -1081,20 +1026,14 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
             ImVec4 c = LaneColour(s, n, d.theme);
             float x = P.X(across(s), 0), f = flash[size_t(s)];
             ImVec2 a(x - hitW / 2, P.hitY - hitH / 2), b(x + hitW / 2, P.hitY + hitH / 2);
-            // A pad set into the highway, cut at the corners like the notes
-            // that land on it, with a sunken inner edge.
-            ImVec2 pad[8], inner[8];
-            chamferQ(rectQ(a, b), 6 * k, pad);
-            chamferQ(rectQ(ImVec2(a.x + 3 * k, a.y + 3 * k), ImVec2(b.x - 3 * k, b.y - 3 * k)), 4 * k, inner);
-            dl->AddConvexPolyFilled(pad, 8, U32(pal.paper, light ? 0.5f : 0.45f));
+            dl->AddRectFilled(a, b, U32(pal.paper, light ? 0.5f : 0.4f));  // a pad, set into the highway
             if (f > 0.02f) {
                 fx::Halo(dl, a, b, (8 + 14 * (1 - f)) * k, U32(c, (light ? 0.35f : 0.55f) * f));
-                dl->AddConvexPolyFilled(pad, 8, U32(c, 0.3f * f));
+                dl->AddRectFilled(a, b, U32(c, 0.3f * f));
             }
             const float wake = sounding[size_t(s)] ? 1 : due[size_t(s)];
-            if (wake > 0.02f && f <= 0.02f) dl->AddConvexPolyFilled(pad, 8, U32(c, 0.14f * wake));
-            fillShaded(dl, inner, 8, U32(kBlack, light ? 0.06f : 0.22f), U32(c, (light ? 0.05f : 0.08f) + 0.1f * wake));
-            dl->AddPolyline(pad, 8, U32(c, 0.45f + 0.55f * wake), ImDrawFlags_Closed, (1.5f + 0.8f * wake) * k);
+            if (wake > 0.02f && f <= 0.02f) dl->AddRectFilled(a, b, U32(c, 0.14f * wake));
+            dl->AddRect(a, b, U32(c, 0.45f + 0.55f * wake), 0, 0, (1.5f + 0.8f * wake) * k);
         }
         // String names under it.
         float ny = P.hitY + hitH / 2 + 8 * k;
