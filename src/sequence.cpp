@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 
 namespace fw {
 namespace {
@@ -92,14 +93,26 @@ public:
 
         for (const auto& track : s_.tracks) {
             Channel ch;
-            ch.channel = std::min(track.index, kClickChannel - 1);
+            ch.channel = std::min(track.index, kClickChannel / kStringChannels - 1) * kStringChannels;
             ch.track = track.index;
             ch.program = track.program;
             ch.bank = track.bank;
             ch.drums = track.Percussion() || track.channel == 9;
             ch.volume = level(track.volume);
             ch.pan = level(track.balance);
-            q_.channels.push_back(ch);
+            trackChannels_.clear();
+            if (ch.drums) {
+                trackChannels_.push_back(ch.channel);
+            } else {
+                int strings = 1;
+                for (const auto& st : track.staves) strings = std::max(strings, st.Strings());
+                for (int k = 1; k <= std::min(strings, kStringChannels - 1); k++) trackChannels_.push_back(ch.channel + k);
+            }
+            for (int c : trackChannels_) {
+                Channel x = ch;
+                x.channel = c;
+                q_.channels.push_back(x);
+            }
             for (const auto& st : track.staves) addStaff(track, st, ch);
         }
         addClicks();
@@ -153,7 +166,20 @@ private:
         e.channel = channel;
         e.wheel = std::clamp(int(std::lround(8192 + semitones / kWheelRange * 8192)), 0, 16383);
         q_.events.push_back(e);
-        wheelMoved_ = true;
+        moved_.insert(channel);
+    }
+
+    // centre puts a channel's wheel back before a note, if something moved it.
+    void centre(int channel, double t) {
+        if (!moved_.count(channel)) return;
+        wheel(channel, t, 0);
+        moved_.erase(channel);
+    }
+
+    // chan is the channel for a note on a string.
+    int chan(const Channel& ch, const Note& n) const {
+        if (ch.drums) return ch.channel;
+        return ch.channel + std::clamp(n.string, 1, kStringChannels - 1);
     }
 
     void note(int channel, int key, float vel, double on, double off) {
@@ -171,7 +197,7 @@ private:
     void addStaff(const Track& track, const Staff& st, const Channel& ch) {
         auto sec = [&](int tick) { return q_.TickToSec(tick); };
         const bool drums = ch.drums;
-        wheelMoved_ = false;
+        moved_.clear();
         const bool first = &st == &track.staves[0];
         for (int pi = 0; pi < int(q_.plays.size()); pi++) {
             const Bar& bar = st.bars[size_t(q_.plays[size_t(pi)].bar)];
@@ -183,27 +209,29 @@ private:
                     const int onTick = tickOf(pi, beat.start, straight);
                     if (first && v == 0) {
                         // Changes of instrument, volume and pan.
-                        if (beat.program >= 0) {
-                            Event e;
-                            e.time = sec(onTick);
-                            e.type = Event::Program;
-                            e.channel = ch.channel;
-                            e.key = beat.program;
-                            q_.events.push_back(e);
-                        }
-                        if (beat.volume >= 0 || beat.balance >= 0) {
-                            Event e;
-                            e.time = sec(onTick);
-                            e.channel = ch.channel;
-                            if (beat.volume >= 0) {
-                                e.type = Event::Volume;
-                                e.velocity = level(beat.volume);
+                        for (int c : trackChannels_) {
+                            if (beat.program >= 0) {
+                                Event e;
+                                e.time = sec(onTick);
+                                e.type = Event::Program;
+                                e.channel = c;
+                                e.key = beat.program;
                                 q_.events.push_back(e);
                             }
-                            if (beat.balance >= 0) {
-                                e.type = Event::Pan;
-                                e.velocity = level(beat.balance);
-                                q_.events.push_back(e);
+                            if (beat.volume >= 0 || beat.balance >= 0) {
+                                Event e;
+                                e.time = sec(onTick);
+                                e.channel = c;
+                                if (beat.volume >= 0) {
+                                    e.type = Event::Volume;
+                                    e.velocity = level(beat.volume);
+                                    q_.events.push_back(e);
+                                }
+                                if (beat.balance >= 0) {
+                                    e.type = Event::Pan;
+                                    e.velocity = level(beat.balance);
+                                    q_.events.push_back(e);
+                                }
                             }
                         }
                     }
@@ -220,19 +248,17 @@ private:
                         if (at < 0) continue;
                         for (const auto& n : gb.notes) {
                             if (!drums && (n.string < 1 || n.dead)) continue;
-                            if (wheelMoved_) {
-                                wheel(ch.channel, sec(at), 0);
-                                wheelMoved_ = false;
-                            }
+                            centre(chan(ch, n), sec(at));
                             int key = st.percussion ? drumKey(n.fret) : PitchOf(st, n);
-                            note(ch.channel, key, Velocity(n) * 0.8f, sec(at), sec(at + kGraceTicks - 2));
+                            note(chan(ch, n), key, Velocity(n) * 0.8f, sec(at), sec(at + kGraceTicks - 2));
                         }
                     }
                     for (const auto& n : beat.notes) addNote(st, ch, v, pi, i, beat, n, onTick + delay, straight);
                 }
             }
         }
-        if (wheelMoved_) wheel(ch.channel, q_.length, 0);
+        std::set<int> left = moved_;
+        for (int c : left) centre(c, q_.length);
     }
 
     void addNote(const Staff& st, const Channel& ch, size_t v, int pi, size_t i, const Beat& beat, const Note& n, int onTick,
@@ -242,9 +268,15 @@ private:
         if (!st.percussion && n.string < 1) return;
         const int barEnd = q_.plays[size_t(pi)].tick + q_.plays[size_t(pi)].ticks;
         int endTick = tickOf(pi, beat.start + beat.ticks, straight);
-        // Follow ties forward, through the plays.
+        const int c = chan(ch, n);
+        // Follow ties forward, through the plays; each tied note's span is
+        // kept for its own bend.
+        struct Span {
+            const Note* note;
+            int from, to;  // played ticks
+        };
+        std::vector<Span> spans{{&n, onTick, endTick}};
         Pos p{pi, i};
-        const Note* last = &n;
         while (!st.percussion) {
             Pos q = p;
             if (!next(st, v, q)) break;
@@ -254,9 +286,10 @@ private:
                 if (nn.tieDestination && nn.string == n.string) tied = &nn;
             if (!tied) break;
             p = q;
-            last = tied;
             bool st2 = nb->tupletNumerator != nb->tupletDenominator;
+            int from = tickOf(q.play, nb->start, st2);
             endTick = tickOf(q.play, nb->start + nb->ticks, st2);
+            spans.push_back({tied, from, endTick});
         }
         int dur = endTick - onTick;
         float vel = Velocity(n);
@@ -270,48 +303,39 @@ private:
         int offTick = std::min(onTick + dur, endTick_);
         const double tOn = sec(onTick), tOff = sec(offTick);
         const int key = st.percussion ? drumKey(n.fret) : PitchOf(st, n);
-        if (!st.percussion && wheelMoved_) {
-            wheel(ch.channel, tOn, 0);
-            wheelMoved_ = false;
-        }
+        if (!st.percussion) centre(c, tOn);
         // Bends, slides and vibrato move this channel's pitch wheel.
         if (!st.percussion && !n.dead) {
             const double len = tOff - tOn;
-            // A bend held through ties: the last tied note's shape goes on.
-            const auto& bend = n.HasBend() ? n.bend : last->bend;
+            // Each note of a tie chain bends over its own span; a note
+            // without a bend holds where the one before it ended.
             bool bent = false;
-            for (const auto& bp : bend) bent |= bp.value != 0;
-            if (bent) {
-                double noteLen = sec(tickOf(pi, beat.start + beat.ticks, straight)) - tOn;
-                if (last != &n && !n.HasBend()) noteLen = len;
+            for (const auto& sp : spans)
+                for (const auto& bp : sp.note->bend) bent |= bp.value != 0;
+            auto shape = [&](const std::vector<BendPoint>& pts, double t0, double t1) {
                 for (int k = 0; k <= 20; k++) {
                     double pos = k / 20.0 * 60;
-                    double val = bend.front().value;
-                    for (size_t b = 0; b + 1 < bend.size(); b++) {
-                        const auto &a = bend[b], &c = bend[b + 1];
-                        if (pos >= a.offset && pos <= c.offset) {
-                            double f = c.offset == a.offset ? 1 : (pos - a.offset) / (c.offset - a.offset);
-                            val = a.value + (c.value - a.value) * f;
+                    double val = pts.front().value;
+                    for (size_t b = 0; b + 1 < pts.size(); b++) {
+                        const auto &a = pts[b], &e = pts[b + 1];
+                        if (pos >= a.offset && pos <= e.offset) {
+                            double f = e.offset == a.offset ? 1 : (pos - a.offset) / (e.offset - a.offset);
+                            val = a.value + (e.value - a.value) * f;
                             break;
                         }
-                        if (pos > c.offset) val = c.value;
+                        if (pos > e.offset) val = e.value;
                     }
-                    wheel(ch.channel, tOn + noteLen * k / 20.0 * 0.98, val / 2.0);
+                    wheel(c, t0 + (t1 - t0) * k / 20.0 * 0.98, val / 2.0);
                 }
-            } else if (!beat.whammy.empty()) {
-                for (int k = 0; k <= 20; k++) {
-                    double pos = k / 20.0 * 60, val = beat.whammy.front().value;
-                    for (size_t b = 0; b + 1 < beat.whammy.size(); b++) {
-                        const auto &a = beat.whammy[b], &c = beat.whammy[b + 1];
-                        if (pos >= a.offset && pos <= c.offset) {
-                            double f = c.offset == a.offset ? 1 : (pos - a.offset) / (c.offset - a.offset);
-                            val = a.value + (c.value - a.value) * f;
-                            break;
-                        }
-                        if (pos > c.offset) val = c.value;
-                    }
-                    wheel(ch.channel, tOn + len * k / 20.0 * 0.98, val / 2.0);
+            };
+            if (bent) {
+                for (const auto& sp : spans) {
+                    bool has = false;
+                    for (const auto& bp : sp.note->bend) has |= bp.value != 0;
+                    if (has && sp.note->bend.size() >= 2) shape(sp.note->bend, sec(sp.from), sec(std::min(sp.to, offTick)));
                 }
+            } else if (beat.whammy.size() >= 2) {
+                shape(beat.whammy, tOn, tOff);
             } else if (n.slideOut == Slide::Shift || n.slideOut == Slide::Legato) {
                 // Glide to the next note on this string.
                 Pos q = p;
@@ -324,20 +348,20 @@ private:
                 }
                 if (target) {
                     double d = PitchOf(st, *target) - key;
-                    for (int k = 0; k <= 6; k++) wheel(ch.channel, tOn + len * (0.6 + 0.38 * k / 6.0), d * k / 6.0);
+                    for (int k = 0; k <= 6; k++) wheel(c, tOn + len * (0.6 + 0.38 * k / 6.0), d * k / 6.0);
                 }
             } else if (n.slideOut == Slide::OutDown || n.slideOut == Slide::OutUp || n.slideOut == Slide::PickDown ||
                        n.slideOut == Slide::PickUp) {
                 double d = n.slideOut == Slide::OutUp || n.slideOut == Slide::PickUp ? 5 : -5;
-                for (int k = 0; k <= 6; k++) wheel(ch.channel, tOn + len * (0.6 + 0.38 * k / 6.0), d * k / 6.0);
+                for (int k = 0; k <= 6; k++) wheel(c, tOn + len * (0.6 + 0.38 * k / 6.0), d * k / 6.0);
             }
             if (n.slideIn == Slide::IntoFromBelow || n.slideIn == Slide::IntoFromAbove) {
                 double d = n.slideIn == Slide::IntoFromBelow ? -3 : 3;
-                for (int k = 0; k <= 4; k++) wheel(ch.channel, tOn + std::min(0.08, len * 0.2) * k / 4.0, d * (1 - k / 4.0));
+                for (int k = 0; k <= 4; k++) wheel(c, tOn + std::min(0.08, len * 0.2) * k / 4.0, d * (1 - k / 4.0));
             }
             if ((n.vibrato || beat.whammyVibrato) && !bent && len > 0.15) {
                 for (double t = tOn + len * 0.2; t < tOff - 0.02; t += 1 / 40.0)
-                    wheel(ch.channel, t, 0.3 * std::sin((t - tOn) * 2 * kPi * 5.5));
+                    wheel(c, t, 0.3 * std::sin((t - tOn) * 2 * kPi * 5.5));
             }
         }
         // Trills alternate with the trilled fret; tremolo picking repeats.
@@ -348,13 +372,13 @@ private:
             int step = kTicksPerQuarter * 4 / n.trillSpeed;
             bool alt = false;
             for (int t = onTick; t < offTick; t += step, alt = !alt)
-                note(ch.channel, alt ? otherKey : key, vel, sec(t), sec(std::min(t + step, offTick)) - 0.002);
+                note(c, alt ? otherKey : key, vel, sec(t), sec(std::min(t + step, offTick)) - 0.002);
             return;
         }
         int step = beat.tremoloPicking ? kTicksPerQuarter * 4 / beat.tremoloPicking : dur;
         if (step <= 0) step = std::max(1, dur);
         for (int t = onTick; t < onTick + dur && t < endTick_; t += step)
-            note(ch.channel, key, vel, sec(t), std::min(sec(std::min(t + step, offTick)), tOff) - 0.002);
+            note(c, key, vel, sec(t), std::min(sec(std::min(t + step, offTick)), tOff) - 0.002);
     }
 
     // The metronome: a click a beat, the first of each bar higher.
@@ -386,7 +410,8 @@ private:
     Sequence& q_;
     const std::vector<BarPlay>* custom_ = nullptr;
     int endTick_ = 0;
-    bool wheelMoved_ = false;
+    std::set<int> moved_;            // channels whose wheel is off centre
+    std::vector<int> trackChannels_;  // the current track's channels
 };
 
 }  // namespace

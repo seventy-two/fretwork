@@ -1,6 +1,7 @@
 #include "player.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #define TSF_IMPLEMENTATION
@@ -321,6 +322,11 @@ void Player::Render(float* out, unsigned frames) {
             }
         }
         tsf_render_float(synth_, out, int(n), 0);
+        // A soft knee above 0.8, so dense passages round off instead of clipping.
+        for (unsigned k = 0; k < 2 * n; k++) {
+            float x = out[k], a = std::fabs(x);
+            if (a > 0.8f) out[k] = std::copysign(0.8f + 0.2f * std::tanh((a - 0.8f) / 0.2f), x);
+        }
         out += 2 * n;
         frames -= n;
     }

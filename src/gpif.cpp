@@ -163,14 +163,16 @@ int bendValue(pugi::xml_node p) { return int(toFloat(text(p.child("Float"))) / 2
 int bendOffset(pugi::xml_node p) { return int(std::lround(toFloat(text(p.child("Float"))) * 60 / 100)); }
 
 // BendShape collects a bend's or whammy's points as score.gpif gives them.
+// A whammy's middle can be a dip below zero, so "no middle" is its own value.
+constexpr int kNoMiddle = -1000000;
 struct BendShape {
     bool on = false;
-    int originValue = 0, originOffset = 0, middleValue = -1, middle1 = -1, middle2 = -1, destValue = 0, destOffset = 60;
+    int originValue = 0, originOffset = 0, middleValue = kNoMiddle, middle1 = -1, middle2 = -1, destValue = 0, destOffset = 60;
     std::vector<BendPoint> Points() const {
         std::vector<BendPoint> pts;
         if (!on) return pts;
         pts.push_back({originOffset, originValue});
-        if (middleValue >= 0) {
+        if (middleValue != kNoMiddle) {
             if (middle1 >= 0) pts.push_back({middle1, middleValue});
             if (middle2 >= 0) pts.push_back({middle2, middleValue});
             if (middle1 < 0 && middle2 < 0) pts.push_back({30, middleValue});

@@ -20,7 +20,8 @@ struct Event {
     int wheel = 8192;    // 0–16383, 8192 is no bend
 };
 
-// A synth channel per track; the metronome has its own.
+// A synth channel per string of each track (a bend moves only its own
+// string's notes), one per drum track; the metronome has its own.
 struct Channel {
     int channel = 0;
     int track = -1;  // -1 for the metronome
@@ -31,7 +32,8 @@ struct Channel {
     float pan = 0.5f;  // 0 left, 1 right
 };
 
-constexpr int kClickChannel = 120;
+constexpr int kStringChannels = 10;  // channel = track × 10 + string (0 for drums)
+constexpr int kClickChannel = 4000;
 // Pitch-wheel range on guitar channels, in semitones: room for two-tone
 // bends and slides.
 constexpr int kWheelRange = 12;
