@@ -1,8 +1,8 @@
-// Fretwork on Linux: an SDL3 window drawn with OpenGL. Mainly for testing
+// Shredline on Linux: an SDL3 window drawn with OpenGL. Mainly for testing
 // under Xvfb: --mute plays nothing (time still moves), and --script runs
 // a list of keys, clicks and screenshots:
 //
-//   fretwork [--mute] [--size WxH] [--scale S] [--script file] [--bar N]
+//   shredline [--mute] [--size WxH] [--scale S] [--script file] [--bar N]
 //            [--loop A-B] [file]
 //
 // Script lines: wait N | key NAME [ctrl] [shift] [alt] | click X Y |
@@ -55,12 +55,17 @@ public:
     bool mute = false;
 
     std::string ConfigDir() override {
-        if (const char* c = std::getenv("FRETWORK_CONFIG")) return c;
+        if (const char* c = std::getenv("SHREDLINE_CONFIG")) return c;
+        const char* x = std::getenv("XDG_CONFIG_HOME");
+        return (x && *x ? std::string(x) : home() + "/.config") + "/shredline";
+    }
+    std::string OldConfigDir() override {
+        if (std::getenv("SHREDLINE_CONFIG")) return {};
         const char* x = std::getenv("XDG_CONFIG_HOME");
         return (x && *x ? std::string(x) : home() + "/.config") + "/fretwork";
     }
     std::vector<std::string> LibraryDirs() override {
-        if (const char* l = std::getenv("FRETWORK_LIBRARY")) {
+        if (const char* l = std::getenv("SHREDLINE_LIBRARY")) {
             std::vector<std::string> out;
             std::stringstream in(l);
             std::string d;
@@ -272,7 +277,7 @@ int main(int argc, char** argv) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    window = SDL_CreateWindow("Fretwork", w, h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    window = SDL_CreateWindow("Shredline", w, h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!window) {
         std::fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         return 1;

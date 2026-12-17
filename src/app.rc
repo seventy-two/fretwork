@@ -15,10 +15,10 @@ BEGIN
     BEGIN
         BLOCK "080904b0"
         BEGIN
-            VALUE "FileDescription", "Fretwork"
-            VALUE "ProductName", "Fretwork"
-            VALUE "FileVersion", "1.0.0"
-            VALUE "ProductVersion", "1.0.0"
+            VALUE "FileDescription", "Shredline"
+            VALUE "ProductName", "Shredline"
+            VALUE "FileVersion", "1.1.0"
+            VALUE "ProductVersion", "1.1.0"
         END
     END
     BLOCK "VarFileInfo"

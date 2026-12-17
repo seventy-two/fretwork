@@ -1,4 +1,6 @@
-# Fretwork
+# Shredline
+
+*Called Fretwork until 1.1.0; settings from then carry over.*
 
 A Guitar Pro tab player and reader for Windows, with dark, light and OLED
 themes. It opens `.gp`, `.gpx`, `.gp5`, `.gp4` and `.gp3` files, shows
@@ -29,18 +31,18 @@ The screenshots show `tools/demo.cpp`'s made-up song.
 
 ## Download
 
-From [Releases](https://github.com/seventy-two/fretwork/releases):
+From [Releases](https://github.com/seventy-two/shredline/releases):
 
-- **Windows**: `fretwork-<version>-setup.exe` installs it for you (no
+- **Windows**: `shredline-<version>-setup.exe` installs it for you (no
   administrator needed): Start Menu, opening Guitar Pro files, and an
   entry in Installed apps to remove it. Or `-windows.zip`, the exe alone.
   Neither is signed, so SmartScreen may ask first ("More info", "Run
   anyway").
 - **Linux** (x86-64, glibc 2.38 or newer: Ubuntu 24.04, Debian 13,
   Fedora 39 and later): unpack `-linux-x86_64.tar.gz` and run
-  `./fretwork`; SDL3 comes with it.
+  `./shredline`; SDL3 comes with it.
 
-Or, nothing to install: **[fretwork.0x48.io](https://fretwork.0x48.io)**
+Or, nothing to install: **[shredline.0x48.io](https://shredline.0x48.io)**
 runs it in the browser (any desktop browser with WebGL 2). Open a tab
 with the Open button or drop one on the page; it's kept in the browser
 for next time, with your settings. Saving downloads the `.gp`.
@@ -71,7 +73,9 @@ for next time, with your settings. Saving downloads the `.gp`.
   end; the wheel moves a beat. View (top right) sets how far ahead it
   shows (Ctrl+wheel), the scroll's speed, the perspective and which way
   round the strings go; an eight-string split over two seven-string
-  tracks, as Guitar Pro 5 files have to, is joined into one.
+  tracks, as Guitar Pro 5 files have to, is joined into one. Its track
+  is picked top left (Tab steps through them), and Notes (N) writes each
+  note's name in place of its fret.
 - **Playing**: follows repeats, endings and jumps; per-track volume, pan,
   mute and solo; speed (with an optional ramp that speeds up each time
   round a loop), transposition, metronome and count-in. Drag across the
@@ -87,7 +91,7 @@ for next time, with your settings. Saving downloads the `.gp`.
   alone. For `.gp` and `.gpx` files only the edited notes are rewritten,
   so everything else in the file is kept as it was.
 - Remembers each file's tracks, view, mixer, loop and speed, and the
-  window's place, in `%APPDATA%\fretwork\state.json`.
+  window's place, in `%APPDATA%\shredline\state.json`.
 
 ## Keys
 
@@ -117,7 +121,7 @@ F1 in the app shows them all.
 ## Command line
 
 ```
-fretwork.exe [--bar N] [--loop A-B] [--track T] [file]
+shredline.exe [--bar N] [--loop A-B] [--track T] [file]
 ```
 
 opens a file at bar N, looping bars A to B, showing track T (all
@@ -127,7 +131,7 @@ already open.
 ## Building
 
 Windows, with Visual Studio 2022 (or its Build Tools) and the C++ workload:
-run `build.bat`. It builds and runs the tests, then `build\fretwork.exe`
+run `build.bat`. It builds and runs the tests, then `build\shredline.exe`
 (Win32, Direct3D 11 and Dear ImGui; the soundfont is built in).
 
 Linux (for tests and screenshots: SDL3 and OpenGL): `make`, `make test`.

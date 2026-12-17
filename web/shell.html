@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fretwork</title>
+<title>Shredline</title>
 <meta name="description" content="A Guitar Pro tab player and reader, in your browser.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2316161a'/%3E%3Cg stroke='%23a78bfa' stroke-linecap='round'%3E%3Cpath d='M7 11h18M7 16h18M7 21h18' stroke-width='2.2'/%3E%3Cpath d='M19 6v20' stroke-width='3'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="/fonts/petrov-sans.css">
@@ -21,7 +21,7 @@
 </style>
 </head>
 <body>
-<div id="loading"><b>Fretwork</b><span id="status">Loading…</span><div class="bar"><i id="progress"></i></div></div>
+<div id="loading"><b>Shredline</b><span id="status">Loading…</span><div class="bar"><i id="progress"></i></div></div>
 <canvas id="canvas" tabindex="-1"></canvas>
 <input id="pick" type="file" accept=".gp,.gpx,.gp5,.gp4,.gp3">
 <script>
@@ -37,7 +37,7 @@
       document.getElementById("loading").remove();
       Module.canvas.focus();
     },
-    onAbort() { statusEl.textContent = "Fretwork stopped: reload the page to start it again."; },
+    onAbort() { statusEl.textContent = "Shredline stopped: reload the page to start it again."; },
   };
   document.getElementById("pick").addEventListener("change", async (e) => {
     const f = e.target.files[0];

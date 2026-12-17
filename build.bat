@@ -1,5 +1,5 @@
 @echo off
-rem Builds build\fretwork.exe and runs the tests. Needs Visual Studio 2022
+rem Builds build\shredline.exe and runs the tests. Needs Visual Studio 2022
 rem (or its Build Tools) with the C++ workload. Run from any prompt.
 setlocal
 cd /d "%~dp0"
@@ -27,9 +27,9 @@ echo Building tests...
 cl %CXXFLAGS% /Fobuild\tests\ /Fe:build\tests.exe tests\tests.cpp tests\edit_tests.cpp tests\writer_tests.cpp src\scoreview.cpp %CORE% %LIBS% third_party\imgui\imgui*.cpp ole32.lib > build\tests.log 2>&1 || (type build\tests.log & exit /b 1)
 build\tests.exe || exit /b 1
 
-echo Building fretwork.exe...
+echo Building shredline.exe...
 rc /nologo /fo build\app.res src\app.rc || exit /b 1
-cl %CXXFLAGS% /Fobuild\obj\ /Fe:build\fretwork.exe src\main_win.cpp src\app.cpp src\scoreview.cpp src\highwayview.cpp src\theme.cpp src\library.cpp src\state.cpp src\bravura_data.cpp %CORE% %LIBS% third_party\imgui\imgui*.cpp third_party\imgui\backends\imgui_impl_win32.cpp third_party\imgui\backends\imgui_impl_dx11.cpp build\app.res ^
+cl %CXXFLAGS% /Fobuild\obj\ /Fe:build\shredline.exe src\main_win.cpp src\app.cpp src\scoreview.cpp src\highwayview.cpp src\theme.cpp src\library.cpp src\state.cpp src\bravura_data.cpp %CORE% %LIBS% third_party\imgui\imgui*.cpp third_party\imgui\backends\imgui_impl_win32.cpp third_party\imgui\backends\imgui_impl_dx11.cpp build\app.res ^
     /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib d3dcompiler.lib dwmapi.lib shell32.lib ole32.lib user32.lib gdi32.lib advapi32.lib comdlg32.lib > build\build.log 2>&1 || (type build\build.log & exit /b 1)
 findstr /i /c:"warning" build\build.log
-echo Built build\fretwork.exe
+echo Built build\shredline.exe

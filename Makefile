@@ -21,9 +21,9 @@ APP := src/app.cpp src/scoreview.cpp src/highwayview.cpp src/theme.cpp src/libra
 obj = $(patsubst %.c,$(OUT)/%.o,$(patsubst %.cpp,$(OUT)/%.o,$(1)))
 CORE_O := $(call obj,$(CORE) $(CORE_X) $(CORE_C))
 
-all: build/fretwork build/tests tools
+all: build/shredline build/tests tools
 
-build/fretwork: $(CORE_O) $(call obj,$(IMGUI) $(APP))
+build/shredline: $(CORE_O) $(call obj,$(IMGUI) $(APP))
 	$(CXX) $(LDFLAGS) -o $@ $^ $(shell pkg-config --libs sdl3) $(LDLIBS)
 
 build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp src/scoreview.cpp $(IMGUI))
@@ -58,7 +58,7 @@ $(OUT)/%.o: %.c
 	$(CC) $(CFLAGS) -Ithird_party -c $< -o $@
 
 # The browser build (Emscripten: source emsdk_env.sh first): build/web holds
-# index.html, fretwork.js, .wasm and .data (soundfont, fonts, demo song),
+# index.html, shredline.js, .wasm and .data (soundfont, fonts, demo song),
 # ready to serve as they are. The fonts come from the system, not the repo.
 EMXX ?= em++
 EMCC ?= emcc
@@ -77,7 +77,7 @@ WEB_LDFLAGS := $(EMFLAGS) -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_ME
 	--preload-file res/sonivox.sf2@/res/sonivox.sf2 \
 	--preload-file $(FONTS)/DejaVuSans.ttf@/fonts/DejaVuSans.ttf \
 	--preload-file $(FONTS)/DejaVuSans-Bold.ttf@/fonts/DejaVuSans-Bold.ttf \
-	--preload-file "build/demo.gp@/demo/Fretwork Demo.gp"
+	--preload-file "build/demo.gp@/demo/Shredline Demo.gp"
 
 web: build/web/index.html
 build/web/index.html: $(call webobj,$(WEB_SRC) $(CORE_C)) web/shell.html build/demo.gp
@@ -93,7 +93,7 @@ $(WEB_OUT)/%.o: %.c
 	$(EMCC) $(EMFLAGS) -Ithird_party -c $< -o $@
 
 clean:
-	rm -rf $(OUT) $(WEB_OUT) build/web build/fretwork build/tests build/dump build/resave build/render build/demo build/demo.gp
+	rm -rf $(OUT) $(WEB_OUT) build/web build/shredline build/tests build/dump build/resave build/render build/demo build/demo.gp
 
 .PHONY: all test tools clean web
 -include $(shell find $(OUT) $(WEB_OUT) -name '*.d' 2>/dev/null)

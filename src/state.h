@@ -1,4 +1,4 @@
-// What Fretwork remembers between runs (state.json in the config
+// What Shredline remembers between runs (state.json in the config
 // folder): settings, recent files, and per file the view, mixer, loop
 // and speed last used with it.
 #pragma once

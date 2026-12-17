@@ -1,4 +1,4 @@
-// Fretwork's window: the toolbar, the score, the mixer and the dialogs.
+// Shredline's window: the toolbar, the score, the mixer and the dialogs.
 // Platform-neutral; main_win.cpp and linux/main_linux.cpp give it a
 // window and a Platform.
 #pragma once
@@ -29,6 +29,9 @@ class Platform {
 public:
     virtual ~Platform() = default;
     virtual std::string ConfigDir() = 0;
+    // OldConfigDir is where settings were kept when the app was called
+    // Fretwork: copied to ConfigDir on a first run as Shredline. None if empty.
+    virtual std::string OldConfigDir() { return {}; }
     virtual std::vector<std::string> LibraryDirs() = 0;
     virtual std::string FontFile(bool bold) = 0;
     // SymbolFontFile fills in characters FontFile lacks (♩, arrows); none

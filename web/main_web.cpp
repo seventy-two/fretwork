@@ -1,4 +1,4 @@
-// Fretwork in a browser: the same app built with Emscripten, an SDL3
+// Shredline in a browser: the same app built with Emscripten, an SDL3
 // canvas filling the page, drawn with WebGL 2.
 //
 // Files: tabs you open (the Open button's Browse, or dropped on the page)
@@ -45,7 +45,7 @@ void persist() {
         Module.fwSyncing = true;
         FS.syncfs(false, function(err) {
             Module.fwSyncing = false;
-            if (err) console.warn("fretwork: couldn't keep settings", err);
+            if (err) console.warn("shredline: couldn't keep settings", err);
         });
     });
 }
@@ -163,7 +163,7 @@ EMSCRIPTEN_KEEPALIVE void fw_ready(const char* open) {
     std::string file = open ? open : "";
     std::error_code ec;
     if (!file.empty()) importFile(file);
-    else if (!fs::exists("/data/state.json", ec)) importFile("/demo/Fretwork Demo.gp");  // a first visit
+    else if (!fs::exists("/data/state.json", ec)) importFile("/demo/Shredline Demo.gp");  // a first visit
     lastPersist = emscripten_get_now() / 1000;
 }
 
@@ -187,7 +187,7 @@ int main() {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    window = SDL_CreateWindow("Fretwork", 1280, 800,
+    window = SDL_CreateWindow("Shredline", 1280, 800,
                               SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_FILL_DOCUMENT);
     if (!window) {
         std::fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
@@ -207,7 +207,7 @@ int main() {
         FS.mkdir("/data");
         FS.mount(IDBFS, {}, "/data");
         FS.syncfs(true, function(err) {
-            if (err) console.warn("fretwork: no saved settings", err);
+            if (err) console.warn("shredline: no saved settings", err);
             const open = new URLSearchParams(location.search).get("open");
             if (!open) { Module.ccall("fw_ready", null, ["string"], [null]); return; }
             fetch(open).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(buf => {
@@ -216,7 +216,7 @@ int main() {
                 FS.writeFile(name, new Uint8Array(buf));
                 Module.ccall("fw_ready", null, ["string"], [name]);
             }).catch(e => {
-                console.warn("fretwork: couldn't open", open, e);
+                console.warn("shredline: couldn't open", open, e);
                 Module.ccall("fw_ready", null, ["string"], [null]);
             });
         });

@@ -1,4 +1,4 @@
-// resave reads a Guitar Pro file and saves it as .gp, as Fretwork does,
+// resave reads a Guitar Pro file and saves it as .gp, as Shredline does,
 // for round-trip tests:
 //
 //   resave [--regenerate] <in> <out.gp>

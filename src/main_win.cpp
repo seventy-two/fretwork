@@ -1,7 +1,7 @@
-// Fretwork on Windows: a frameless Win32 window drawn with Dear ImGui on
+// Shredline on Windows: a frameless Win32 window drawn with Dear ImGui on
 // Direct3D 11, like kitchensink and Lick of the Day.
 //
-//   fretwork.exe [--bar N] [--loop A-B] [--track T] [file]
+//   shredline.exe [--bar N] [--loop A-B] [--track T] [file]
 //
 // One window at a time: a second start hands its file (and bars) to the
 // first and brings it forward.
@@ -32,7 +32,7 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 
 namespace {
 
-const wchar_t* kClassName = L"fretwork";
+const wchar_t* kClassName = L"shredline";
 // WM_COPYDATA from a second start: the command line to act on.
 constexpr ULONG_PTR kCopyOpen = 0x46574F50;  // 'FWOP'
 
@@ -110,10 +110,11 @@ public:
         if (test) {
             wchar_t tmp[MAX_PATH];
             GetTempPathW(MAX_PATH, tmp);
-            return narrow(tmp) + "fretwork-test";
+            return narrow(tmp) + "shredline-test";
         }
-        return knownFolder(FOLDERID_RoamingAppData) + "\\fretwork";
+        return knownFolder(FOLDERID_RoamingAppData) + "\\shredline";
     }
+    std::string OldConfigDir() override { return test ? std::string() : knownFolder(FOLDERID_RoamingAppData) + "\\fretwork"; }
     std::vector<std::string> LibraryDirs() override {
         std::vector<std::string> out;
         std::string docs = knownFolder(FOLDERID_Documents), down = knownFolder(FOLDERID_Downloads);
@@ -415,7 +416,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int show) {
     Args args = parseArgs(cmdLine);
     platform.test = !args.shot.empty();
     // One at a time: a second start passes on its command line.
-    HANDLE mutex = platform.test ? nullptr : CreateMutexW(nullptr, TRUE, L"Local\\fretwork");
+    HANDLE mutex = platform.test ? nullptr : CreateMutexW(nullptr, TRUE, L"Local\\shredline");
     if (!platform.test && GetLastError() == ERROR_ALREADY_EXISTS) {
         for (int i = 0; i < 20; i++) {
             if (HWND other = FindWindowW(kClassName, nullptr)) {
@@ -446,12 +447,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int show) {
     // A test window never takes the foreground, even when the window in
     // front closes, and has no taskbar button.
     DWORD ex = platform.test ? WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW : WS_EX_ACCEPTFILES;
-    hwnd = CreateWindowExW(ex, kClassName, L"Fretwork", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+    hwnd = CreateWindowExW(ex, kClassName, L"Shredline", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                            1400, 900, nullptr, nullptr, instance, nullptr);
     MARGINS margins{0, 0, 0, 1};
     DwmExtendFrameIntoClientArea(hwnd, &margins);
     if (!createDevice()) {
-        MessageBoxW(nullptr, L"Couldn't start Direct3D 11.", L"Fretwork", MB_ICONERROR);
+        MessageBoxW(nullptr, L"Couldn't start Direct3D 11.", L"Shredline", MB_ICONERROR);
         return 1;
     }
 

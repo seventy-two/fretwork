@@ -8,23 +8,23 @@
 set -e
 VERSION=$1
 EXE=$2
-[ -n "$VERSION" ] && [ -f "$EXE" ] || { echo "usage: tools/release.sh VERSION path/to/fretwork.exe" >&2; exit 2; }
+[ -n "$VERSION" ] && [ -f "$EXE" ] || { echo "usage: tools/release.sh VERSION path/to/shredline.exe" >&2; exit 2; }
 cd "$(dirname "$0")/.."
 rm -rf dist && mkdir -p dist
 
 # Windows.
-cp "$EXE" dist/fretwork.exe
-makensis -V2 -DVERSION="$VERSION" -DEXE="$(pwd)/dist/fretwork.exe" -DOUT="$(pwd)/dist/fretwork-$VERSION-setup.exe" installer/fretwork.nsi
-(cd dist && zip -q -9 "fretwork-$VERSION-windows.zip" fretwork.exe && rm fretwork.exe)
+cp "$EXE" dist/shredline.exe
+makensis -V2 -DVERSION="$VERSION" -DEXE="$(pwd)/dist/shredline.exe" -DOUT="$(pwd)/dist/shredline-$VERSION-setup.exe" installer/shredline.nsi
+(cd dist && zip -q -9 "shredline-$VERSION-windows.zip" shredline.exe && rm shredline.exe)
 
 # Linux: linked to look beside itself for libSDL3.
-rm -f build/fretwork
-nice -n 19 make -j4 build/fretwork LDFLAGS='-Wl,-rpath,\$$ORIGIN'
-L=dist/fretwork-$VERSION-linux-x86_64
+rm -f build/shredline
+nice -n 19 make -j4 build/shredline LDFLAGS='-Wl,-rpath,\$$ORIGIN'
+L=dist/shredline-$VERSION-linux-x86_64
 mkdir -p "$L"
-cp build/fretwork "$L/" && strip "$L/fretwork"
+cp build/shredline "$L/" && strip "$L/shredline"
 cp -L "$(ldconfig -p | awk '/libSDL3\.so\.0 / {print $NF; exit}')" "$L/libSDL3.so.0"
 cp README.md "$L/"
 tar -C dist -czf "$L.tar.gz" "$(basename "$L")" && rm -rf "$L"
-rm -f build/fretwork  # the next make relinks the ordinary build
+rm -f build/shredline  # the next make relinks the ordinary build
 ls -la dist

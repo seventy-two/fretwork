@@ -40,7 +40,7 @@ bool readFile(const std::string& path, std::vector<uint8_t>& out) {
 }
 
 bool writeFile(const std::string& path, const std::vector<uint8_t>& data) {
-    std::string tmp = path + ".fretwork-tmp";
+    std::string tmp = path + ".shredline-tmp";
     {
         std::ofstream out(fs::u8path(tmp), std::ios::binary);
         out.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
@@ -117,6 +117,15 @@ ImVec4 trackColour(const Track& t) {
 }  // namespace
 
 App::App(Platform* p) : plat_(p) {
+    {
+        // Settings from when this was Fretwork come along once.
+        std::error_code ec;
+        fs::path now = fs::u8path(plat_->ConfigDir()), old = fs::u8path(plat_->OldConfigDir());
+        if (!old.empty() && !fs::exists(now, ec) && fs::exists(old / "state.json", ec)) {
+            fs::create_directories(now, ec);
+            fs::copy(old, now, fs::copy_options::recursive | fs::copy_options::skip_existing, ec);
+        }
+    }
     statePath_ = u8(fs::u8path(plat_->ConfigDir()) / "state.json");
     state_ = LoadState(statePath_);
     std::string err;
@@ -237,11 +246,11 @@ void App::message(const std::string& text, bool error) {
 }
 
 void App::setTitle() {
-    std::string t = "Fretwork";
+    std::string t = "Shredline";
     if (loaded_) {
         std::string name = score_.title.empty() ? u8(fs::u8path(path_).stem()) : score_.title;
         if (!score_.artist.empty()) name = score_.artist + " \xE2\x80\x93 " + name;
-        t = (modified() ? "\xE2\x80\xA2 " : "") + name + " \xE2\x80\x94 Fretwork";
+        t = (modified() ? "\xE2\x80\xA2 " : "") + name + " \xE2\x80\x94 Shredline";
     }
     plat_->SetTitle(t);
 }
@@ -726,7 +735,7 @@ void App::Frame() {
     ImGui::SetNextWindowSize(vp->Size);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
-    ImGui::Begin("Fretwork", nullptr,
+    ImGui::Begin("Shredline", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar(2);
@@ -952,7 +961,7 @@ void App::titleBar() {
     dl->AddRectFilled(ImVec2(m.x + 1 * k, m.y - 8 * k), ImVec2(m.x + 1 * k + std::max(2.0f, std::round(2.2f * k)), m.y + 8 * k),
                       fx::Blend(U32(p.accent), U32(p.text), 0.35f), 1 * k);
     ImGui::PushFont(bold_);
-    std::string title = "Fretwork";
+    std::string title = "Shredline";
     const float ty = std::round(o.y + (h - ImGui::GetFontSize()) / 2);
     dl->AddText(ImVec2(o.x + 36 * k, ty), U32(p.text), title.c_str());
     float x = o.x + 36 * k + ImGui::CalcTextSize(title.c_str()).x + 14 * k;
@@ -1822,10 +1831,10 @@ void App::emptyState(ImVec2 size) {
     {
         ImFont* tf = highwayFont_ ? highwayFont_ : title_;
         const float fsz = 40 * k;
-        ImVec2 ts = tf->CalcTextSizeA(fsz, 1e9f, 0, "Fretwork");
+        ImVec2 ts = tf->CalcTextSizeA(fsz, 1e9f, 0, "Shredline");
         ImVec2 at(std::round(cx - ts.x / 2), std::round(y - 6 * k + (1 - in) * 8 * k));
         int from = dl->VtxBuffer.Size;
-        dl->AddText(tf, fsz, at, U32(p.text, in), "Fretwork");
+        dl->AddText(tf, fsz, at, U32(p.text, in), "Shredline");
         fx::Shade(dl, from, at.y + fsz * 0.25f, at.y + fsz, U32(p.text), fx::Blend(U32(p.text), U32(p.accent), light ? 0.75f : 0.6f));
         y += 50 * k;
     }

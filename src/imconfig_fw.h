@@ -1,5 +1,5 @@
-// ImGui settings for Fretwork (IMGUI_USER_CONFIG): a failed ImGui check is
-// written to fretwork-asserts.log in the temp folder (once per place)
+// ImGui settings for Shredline (IMGUI_USER_CONFIG): a failed ImGui check is
+// written to shredline-asserts.log in the temp folder (once per place)
 // instead of stopping the app with a dialog.
 #pragma once
 
@@ -17,7 +17,7 @@ inline void FwImAssertFailed(const char* expr, const char* file, int line) {
     const char* dir = "/tmp";
 #endif
     char path[512];
-    std::snprintf(path, sizeof path, "%s/fretwork-asserts.log", dir ? dir : ".");
+    std::snprintf(path, sizeof path, "%s/shredline-asserts.log", dir ? dir : ".");
     if (FILE* f = std::fopen(path, "a")) {
         std::fprintf(f, "%s:%d: %s\n", file, line, expr);
         std::fclose(f);

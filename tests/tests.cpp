@@ -1,4 +1,4 @@
-// fretwork's tests: everything but the window. Builds on Windows (in
+// shredline's tests: everything but the window. Builds on Windows (in
 // build.bat) and Linux (make test).
 #include <cmath>
 #include <cstdio>

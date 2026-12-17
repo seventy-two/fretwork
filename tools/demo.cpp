@@ -60,10 +60,10 @@ int main(int argc, char** argv) {
         return 2;
     }
     Score s;
-    s.title = "Fretwork Demo";
-    s.artist = "Fretwork";
+    s.title = "Shredline Demo";
+    s.artist = "Shredline";
     s.subtitle = "A made-up riff";
-    s.tab = "Fretwork";
+    s.tab = "Shredline";
     s.tempo = 112;
     const int bars = 12;
     s.masterBars.resize(bars);
