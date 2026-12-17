@@ -2900,9 +2900,12 @@ void App::overview() {
         playBar = b + (vs_.cursorTick - mb.start) / std::max(1, mb.Duration());
     }
 
-    // How busy each bar is in the shown track: a quiet sketch of the
-    // song, the part already played in the accent colour.
-    const Track& t = score_.tracks[size_t(view_.tracks.empty() ? 0 : view_.tracks[0].track)];
+    // How busy each bar is in the shown track (on the highway, the one it
+    // shows): a quiet sketch of the song, the part already played in the
+    // accent colour.
+    int shown = view_.tracks.empty() ? 0 : view_.tracks[0].track;
+    if (view_.highway && highwayTrack() >= 0) shown = highwayTrack();
+    const Track& t = score_.tracks[size_t(shown)];
     std::vector<float> busy(size_t(bars), 0);
     float most = 1e-6f;
     for (int b = 0; b < bars && b < int(t.Main().bars.size()); b++) {
