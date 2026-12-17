@@ -939,6 +939,22 @@ bool App::check(const char* label, bool* v) {
 
 // --- title bar ---
 
+void App::drawMark(ImDrawList* dl, ImVec2 c, float size, float alpha) {
+    const Palette& p = PaletteOf(state_.theme);
+    // The outline on a 32-unit square, clockwise from the top bar's point
+    // (tools/icon.py and the browser page's favicon draw the same one).
+    static const float pts[6][2] = {{29.5f, 5.5f}, {15.1f, 11.0f}, {26.0f, 26.5f}, {2.5f, 26.5f}, {16.9f, 21.0f}, {6.0f, 5.5f}};
+    const float u = size / 32;
+    ImVec2 poly[6];
+    for (int i = 0; i < 6; i++) poly[i] = ImVec2(c.x + (pts[i][0] - 16) * u, c.y + (pts[i][1] - 16) * u);
+    // Lit from above: pale at the top, the accent deepening to the foot.
+    const bool light = state_.theme == Theme::Light;
+    ImU32 top = fx::Blend(U32(p.accent), IM_COL32_WHITE, light ? 0.12f : 0.62f), foot = fx::Blend(U32(p.accent), light ? IM_COL32_BLACK : IM_COL32(124, 77, 245, 255), light ? 0.2f : 0.55f);
+    int from = dl->VtxBuffer.Size;
+    dl->AddConcavePolyFilled(poly, 6, IM_COL32(255, 255, 255, int(255 * std::clamp(alpha, 0.0f, 1.0f))));
+    fx::Shade(dl, from, c.y - 8 * u, c.y + 10 * u, top, foot);
+}
+
 void App::titleBar() {
     const Palette& p = PaletteOf(state_.theme);
     const float k = scale_, h = kTitleH * k;
@@ -951,15 +967,10 @@ void App::titleBar() {
     const float gap = ImGui::GetStyle().ItemSpacing.y, chromeH = (kTitleH + kToolbarH) * k + gap;
     fx::VGradient(dl, o, ImVec2(o.x + w, o.y + h + gap), U32(p.raised), fx::Blend(U32(p.raised), U32(p.bg), (h + gap) / chromeH));
     if (state_.theme == Theme::Dark) dl->AddLine(ImVec2(o.x, o.y + 0.5f), ImVec2(o.x + w, o.y + 0.5f), IM_COL32(255, 255, 255, 14), 1);
-    // The mark: three strings and a fret, with a little light behind.
+    // The mark, with a little light behind.
     ImVec2 m(std::round(o.x + 19 * k), std::round(o.y + h / 2));
     if (state_.theme != Theme::Light) fx::Glow(dl, m, 22 * k, 16 * k, U32(p.accent, 0.22f));
-    for (int i = -1; i <= 1; i++) {
-        float y = std::round(m.y + i * 4.5f * k), t = std::max(1.0f, std::round(1.5f * k));
-        fx::HGradient(dl, ImVec2(m.x - 8 * k, y - t / 2), ImVec2(m.x + 8 * k, y + t / 2), U32(p.accent), U32(p.accent, 0.55f));
-    }
-    dl->AddRectFilled(ImVec2(m.x + 1 * k, m.y - 8 * k), ImVec2(m.x + 1 * k + std::max(2.0f, std::round(2.2f * k)), m.y + 8 * k),
-                      fx::Blend(U32(p.accent), U32(p.text), 0.35f), 1 * k);
+    drawMark(dl, m, 22 * k);
     ImGui::PushFont(bold_);
     std::string title = "Shredline";
     const float ty = std::round(o.y + (h - ImGui::GetFontSize()) / 2);
@@ -1827,12 +1838,16 @@ void App::emptyState(ImVec2 size) {
         y += neckH + 44 * k;
     }
 
-    // The name, large, with a little of the accent in its lower half.
+    // The mark and the name, large, with a little of the accent in the
+    // name's lower half.
     {
         ImFont* tf = highwayFont_ ? highwayFont_ : title_;
-        const float fsz = 40 * k;
+        const float fsz = 40 * k, markW = 46 * k, gap = 12 * k;
         ImVec2 ts = tf->CalcTextSizeA(fsz, 1e9f, 0, "Shredline");
-        ImVec2 at(std::round(cx - ts.x / 2), std::round(y - 6 * k + (1 - in) * 8 * k));
+        ImVec2 at(std::round(cx - (markW + gap + ts.x) / 2 + markW + gap), std::round(y - 6 * k + (1 - in) * 8 * k));
+        ImVec2 mc(std::round(at.x - gap - markW / 2), std::round(at.y + fsz * 0.56f));
+        if (!light) fx::Glow(dl, mc, 46 * k, 36 * k, U32(p.accent, (state_.theme == Theme::Oled ? 0.2f : 0.26f) * in));
+        drawMark(dl, mc, markW, in);
         int from = dl->VtxBuffer.Size;
         dl->AddText(tf, fsz, at, U32(p.text, in), "Shredline");
         fx::Shade(dl, from, at.y + fsz * 0.25f, at.y + fsz, U32(p.text), fx::Blend(U32(p.text), U32(p.accent), light ? 0.75f : 0.6f));

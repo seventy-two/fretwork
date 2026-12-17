@@ -98,6 +98,9 @@ public:
 private:
     // --- the window's parts ---
     void titleBar();
+    // drawMark draws Shredline's mark (an S cut like a bolt) in a square
+    // `size` across, centred on a point.
+    void drawMark(ImDrawList* dl, ImVec2 centre, float size, float alpha = 1);
     void toolbar();
     // overview is the strip under the toolbar: the whole song bar by bar,
     // its sections named, what's on screen and what's playing marked; a

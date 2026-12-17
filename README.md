@@ -142,7 +142,8 @@ Tools (`make tools`): `dump` prints a score as text; `tools/ref` compares
 that with [alphaTab](https://github.com/CoderLine/alphaTab)'s reading of
 the same files (`npm install` there first); `resave` and
 `tools/roundtrip.sh` check saving; `render` writes a song to WAV; `demo`
-writes the demo song.
+writes the demo song. `tools/icon.py` (Python with Pillow) draws the icon,
+`src/app.ico`.
 
 ## Credits
 
