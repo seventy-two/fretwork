@@ -30,7 +30,13 @@ The screenshots show `tools/demo.cpp`'s made-up song.
   (Shift+H): a lane per string, as in Guitar Hero; the fretboard, as in
   Rocksmith, with each note at its fret and string and the neck
   following your hand; or a tab staff scrolling in from the right to a
-  still play line, as in a classic rhythm game.
+  still play line, as in a classic rhythm game. Made for fast playing:
+  notes that aren't picked (hammer-ons, pull-offs, slides, taps) are
+  narrower and wired to the note before, a note or chord struck again is
+  left plain so the changes stand out, each move of the fretting hand is
+  marked, and thick runs are spread out. A loop comes round again at its
+  end; the wheel moves a beat, Ctrl+wheel shows more or less of what's
+  coming.
 - **Playing**: follows repeats, endings and jumps; per-track volume, pan,
   mute and solo; speed (with an optional ramp that speeds up each time
   round a loop), transposition, metronome and count-in. Drag across the
