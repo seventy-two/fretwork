@@ -1003,7 +1003,7 @@ void App::titleBar() {
 // --- toolbar ---
 
 void App::separator() {
-    ImGui::SameLine(0, 8 * scale_);
+    ImGui::SameLine(0, 7 * scale_);
     ImVec2 p = ImGui::GetCursorScreenPos();
     // A hairline that fades out at both ends.
     ImU32 c = U32(PaletteOf(state_.theme).border), none = c & ~IM_COL32_A_MASK;
@@ -1012,7 +1012,7 @@ void App::separator() {
     fx::VGradient(dl, ImVec2(x, y0), ImVec2(x + 1, ym), none, c);
     fx::VGradient(dl, ImVec2(x, ym), ImVec2(x + 1, y1), c, none);
     ImGui::Dummy(ImVec2(1, 1));
-    ImGui::SameLine(0, 8 * scale_);
+    ImGui::SameLine(0, 7 * scale_);
 }
 
 void App::tooltip(const char* text) {
@@ -1250,7 +1250,7 @@ void App::toolbar() {
     auto group = [&](float width) {
         ImGui::SameLine(0, 0);
         float x = ImGui::GetCursorScreenPos().x;
-        if (x + 17 * k + width * k > (rows == 1 ? limit : o.x + w - 10 * k)) {
+        if (x + 15 * k + width * k > (rows == 1 ? limit : o.x + w - 10 * k)) {
             ImGui::NewLine();
             ImGui::SetCursorScreenPos(ImVec2(o.x + 10 * k, o.y + h * float(rows) + (h - 32 * k) / 2));
             rows++;
@@ -1295,8 +1295,8 @@ void App::toolbar() {
     ImGui::PopFont();
     const float barLabelW = ImGui::CalcTextSize("Bar ").x, barAllW = ImGui::CalcTextSize(barAll.c_str()).x;
     const float timeAllW = ImGui::CalcTextSize(widest(timeAll).c_str()).x;
-    const float tuneW = tuneBar.empty() ? 0 : ImGui::CalcTextSize(tuneBar.c_str()).x + 25 * k;
-    const float readW = 12 * k + barLabelW + barNowW + barAllW + (timeAll.empty() ? 0 : 18 * k + timeNowW + timeAllW) + 12 * k + tuneW;
+    const float tuneW = tuneBar.empty() ? 0 : ImGui::CalcTextSize(tuneBar.c_str()).x + 21 * k;
+    const float readW = 10 * k + barLabelW + barNowW + barAllW + (timeAll.empty() ? 0 : 14 * k + timeNowW + timeAllW) + 10 * k + tuneW;
     group(3 * 32 + 2 * 4 + 8 + readW / k);
     if (iconButton("##start", Icon::Start, false, "To the start (Home)", loaded_)) {
         player_.Seek(selectionStart());
@@ -1325,7 +1325,7 @@ void App::toolbar() {
         fx::VGradient(dl, ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, a.y + 5 * k), IM_COL32(0, 0, 0, state_.theme == Theme::Light ? 14 : 60), IM_COL32(0, 0, 0, 0));
         dl->AddRect(a, b, U32(p.border, state_.theme == Theme::Light ? 0.9f : 0.75f), 0, 0, 1);
         const float ty = std::round(at.y + (32 * k - ImGui::GetFontSize()) / 2);
-        float x = a.x + 12 * k;
+        float x = a.x + 10 * k;
         dl->AddText(ImVec2(x, ty), U32(p.muted), "Bar ");
         x += barLabelW;
         ImGui::PushFont(bold_);
@@ -1336,7 +1336,7 @@ void App::toolbar() {
         dl->AddText(ImVec2(x, ty), U32(p.muted), barAll.c_str());
         x += barAllW;
         if (!timeAll.empty()) {
-            x += 18 * k;
+            x += 14 * k;
             ImGui::PushFont(bold_);
             dl->AddText(ImVec2(std::round(x + timeNowW - ImGui::CalcTextSize(timeNow.c_str()).x), ty), U32(p.text), timeNow.c_str());
             ImGui::PopFont();
@@ -1344,10 +1344,10 @@ void App::toolbar() {
             dl->AddText(ImVec2(x, ty), U32(p.muted), timeAll.c_str());
             x += timeAllW;
         }
-        x += 12 * k;
+        x += 10 * k;
         if (!tuneBar.empty()) {
             dl->AddLine(ImVec2(std::round(x) + 0.5f, a.y + 6 * k), ImVec2(std::round(x) + 0.5f, b.y - 6 * k), U32(p.border), 1);
-            dl->AddText(ImVec2(x + 12 * k, ty), U32(p.text, 0.78f), tuneBar.c_str());
+            dl->AddText(ImVec2(x + 11 * k, ty), U32(p.text, 0.78f), tuneBar.c_str());
         }
         ImGui::Dummy(ImVec2(readW, 32 * k));
         if (!tuneBar.empty() && ImGui::IsMouseHoveringRect(ImVec2(x, at.y), ImVec2(a.x + readW, at.y + 32 * k))) {
@@ -1421,11 +1421,13 @@ void App::toolbar() {
         }
         label += "##trk";
         float w = ImGui::CalcTextSize(label.c_str(), nullptr, true).x + 28 * k;
-        group(w + 150 + 12 + 74);
+        float views = 6;
+        for (const char* nm : {"Tab", "Both", "Notation", "Highway"}) views += ImGui::CalcTextSize(nm).x / k + 20;
+        group(w / k + views);
         if (pill(label.c_str(), false, "Tracks shown (Tab / Shift+Tab: next / previous, F3: all)") && loaded_) ImGui::OpenPopup("tracks");
         tracksPopup();
         // Tab, both, or standard notation, for the stringed tracks shown.
-        ImGui::SameLine(0, 7 * k);
+        ImGui::SameLine(0, 5 * k);
         int mode = -1;
         if (loaded_)
             for (const auto& v : view_.tracks) {
@@ -1751,7 +1753,8 @@ void App::emptyState(ImVec2 size) {
     {
         const float W = std::min(820 * k, size.x - 48 * k), half = W / 2 * (0.25f + 0.75f * in), gap = neckH / 5;
         const float mid = y + neckH / 2;
-        fx::Glow(dl, ImVec2(cx, mid), W * 0.5f, 150 * k, U32(p.accent, (light ? 0.07f : 0.13f) * in));
+        // (Not on OLED, where the ground stays true black.)
+        if (state_.theme != Theme::Oled) fx::Glow(dl, ImVec2(cx, mid), W * 0.5f, 150 * k, U32(p.accent, (light ? 0.07f : 0.13f) * in));
         const int frets = 12;
         const float fretW = W / frets;
         auto fretX = [&](float f) { return cx - W / 2 + f * fretW; };
@@ -2018,14 +2021,24 @@ void App::highwayView(ImVec2 size) {
         static const char* names[3] = {"Lanes##hs", "Fretboard##hs", "Scroll##hs"};
         static const char* tips[3] = {"A lane per string, as in Guitar Hero (Shift+H)", "Notes at their fret and string, as in Rocksmith (Shift+H)",
                                       "A tab staff scrolling past a play line, as in a classic rhythm game (Shift+H)"};
-        float w = 2 * k * 3 + ImGui::CalcTextSize("View").x + 20 * k;
-        for (const char* nm : names) w += ImGui::CalcTextSize(nm, nullptr, true).x + 20 * k;
-        ImGui::SetCursorScreenPos(ImVec2(at.x + size.x - w - 14 * k, at.y + 8 * k));
+        float sw = 0;
+        for (const char* nm : names) sw += ImGui::CalcTextSize(nm, nullptr, true).x + 20 * k;
+        float w = sw + 8 * k + ImGui::CalcTextSize("View").x + 20 * k;
+        ImVec2 pa(std::round(at.x + size.x - w - 14 * k), std::round(at.y + 10 * k));
+        {
+            // The three styles are one control, as the views on the toolbar are.
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            ImVec2 a(pa.x - 1, pa.y - 1), b(pa.x + sw + 1, pa.y + ImGui::GetFontSize() + 14 * k + 1);
+            dl->AddRectFilled(a, b, U32(p.paper, 0.75f));
+            dl->AddRectFilled(a, b, U32(p.frame, state_.theme == Theme::Light ? 0.7f : 0.45f));
+            dl->AddRect(a, b, U32(p.border, 0.8f), 0, 0, 1);
+        }
+        ImGui::SetCursorScreenPos(pa);
         for (int i = 0; i < 3; i++) {
-            if (i) ImGui::SameLine(0, 2 * k);
+            if (i) ImGui::SameLine(0, 0);
             if (pill(names[i], state_.highwayStyle == i, tips[i])) state_.highwayStyle = i;
         }
-        ImGui::SameLine(0, 2 * k);
+        ImGui::SameLine(0, 8 * k);
         if (pill("View##hv", false, "How far ahead, perspective, strings")) ImGui::OpenPopup("hwview");
         popupFade("hwview");
         if (!ImGui::BeginPopup("hwview")) {
@@ -2437,7 +2450,13 @@ void App::mixer(ImVec2 size) {
         const Track& tr = score_.tracks[t];
         Mix& m = view_.mix[int(t)];
         ImGui::PushID(int(t));
-        const ImVec4 tc = trackColour(tr);
+        // Its colour, lightened if it's too dark to show on a dark ground
+        // (Guitar Pro's navy and maroon).
+        ImVec4 tc = trackColour(tr);
+        if (state_.theme != Theme::Light) {
+            float luma = 0.3f * tc.x + 0.59f * tc.y + 0.11f * tc.z;
+            if (luma < 0.42f) tc = mix4(tc, ImVec4(1, 1, 1, 1), std::min(0.6f, (0.42f - luma) * 1.6f));
+        }
         // Silent just now (muted, or another track is soloed): drawn quieter.
         const bool silent = m.mute || (anySolo && !m.solo);
         const float live = ease(ImGui::GetID("##live"), silent ? 0.0f : 1.0f, 12);
@@ -2748,7 +2767,14 @@ void App::statusBar() {
         if (editMode_) {
             const Track& t = score_.tracks[size_t(caret_.track)];
             const Staff& st = t.staves[size_t(caret_.staff)];
-            put("EDITING", U32(p.accent));
+            {
+                // The mode, as a small lit tag.
+                ImVec2 ts = ImGui::CalcTextSize("EDITING");
+                ImVec2 a(std::round(x - 2 * k), std::round(o.y + 4 * k)), b(std::round(x + ts.x + 12 * k), std::round(o.y + h - 3 * k));
+                fx::VGradient(dl, a, b, fx::Blend(U32(p.accent), IM_COL32_WHITE, 0.16f), fx::Blend(U32(p.accent), IM_COL32_BLACK, 0.06f));
+                dl->AddText(ImVec2(a.x + 7 * k, ty), U32(p.accentText), "EDITING");
+                x = b.x + 14 * k;
+            }
             std::string where = (t.name.empty() ? "Track " + std::to_string(caret_.track + 1) : t.name) + "  \xC2\xB7  Bar " +
                                 std::to_string(caret_.bar + 1) + "  \xC2\xB7  Beat " + std::to_string(caret_.beat + 1);
             if (caret_.voice > 0) where += "  \xC2\xB7  Voice " + std::to_string(caret_.voice + 1);
@@ -2889,7 +2915,7 @@ void App::openDialog() {
             for (char& ch : ext) ch = char(std::toupper(static_cast<unsigned char>(ch)));
             const float tagW = ImGui::CalcTextSize("GPX").x + 12 * k, tagX = std::round(b.x - tagW - 10 * k);
             ImVec2 ta(tagX, std::round(at.y + (rowH - ImGui::GetFontSize() - 4 * k) / 2)), tb(tagX + tagW, ta.y + ImGui::GetFontSize() + 4 * k);
-            dl->AddRect(ta, tb, U32(sel ? p.accent : p.border, (sel ? 0.7f : 1.0f) * fade), 0, 0, 1);
+            dl->AddRect(ta, tb, sel ? U32(p.accent, 0.7f * fade) : fx::Blend(U32(p.border, fade), U32(p.muted, fade), 0.35f * lit), 0, 0, 1);
             ImVec2 es = ImGui::CalcTextSize(ext.c_str());
             dl->AddText(ui_, 12 * k, ImVec2(std::round(tagX + (tagW - es.x * 12 / 15) / 2), std::round(ta.y + (tb.y - ta.y - 12 * k) / 2 - 1)), U32(sel ? p.text : p.muted, fade), ext.c_str());
             ImVec2 fsz = ImGui::CalcTextSize(f.folder.c_str());

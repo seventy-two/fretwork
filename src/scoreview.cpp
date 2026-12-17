@@ -179,6 +179,11 @@ private:
             float y0 = sys_.rows.empty() ? 0 : sys_.rows.front().y + sys_.rows.front().top - 10 * k_;
             float y1 = sys_.rows.empty() ? sys_.height : sys_.rows.back().y + sys_.rows.back().Bottom() + 10 * k_;
             dl_->AddRectFilled(at(x0, y0), at(x1, y1), st_.select);
+            // A fine line where the selection starts and where it ends.
+            const ImU32 edge = fx::Fade(st_.accent, 0.75f);
+            const float w = std::max(1.0f, std::round(k_));
+            if (a == vs_.selFrom) dl_->AddRectFilled(at(std::round(x0), y0), at(std::round(x0) + w, y1), edge);
+            if (z == vs_.selTo) dl_->AddRectFilled(at(std::round(x1) - w, y0), at(std::round(x1), y1), edge);
         }
     }
 
