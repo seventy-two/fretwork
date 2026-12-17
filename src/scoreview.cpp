@@ -214,7 +214,7 @@ private:
             section |= mb.hasSection;
             direction |= !mb.directions.empty();
             volta |= mb.alternateEndings != 0;
-            for (const auto& tc : mb.tempos) tempo |= b > 0 || tc.ratio > 0;
+            for (const auto& tc : mb.tempos) tempo |= !tc.hidden && (b > 0 || tc.ratio > 0);
             if (mb.tripletFeel != TripletFeel::None) tempo = true;
             if (first)
                 for (const auto& v : first->Main().bars[size_t(b)].voices)
@@ -256,7 +256,7 @@ private:
                 const auto& mb = s_.masterBars[size_t(b.bar)];
                 float x = b.x + 2 * k;
                 for (const auto& tc : mb.tempos) {
-                    if (std::fabs(tc.bpm - last) < 1e-6 && !(b.bar == 0)) continue;
+                    if (tc.hidden || (std::fabs(tc.bpm - last) < 1e-6 && !(b.bar == 0))) continue;
                     float tx = b.XAt(int(tc.ratio * mb.Duration()), mb.Duration()) - 6 * k;
                     if (tc.ratio == 0) tx = x;
                     tx = tempoMark(tx, y, tc);
@@ -354,7 +354,8 @@ private:
     double tempoBefore(int bar) const {
         double t = s_.tempo;
         for (int b = 0; b < bar; b++)
-            for (const auto& tc : s_.masterBars[size_t(b)].tempos) t = tc.bpm;
+            for (const auto& tc : s_.masterBars[size_t(b)].tempos)
+                if (!tc.hidden) t = tc.bpm;
         return t;
     }
 
@@ -362,7 +363,7 @@ private:
         float k = k_;
         glyphAt(glyph::QuarterNoteUp, x + 4 * k, y + 4 * k, 3.6f * k, st_.text, 1, true);
         char buf[32];
-        std::snprintf(buf, sizeof buf, " = %g", std::round(tc.bpm * 10) / 10);
+        std::snprintf(buf, sizeof buf, " = %g", tc.shown > 0 ? tc.shown : std::round(tc.bpm * 10) / 10);
         ImVec2 ts = text(st_.bold, st_.boldSize, x + 9 * k, y, st_.text, buf, -1);
         float end = x + 9 * k + ts.x;
         if (!tc.text.empty()) {

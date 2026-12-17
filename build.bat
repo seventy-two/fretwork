@@ -21,10 +21,10 @@ set CXXFLAGS=%CFLAGS% /std:c++17 /EHsc
 rem The C libraries, once.
 if not exist build\lib\miniz.obj cl %CFLAGS% /c /Fobuild\lib\ third_party\miniz\miniz.c src\miniaudio.c third_party\pugixml\pugixml.cpp > build\lib.log 2>&1 || (type build\lib.log & exit /b 1)
 set LIBS=build\lib\miniz.obj build\lib\miniaudio.obj build\lib\pugixml.obj
-set CORE=src\model.cpp src\gp.cpp src\gp345.cpp src\gpif.cpp src\gpwrite.cpp src\drumkit_data.cpp src\notation.cpp src\playorder.cpp src\sequence.cpp src\player.cpp src\edit.cpp src\layout.cpp src\highway.cpp
+set CORE=src\model.cpp src\gp.cpp src\gp345.cpp src\gpif.cpp src\gpwrite.cpp src\drumkit_data.cpp src\notation.cpp src\playorder.cpp src\sequence.cpp src\player.cpp src\backing.cpp src\edit.cpp src\layout.cpp src\highway.cpp src\psarc.cpp src\rocksmith.cpp
 
 echo Building tests...
-cl %CXXFLAGS% /Fobuild\tests\ /Fe:build\tests.exe tests\tests.cpp tests\edit_tests.cpp tests\writer_tests.cpp src\scoreview.cpp %CORE% %LIBS% third_party\imgui\imgui*.cpp ole32.lib > build\tests.log 2>&1 || (type build\tests.log & exit /b 1)
+cl %CXXFLAGS% /Fobuild\tests\ /Fe:build\tests.exe tests\tests.cpp tests\edit_tests.cpp tests\writer_tests.cpp tests\rocksmith_tests.cpp src\scoreview.cpp %CORE% %LIBS% third_party\imgui\imgui*.cpp ole32.lib > build\tests.log 2>&1 || (type build\tests.log & exit /b 1)
 build\tests.exe || exit /b 1
 
 rem The highway's font (Chakra Petch Bold, SIL OFL 1.1), fetched, not kept in the repo.

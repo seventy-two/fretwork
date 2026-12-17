@@ -665,6 +665,8 @@ void testEightString() {
     CHECK_EQ(BuildHighway(s, q, 0).strings, 7);  // not joined unless asked
 }
 
+void RunRocksmithTests();
+
 int main() {
     testSpell();
     testOutBy();
@@ -688,6 +690,7 @@ int main() {
     testHighwayLookAhead();
     RunEditTests();
     RunWriterTests();
+    RunRocksmithTests();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

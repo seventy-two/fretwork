@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "backing.h"
 #include "sequence.h"
 
 struct tsf;
@@ -56,6 +57,13 @@ public:
     void SetCountIn(bool on); // a bar of clicks before playing from a stop
     void SetTranspose(int semitones);
     void SetMix(int track, const Mix& m);
+    // SetRecording gives a recording to play along (16-bit stereo frames at
+    // rate; none to stop), offset its time at the song's 0 s; it's kept
+    // through Load. SetRecordingMix sets its volume and mute (a solo
+    // track silences it, as it does the other tracks).
+    void SetRecording(std::shared_ptr<const std::vector<int16_t>> pcm, int rate, double offset);
+    void SetRecordingMix(const Mix& m);
+    bool HasRecording() const { return hasRecording_; }
     void SetMasterVolume(float v);
 
     // Position is where playing is, in seconds into the song at full
@@ -101,6 +109,10 @@ private:
     int transpose_ = 0;
     float master_ = 1;
     std::vector<Mix> mix_;  // by track
+    Backing backing_;
+    double recOffset_ = 0;
+    Mix recMix_;
+    std::atomic<bool> hasRecording_{false};
     std::vector<float> autoVolume_, autoPan_, expression_;  // by channel slot: the file's, as it changes
 };
 

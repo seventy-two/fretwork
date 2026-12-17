@@ -286,7 +286,7 @@ float headerFor(const Score& s, const LayoutOptions& o, int first, int last) {
         section |= mb.hasSection;
         direction |= !mb.directions.empty();
         volta |= mb.alternateEndings != 0;
-        for (const auto& tc : mb.tempos) tempo |= b > 0 || tc.ratio > 0;
+        for (const auto& tc : mb.tempos) tempo |= !tc.hidden && (b > 0 || tc.ratio > 0);
         if (mb.tripletFeel != TripletFeel::None) tempo = true;
         if (!o.tracks.empty()) {
             const Track& t = s.tracks[size_t(std::clamp(o.tracks[0].track, 0, int(s.tracks.size()) - 1))];

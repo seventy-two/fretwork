@@ -338,6 +338,10 @@ void App::defaultTracks(int track) {
 void App::restoreFileState(const StartAt& at) {
     auto it = state_.files.find(path_);
     view_ = it != state_.files.end() ? it->second : FileState();
+    // A song with its recording starts with the recording alone: the
+    // tracks are there to solo or unmute.
+    if (it == state_.files.end() && player_.HasRecording())
+        for (size_t t = 0; t < score_.tracks.size(); t++) view_.mix[int(t)].mute = true;
     // Drop tracks the file no longer has.
     view_.tracks.erase(std::remove_if(view_.tracks.begin(), view_.tracks.end(),
                                       [&](const ViewTrack& v) { return v.track < 0 || v.track >= int(score_.tracks.size()); }),
@@ -501,6 +505,8 @@ void App::applyMix() {
         auto it = view_.mix.find(int(t));
         player_.SetMix(int(t), it != view_.mix.end() ? it->second : Mix());
     }
+    auto rec = view_.mix.find(-1);
+    player_.SetRecordingMix(rec != view_.mix.end() ? rec->second : Mix());
 }
 
 int App::barOfTick(int tick) const {
@@ -2659,15 +2665,20 @@ void App::mixer(ImVec2 size) {
     std::snprintf(mv, sizeof mv, "%.0f%%", master * 100);
     valueBeside(mv);
     ImGui::Dummy(ImVec2(0, 2 * k));
+    const bool rec = player_.HasRecording();
     bool anySolo = false;
-    for (const auto& [t, m] : view_.mix) anySolo |= m.solo && t >= 0 && t < int(score_.tracks.size());
-    for (size_t t = 0; t < score_.tracks.size(); t++) {
-        const Track& tr = score_.tracks[t];
-        Mix& m = view_.mix[int(t)];
-        ImGui::PushID(int(t));
+    for (const auto& [t, m] : view_.mix) anySolo |= m.solo && ((t >= 0 && t < int(score_.tracks.size())) || (t == -1 && rec));
+    // The recording first, if there is one (its mix is kept as track -1),
+    // then the tracks.
+    static const Track noTrack;
+    for (int t = rec ? -1 : 0; t < int(score_.tracks.size()); t++) {
+        const bool isRec = t < 0;
+        const Track& tr = isRec ? noTrack : score_.tracks[size_t(t)];
+        Mix& m = view_.mix[t];
+        ImGui::PushID(t);
         // Its colour, lightened if it's too dark to show on a dark ground
         // (Guitar Pro's navy and maroon).
-        ImVec4 tc = trackColour(tr);
+        ImVec4 tc = isRec ? p.accent : trackColour(tr);
         if (state_.theme != Theme::Light) {
             float luma = 0.3f * tc.x + 0.59f * tc.y + 0.11f * tc.z;
             if (luma < 0.42f) tc = mix4(tc, ImVec4(1, 1, 1, 1), std::min(0.6f, (0.42f - luma) * 1.6f));
@@ -2688,7 +2699,7 @@ void App::mixer(ImVec2 size) {
         dl->AddCircleFilled(ImVec2(c.x + 5 * k, c.y + 9 * k), 4.5f * k, U32(tc, 0.45f + 0.55f * live), 16);
         ImGui::Dummy(ImVec2(14 * k, 18 * k));
         ImGui::SameLine();
-        std::string name = tr.name.empty() ? "Track " + std::to_string(t + 1) : tr.name;
+        std::string name = isRec ? "Recording" : tr.name.empty() ? "Track " + std::to_string(t + 1) : tr.name;
         ImGui::PushFont(bold_);
         ImGui::TextColored(ImVec4(p.text.x, p.text.y, p.text.z, 0.55f + 0.45f * live), "%s", name.c_str());
         ImGui::PopFont();
@@ -2715,9 +2726,10 @@ void App::mixer(ImVec2 size) {
         bool changed = toggle("M", m.mute, ImVec4(0.86f, 0.30f, 0.30f, 1), "Mute");
         ImGui::SameLine(0, 4 * k);
         changed |= toggle("S", m.solo, ImVec4(0.85f, 0.62f, 0.10f, 1), "Solo");
-        ImGui::TextDisabled("%s", tr.Percussion() ? "Drums" : instrumentName(tr.program));
+        ImGui::TextDisabled("%s", isRec ? "The song as recorded" : tr.Percussion() ? "Drums" : instrumentName(tr.program));
         float vol = m.volume * 100;
         float half = (ImGui::GetContentRegionAvail().x - 2 * valueW - 12 * k) / 2;
+        if (isRec) half = half * 2 + valueW + 6 * k;  // no pan: its volume takes the row
         const ImU32 fill = fx::Blend(U32(p.muted), U32(tc), 0.25f + 0.75f * live);
         if (slider("##vol", &vol, 0, 150, half, fill)) {
             m.volume = vol / 100;
@@ -2731,6 +2743,18 @@ void App::mixer(ImVec2 size) {
         char vt[16];
         std::snprintf(vt, sizeof vt, "%.0f%%", m.volume * 100);
         valueBeside(vt);
+        if (isRec) {
+            if (changed) player_.SetRecordingMix(m);
+            ImGui::Dummy(ImVec2(0, 2 * k));
+            ImVec2 a(stripAt.x - 14 * k, stripAt.y - 3 * k), b(stripAt.x + cw + 14 * k, ImGui::GetCursorScreenPos().y - 3 * k);
+            dl->ChannelsSetCurrent(0);
+            dl->AddLine(ImVec2(a.x, a.y + 0.5f), ImVec2(b.x, a.y + 0.5f), U32(p.border, 0.8f), 1);
+            float wash = (state_.theme == Theme::Light ? 0.10f : 0.13f) * (0.3f + 0.7f * live);
+            fx::HGradient(dl, ImVec2(a.x, a.y + 1), ImVec2(a.x + (b.x - a.x) * 0.8f, b.y), U32(tc, wash), U32(tc, 0));
+            dl->ChannelsMerge();
+            ImGui::PopID();
+            continue;
+        }
         ImGui::SameLine(0, 6 * k);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, valueW - ImGui::CalcTextSize(vt).x - 8 * k));
         float pan = m.pan < 0 ? tr.balance / 16.0f : m.pan;
@@ -2748,7 +2772,7 @@ void App::mixer(ImVec2 size) {
         }
         tooltip("Pan. Double-click to reset.");
         valueBeside(fmt);
-        if (changed) player_.SetMix(int(t), m);
+        if (changed) player_.SetMix(t, m);
         ImGui::Dummy(ImVec2(0, 2 * k));
         {
             ImVec2 a(stripAt.x - 14 * k, stripAt.y - 3 * k), b(stripAt.x + cw + 14 * k, ImGui::GetCursorScreenPos().y - 3 * k);

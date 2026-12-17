@@ -10,7 +10,7 @@ CFLAGS ?= -O2
 LDLIBS := -lpthread -ldl -lm
 
 CORE := src/model.cpp src/gp.cpp src/gp345.cpp src/gpif.cpp src/gpwrite.cpp src/drumkit_data.cpp src/notation.cpp \
-	src/playorder.cpp src/sequence.cpp src/player.cpp src/edit.cpp src/layout.cpp src/highway.cpp
+	src/playorder.cpp src/sequence.cpp src/player.cpp src/backing.cpp src/edit.cpp src/layout.cpp src/highway.cpp src/psarc.cpp src/rocksmith.cpp
 CORE_C := third_party/miniz/miniz.c src/miniaudio.c
 CORE_X := third_party/pugixml/pugixml.cpp
 IMGUI := third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp \
@@ -26,7 +26,7 @@ all: build/shredline build/tests tools build/fonts/ChakraPetch-Bold.ttf
 build/shredline: $(CORE_O) $(call obj,$(IMGUI) $(APP))
 	$(CXX) $(LDFLAGS) -o $@ $^ $(shell pkg-config --libs sdl3) $(LDLIBS)
 
-build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp src/scoreview.cpp $(IMGUI))
+build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp tests/rocksmith_tests.cpp src/scoreview.cpp $(IMGUI))
 	$(CXX) -o $@ $^ $(LDLIBS)
 
 test: build/tests

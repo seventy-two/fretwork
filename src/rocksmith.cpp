@@ -1,0 +1,571 @@
+#include "rocksmith.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <map>
+
+#include "gp.h"
+#include "psarc.h"
+#include "pugixml/pugixml.hpp"
+
+namespace fw {
+
+namespace {
+
+// A note as an arrangement gives it.
+struct RsNote {
+    double time = 0, sustain = 0;
+    int string = 0;  // 0 is the lowest
+    int fret = 0;
+    bool linkNext = false, hammerOn = false, pullOff = false, palmMute = false, mute = false, harmonic = false,
+         pinch = false, vibrato = false, tremolo = false, accent = false, tap = false, slap = false, pop = false;
+    int slideTo = -1, slideUnpitchTo = -1, leftHand = -1;
+    double bend = 0;  // the most it bends, in semitones
+    std::vector<std::pair<double, double>> bends;  // (time, semitones)
+};
+
+struct Arrangement {
+    std::string name;
+    bool bass = false;
+    int offsets[6] = {};
+    int capo = 0;
+    std::vector<RsNote> notes;
+};
+
+// The beat map: every beat's time and the beats bars start on.
+struct BeatMap {
+    std::vector<double> beats;   // times, with one more after the last
+    std::vector<int> barStarts;  // indices into beats, with beats.size() - 1 last
+    std::vector<std::pair<double, std::string>> sections;
+};
+
+int intAttr(const pugi::xml_node& n, const char* name, int def = 0) {
+    auto a = n.attribute(name);
+    return a ? a.as_int(def) : def;
+}
+bool flag(const pugi::xml_node& n, const char* name) { return intAttr(n, name) > 0; }
+
+RsNote readNote(const pugi::xml_node& n) {
+    RsNote r;
+    r.time = n.attribute("time").as_double();
+    r.sustain = n.attribute("sustain").as_double();
+    r.string = intAttr(n, "string");
+    r.fret = intAttr(n, "fret");
+    r.linkNext = flag(n, "linkNext");
+    r.hammerOn = flag(n, "hammerOn");
+    r.pullOff = flag(n, "pullOff");
+    r.palmMute = flag(n, "palmMute");
+    r.mute = flag(n, "mute");
+    r.harmonic = flag(n, "harmonic");
+    r.pinch = flag(n, "harmonicPinch");
+    r.vibrato = flag(n, "vibrato");
+    r.tremolo = flag(n, "tremolo");
+    r.accent = flag(n, "accent");
+    r.tap = flag(n, "tap");
+    r.slap = flag(n, "slap");
+    r.pop = flag(n, "pluck");
+    r.slideTo = intAttr(n, "slideTo", -1);
+    r.slideUnpitchTo = intAttr(n, "slideUnpitchTo", -1);
+    r.leftHand = intAttr(n, "leftHand", -1);
+    // Bends are in half steps (Rocksmith 2014's "step").
+    r.bend = n.attribute("bend").as_double();
+    for (auto b : n.child("bendValues").children("bendValue")) {
+        r.bends.push_back({b.attribute("time").as_double(), b.attribute("step").as_double()});
+        r.bend = std::max(r.bend, b.attribute("step").as_double());
+    }
+    return r;
+}
+
+// notesOf reads the notes and chords (as their notes) in a <notes>/<chords>
+// pair's parent, from time t0 up to t1.
+void notesOf(const pugi::xml_node& level, const pugi::xml_node& templates, double t0, double t1, std::vector<RsNote>& out) {
+    auto in = [&](double t) { return t >= t0 - 1e-4 && t < t1 - 1e-4; };
+    for (auto n : level.child("notes").children("note")) {
+        if (flag(n, "ignore") || !in(n.attribute("time").as_double())) continue;
+        out.push_back(readNote(n));
+    }
+    std::vector<pugi::xml_node> tmpl;
+    for (auto c : templates.children("chordTemplate")) tmpl.push_back(c);
+    for (auto c : level.child("chords").children("chord")) {
+        double t = c.attribute("time").as_double();
+        if (flag(c, "ignore") || !in(t)) continue;
+        bool any = false;
+        for (auto cn : c.children("chordNote")) {
+            if (flag(cn, "ignore")) continue;
+            RsNote r = readNote(cn);
+            r.time = t;
+            out.push_back(r);
+            any = true;
+        }
+        if (any) continue;
+        // A chord without its notes written plays its template's frets.
+        int id = intAttr(c, "chordId", -1);
+        if (id < 0 || id >= int(tmpl.size())) continue;
+        for (int s = 0; s < 6; s++) {
+            int f = intAttr(tmpl[size_t(id)], ("fret" + std::to_string(s)).c_str(), -1);
+            if (f < 0) continue;
+            RsNote r;
+            r.time = t;
+            r.string = s;
+            r.fret = f;
+            r.palmMute = flag(c, "palmMute");
+            r.mute = flag(c, "fretHandMute");
+            r.accent = flag(c, "accent");
+            r.linkNext = flag(c, "linkNext");
+            out.push_back(r);
+        }
+    }
+}
+
+Arrangement readArrangement(const pugi::xml_node& song, const std::string& name) {
+    Arrangement a;
+    a.name = name.empty() ? song.child_value("arrangement") : name;
+    auto props = song.child("arrangementProperties");
+    std::string lower = a.name;
+    for (auto& c : lower) c = char(std::tolower(static_cast<unsigned char>(c)));
+    a.bass = intAttr(props, "pathBass") > 0 || lower.find("bass") != std::string::npos;
+    for (int s = 0; s < 6; s++) a.offsets[s] = intAttr(song.child("tuning"), ("string" + std::to_string(s)).c_str());
+    a.capo = std::atoi(song.child_value("capo"));
+    auto templates = song.child("chordTemplates");
+    // The whole part: the transcription, if the file has one, else each
+    // phrase at its hardest level.
+    auto tt = song.child("transcriptionTrack");
+    if (tt && (tt.child("notes").first_child() || tt.child("chords").first_child())) {
+        notesOf(tt, templates, -1e9, 1e9, a.notes);
+    } else {
+        std::vector<int> maxDiff;
+        for (auto p : song.child("phrases").children("phrase")) maxDiff.push_back(intAttr(p, "maxDifficulty"));
+        std::map<int, pugi::xml_node> levels;
+        for (auto l : song.child("levels").children("level")) levels[intAttr(l, "difficulty")] = l;
+        std::vector<std::pair<double, int>> its;
+        for (auto pi : song.child("phraseIterations").children("phraseIteration"))
+            its.push_back({pi.attribute("time").as_double(), intAttr(pi, "phraseId")});
+        for (size_t i = 0; i < its.size(); i++) {
+            double t0 = its[i].first, t1 = i + 1 < its.size() ? its[i + 1].first : 1e9;
+            int want = its[i].second >= 0 && its[i].second < int(maxDiff.size()) ? maxDiff[size_t(its[i].second)] : 0;
+            // The hardest level there is, up to the phrase's own.
+            auto it = levels.upper_bound(want);
+            if (it == levels.begin()) continue;
+            notesOf(std::prev(it)->second, templates, t0, t1, a.notes);
+        }
+    }
+    std::sort(a.notes.begin(), a.notes.end(), [](const RsNote& x, const RsNote& y) { return x.time < y.time || (x.time == y.time && x.string < y.string); });
+    return a;
+}
+
+BeatMap readBeats(const pugi::xml_node& song) {
+    BeatMap m;
+    for (auto b : song.child("ebeats").children("ebeat")) {
+        double t = b.attribute("time").as_double();
+        if (!m.beats.empty() && t <= m.beats.back() + 1e-6) continue;
+        if (intAttr(b, "measure", -1) >= 0 || m.beats.empty()) m.barStarts.push_back(int(m.beats.size()));
+        m.beats.push_back(t);
+    }
+    if (m.beats.size() < 2) throw FormatError("Rocksmith arrangement: no beat map");
+    // One beat more, to end the last.
+    m.beats.push_back(m.beats.back() + (m.beats.back() - m.beats[m.beats.size() - 2]));
+    m.barStarts.push_back(int(m.beats.size()) - 1);
+    // Bars before the first, back to the recording's start, so its
+    // count-in and intro are there to play (and seek) through.
+    const int per = m.barStarts[1] - m.barStarts[0];
+    const double beat = m.beats[1] - m.beats[0];
+    const int pickup = std::max(0, int(std::ceil(m.beats[0] / (beat * per) - 1e-6)));
+    if (pickup > 0) {
+        std::vector<double> lead;
+        for (int i = pickup * per; i > 0; i--) lead.push_back(m.beats[0] - beat * i);
+        m.beats.insert(m.beats.begin(), lead.begin(), lead.end());
+        for (auto& s : m.barStarts) s += pickup * per;
+        for (int i = pickup - 1; i >= 0; i--) m.barStarts.insert(m.barStarts.begin(), i * per);
+    }
+    for (auto s : song.child("sections").children("section")) m.sections.push_back({s.attribute("startTime").as_double(), s.attribute("name").as_string()});
+    return m;
+}
+
+std::string sectionName(std::string s) {
+    if (s == "noguitar") return "No guitar";
+    if (s == "prechorus") return "Pre-chorus";
+    if (s == "postchorus") return "Post-chorus";
+    if (s == "hook") return "Hook";
+    if (!s.empty()) s[0] = char(std::toupper(static_cast<unsigned char>(s[0])));
+    return s;
+}
+
+// A note's place: a beat of the map and how far through it.
+struct Place {
+    int beat = 0;
+    double frac = 0;
+};
+
+Place placeOf(const BeatMap& m, double t) {
+    auto it = std::upper_bound(m.beats.begin(), m.beats.end() - 1, t);
+    int b = std::clamp(int(it - m.beats.begin()) - 1, 0, int(m.beats.size()) - 2);
+    double f = (t - m.beats[size_t(b)]) / (m.beats[size_t(b) + 1] - m.beats[size_t(b)]);
+    return {b, std::clamp(f, 0.0, 1.0)};
+}
+
+// Onsets grouped (a chord's notes together) and placed in ticks.
+struct Onset {
+    int tick = 0, end = 0;  // where it starts and stops ringing
+    std::vector<RsNote> rs;
+    std::vector<Note> notes;
+    bool tremolo = false, tap = false, slap = false, pop = false;
+};
+
+}  // namespace
+
+int RsValue::Ticks() const {
+    int t = kTicksPerQuarter * 4 / duration;
+    if (dots == 1) t = t * 3 / 2;
+    if (triplet) t = t * 2 / 3;
+    return t;
+}
+
+int RsGrid(const std::vector<double>& onsets, double tolerance) {
+    static const int grids[] = {1, 2, 4, 3, 8, 6, 12, 16};
+    int best = 16;
+    double bestErr = 1e9;
+    for (int g : grids) {
+        double worst = 0;
+        for (double f : onsets) worst = std::max(worst, std::fabs(f * g - std::round(f * g)) / g);
+        // Off by at most a fifth of the grid's step: otherwise any onset
+        // would fit a fine enough grid.
+        if (worst <= std::min(tolerance, 0.2 / g)) return g;
+        if (worst < bestErr - 1e-9) bestErr = worst, best = g;
+    }
+    return best;
+}
+
+std::vector<RsValue> RsValues(int at, int length) {
+    // Straight values with the step they may start on (dotted ones on the
+    // next longer value's, so an off-beat sixteenth isn't followed by a
+    // dotted one), then triplets on their own.
+    struct Cand {
+        RsValue v;
+        int align;
+    };
+    static const Cand cands[] = {
+        {{1, 0, false}, 3840}, {{2, 1, false}, 3840}, {{2, 0, false}, 960}, {{4, 1, false}, 1920}, {{4, 0, false}, 960},
+        {{8, 1, false}, 960},  {{8, 0, false}, 480},  {{16, 1, false}, 480}, {{16, 0, false}, 240}, {{32, 1, false}, 240},
+        {{32, 0, false}, 120}, {{64, 0, false}, 60}, {{2, 0, true}, 1280},  {{4, 0, true}, 640},  {{8, 0, true}, 320},
+        {{16, 0, true}, 160},  {{32, 0, true}, 80},
+    };
+    std::vector<RsValue> out;
+    while (length > 0) {
+        const Cand* pick = nullptr;
+        for (const auto& c : cands) {
+            int t = c.v.Ticks();
+            if (t <= length && at % c.align == 0 && (pick == nullptr || t > pick->v.Ticks())) pick = &c;
+        }
+        if (pick == nullptr) {
+            // Off every step (it can't be, on a beat's grid): the smallest.
+            RsValue v{64, 0, false};
+            if (length < v.Ticks()) {
+                if (!out.empty()) break;
+                return {v};
+            }
+            out.push_back(v);
+            at += v.Ticks(), length -= v.Ticks();
+            continue;
+        }
+        out.push_back(pick->v);
+        at += pick->v.Ticks();
+        length -= pick->v.Ticks();
+    }
+    return out;
+}
+
+namespace {
+
+// buildTrack turns an arrangement's notes into a track's bars.
+Track buildTrack(const Arrangement& a, const BeatMap& m, const std::vector<int>& barTick, int index) {
+    Track tr;
+    tr.name = a.name;
+    tr.shortName = a.name.size() > 5 ? a.name.substr(0, 5) + "." : a.name;
+    std::string lower = a.name;
+    for (auto& c : lower) c = char(std::tolower(static_cast<unsigned char>(c)));
+    tr.program = a.bass ? 33 : lower.find("lead") != std::string::npos ? 30 : 29;
+    static const uint32_t colours[] = {0xEB5E5E, 0x5E9BEB, 0x5ECB7A, 0xF2994A, 0xB58CF8};
+    tr.color = colours[index % 5];
+    Staff st;
+    const int strings = a.bass ? 4 : 6;
+    static const int guitar[6] = {40, 45, 50, 55, 59, 64}, bass[4] = {28, 33, 38, 43};
+    for (int s = strings - 1; s >= 0; s--) st.tuning.push_back((a.bass ? bass[s] : guitar[s]) + a.offsets[s]);
+    st.capo = a.capo;
+    st.transpose = -12;
+
+    // Each beat's grid, from the onsets in it.
+    std::map<int, std::vector<double>> inBeat;
+    for (const auto& n : a.notes) {
+        Place p = placeOf(m, n.time);
+        inBeat[p.beat].push_back(p.frac);
+    }
+    std::map<int, int> grid;
+    for (auto& [b, fr] : inBeat) grid[b] = RsGrid(fr);
+    // tickOf puts a time on its beat's grid (or a fine one for ends).
+    std::vector<int> beatTick(m.beats.size(), 0);
+    {
+        int bar = 0;
+        for (size_t i = 0; i < m.beats.size(); i++) {
+            while (bar + 1 < int(m.barStarts.size()) && m.barStarts[size_t(bar) + 1] <= int(i)) bar++;
+            beatTick[i] = barTick[size_t(bar)] + (int(i) - m.barStarts[size_t(bar)]) * kTicksPerQuarter;
+        }
+    }
+    auto tickOf = [&](double t, int g) {
+        Place p = placeOf(m, t);
+        auto it = grid.find(p.beat);
+        int gg = g > 0 ? g : it != grid.end() ? it->second : 4;
+        return beatTick[size_t(p.beat)] + int(std::lround(p.frac * gg)) * (kTicksPerQuarter / gg);
+    };
+
+    // Group notes into onsets.
+    std::vector<Onset> ons;
+    for (const auto& n : a.notes) {
+        if (n.string < 0 || n.string >= strings) continue;
+        int tick = tickOf(n.time, 0);
+        if (ons.empty() || ons.back().tick != tick) {
+            ons.emplace_back();
+            ons.back().tick = tick;
+        }
+        Onset& o = ons.back();
+        bool taken = false;
+        for (auto& x : o.rs) taken |= x.string == n.string;
+        if (taken) continue;
+        o.rs.push_back(n);
+        o.end = std::max(o.end, n.sustain > 0.05 ? tickOf(n.time + n.sustain, 4) : tick);
+    }
+    // Notes, with what links them: hammer-ons and pull-offs mark the note
+    // before on the string; a link to the same fret is a tie; a slide
+    // links two notes or runs off the end of one.
+    std::vector<int> lastOn(size_t(strings), -1);
+    for (size_t i = 0; i < ons.size(); i++) {
+        Onset& o = ons[i];
+        for (const auto& r : o.rs) {
+            Note n;
+            n.string = r.string + 1;
+            n.fret = r.fret;
+            n.palmMute = r.palmMute;
+            n.dead = r.mute;
+            n.vibrato = r.vibrato;
+            n.accent = r.accent ? Accent::Normal : Accent::None;
+            if (r.harmonic) n.harmonic = Harmonic::Natural;
+            if (r.pinch) n.harmonic = Harmonic::Pinch;
+            if (r.leftHand >= 0 && r.leftHand <= 4) n.leftFinger = r.leftHand;
+            if (r.bend > 0.01) {
+                double len = std::max(0.05, r.sustain);
+                n.bend.push_back({0, 0});
+                if (r.bends.empty())
+                    n.bend.push_back({30, int(std::lround(r.bend * 2))});
+                else
+                    for (auto [t, step] : r.bends) n.bend.push_back({std::clamp(int(std::lround((t - r.time) / len * 60)), 0, 60), int(std::lround(step * 2))});
+                n.bend.push_back({60, n.bend.back().value});
+            }
+            int prev = lastOn[size_t(r.string)];
+            if ((r.hammerOn || r.pullOff) && prev >= 0)
+                for (auto& pn : ons[size_t(prev)].notes)
+                    if (pn.string == n.string) pn.hammerPullOrigin = true;
+            if (prev >= 0)
+                for (size_t k = 0; k < ons[size_t(prev)].notes.size(); k++) {
+                    const RsNote& pr = ons[size_t(prev)].rs[k];
+                    Note& pn = ons[size_t(prev)].notes[k];
+                    if (pn.string != n.string || !pr.linkNext) continue;
+                    if (pr.fret == r.fret && pr.slideTo < 0) n.tieDestination = true;
+                    else if (pr.slideTo >= 0) pn.slideOut = Slide::Legato;
+                }
+            if (r.slideTo >= 0 && !r.linkNext) n.slideOut = r.slideTo > r.fret ? Slide::OutUp : Slide::OutDown;
+            if (r.slideUnpitchTo >= 0) n.slideOut = r.slideUnpitchTo > r.fret ? Slide::OutUp : Slide::OutDown;
+            o.tremolo |= r.tremolo;
+            o.tap |= r.tap;
+            o.slap |= r.slap;
+            o.pop |= r.pop;
+            o.notes.push_back(n);
+            lastOn[size_t(r.string)] = int(i);
+        }
+    }
+
+    // Lay the onsets into bars: each lasts to the next (or as long as it
+    // rings, if it stops sooner, when what's left is a rest); a note held
+    // into the next bar is tied over.
+    const int bars = int(barTick.size()) - 1;
+    st.bars.resize(size_t(bars));
+    for (auto& b : st.bars) {
+        b.voices.emplace_back();
+        if (a.bass) b.clef = Clef::Bass;
+    }
+    auto put = [&](int from, int to, const Onset* o, bool tied) {
+        while (from < to) {
+            int bar = int(std::upper_bound(barTick.begin(), barTick.end(), from) - barTick.begin()) - 1;
+            if (bar < 0 || bar >= bars) return;
+            int end = std::min(to, barTick[size_t(bar) + 1]);
+            int at = from - barTick[size_t(bar)];
+            bool first = true;
+            for (const auto& v : RsValues(at, end - from)) {
+                Beat beat;
+                beat.duration = v.duration;
+                beat.dots = v.dots;
+                if (v.triplet) beat.tupletNumerator = 3, beat.tupletDenominator = 2;
+                if (o) {
+                    beat.notes = o->notes;
+                    bool cont = tied || !first;
+                    for (auto& n : beat.notes) {
+                        if (cont) {
+                            Note t;
+                            t.string = n.string;
+                            t.fret = n.fret;
+                            t.tieDestination = true;
+                            t.palmMute = n.palmMute;
+                            t.dead = n.dead;
+                            n = t;
+                        }
+                    }
+                    if (!cont) {
+                        beat.tremoloPicking = o->tremolo ? 16 : 0;
+                        beat.tap = o->tap;
+                        beat.slap = o->slap;
+                        beat.pop = o->pop;
+                    }
+                }
+                st.bars[size_t(bar)].voices[0].beats.push_back(beat);
+                first = false;
+            }
+            from = end;
+            tied = true;
+        }
+    };
+    int at = 0;
+    for (size_t i = 0; i < ons.size(); i++) {
+        const Onset& o = ons[i];
+        if (o.tick < at) continue;  // squeezed onto the one before
+        put(at, o.tick, nullptr, false);
+        int next = i + 1 < ons.size() ? ons[i + 1].tick : barTick.back();
+        // Unheld notes last to the next, up to a beat; held ones as long as
+        // they ring, up to the next.
+        int ring = o.end > o.tick ? o.end : o.tick + kTicksPerQuarter;
+        int stop = std::clamp(ring, o.tick + 1, next);
+        put(o.tick, stop, &o, false);
+        at = stop;
+    }
+    put(at, barTick.back(), nullptr, false);
+    tr.staves.push_back(std::move(st));
+    return tr;
+}
+
+}  // namespace
+
+Score ReadRocksmithXml(const std::vector<std::string>& xml, const std::vector<std::string>& names) {
+    std::vector<pugi::xml_document> docs(xml.size());
+    std::vector<Arrangement> arrs;
+    for (size_t i = 0; i < xml.size(); i++) {
+        if (!docs[i].load_string(xml[i].c_str())) throw FormatError("Rocksmith arrangement: not XML");
+        auto song = docs[i].child("song");
+        if (!song) throw FormatError("Rocksmith arrangement: no <song>");
+        arrs.push_back(readArrangement(song, i < names.size() ? names[i] : std::string()));
+    }
+    if (arrs.empty()) throw FormatError("no Rocksmith arrangements");
+    auto song = docs[0].child("song");
+    BeatMap m = readBeats(song);
+
+    Score s;
+    s.title = song.child_value("title");
+    s.artist = song.child_value("artistName");
+    s.album = song.child_value("albumName");
+    std::string year = song.child_value("albumYear");
+    if (!year.empty() && year != "0") s.album += (s.album.empty() ? "" : " (") + year + (s.album.empty() ? "" : ")");
+    s.tab = "Rocksmith";
+
+    // Bars from the beat map: a beat per quarter, a tempo per beat (shown
+    // where it moves by more than a little, else played but not written).
+    std::vector<int> barTick;
+    int tick = 0;
+    double shown = 0;
+    double last = -1;
+    for (size_t b = 0; b + 1 < m.barStarts.size(); b++) {
+        const int first = m.barStarts[b], n = m.barStarts[b + 1] - first;
+        MasterBar mb;
+        mb.numerator = std::max(1, n);
+        mb.denominator = 4;
+        barTick.push_back(tick);
+        tick += mb.Duration();
+        const double barBpm = 60.0 * n / (m.beats[size_t(first + n)] - m.beats[size_t(first)]);
+        for (int k = 0; k < n; k++) {
+            double bpm = 60.0 / (m.beats[size_t(first + k + 1)] - m.beats[size_t(first + k)]);
+            if (std::fabs(bpm - last) < 1e-6) continue;
+            TempoChange tc;
+            tc.ratio = double(k) / n;
+            tc.bpm = bpm;
+            if (k == 0 && (b == 0 || std::fabs(barBpm - shown) >= 3)) {
+                shown = std::round(barBpm);
+                tc.shown = shown;
+            } else
+                tc.hidden = true;
+            mb.tempos.push_back(tc);
+            last = bpm;
+        }
+        s.masterBars.push_back(mb);
+    }
+    barTick.push_back(tick);
+    s.tempo = s.masterBars[0].tempos.empty() ? 120 : s.masterBars[0].tempos[0].bpm;
+    for (const auto& [t, name] : m.sections) {
+        Place p = placeOf(m, t);
+        int bar = int(std::upper_bound(m.barStarts.begin(), m.barStarts.end(), p.beat) - m.barStarts.begin()) - 1;
+        if (bar < 0 || bar >= s.Bars() || s.masterBars[size_t(bar)].hasSection) continue;
+        s.masterBars[size_t(bar)].hasSection = true;
+        s.masterBars[size_t(bar)].section = sectionName(name);
+    }
+    for (size_t i = 0; i < arrs.size(); i++) s.tracks.push_back(buildTrack(arrs[i], m, barTick, int(i)));
+    Finish(s);
+    auto rec = std::make_shared<Recording>();
+    rec->offset = m.beats[0];
+    s.recording = rec;
+    return s;
+}
+
+Score ReadPsarc(const std::vector<uint8_t>& data) {
+    Psarc p(data);
+    // The arrangements, in the order a band reads: lead, rhythm, others,
+    // bass; vocals and the light show aren't parts to play.
+    struct Arr {
+        int order;
+        std::string file, name;
+    };
+    std::vector<Arr> found;
+    for (const auto& n : p.Names()) {
+        if (n.rfind("songs/arr/", 0) != 0 || n.size() < 4 || n.substr(n.size() - 4) != ".xml") continue;
+        std::string base = n.substr(10, n.size() - 14);
+        auto us = base.rfind('_');
+        std::string part = us == std::string::npos ? base : base.substr(us + 1);
+        std::string lower = part;
+        for (auto& c : lower) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (lower.find("vocal") != std::string::npos || lower.find("showlight") != std::string::npos) continue;
+        // "bass2" → "Bass 2".
+        std::string word = lower, num;
+        while (!word.empty() && std::isdigit(static_cast<unsigned char>(word.back()))) num.insert(num.begin(), word.back()), word.pop_back();
+        std::string name = word.empty() ? part : std::string(1, char(std::toupper(static_cast<unsigned char>(word[0])))) + word.substr(1);
+        if (!num.empty()) name += " " + num;
+        int order = word == "lead" ? 0 : word == "rhythm" ? 1 : word == "combo" ? 2 : word == "bass" ? 4 : 3;
+        found.push_back({order, n, name});
+    }
+    if (found.empty()) throw FormatError("this .psarc has no arrangements Shredline can read (only the game's own .sng)");
+    std::stable_sort(found.begin(), found.end(), [](const Arr& a, const Arr& b) { return a.order < b.order || (a.order == b.order && a.name < b.name); });
+    std::vector<std::string> xml, names;
+    for (const auto& f : found) {
+        auto bytes = p.Read(f.file);
+        xml.emplace_back(bytes.begin(), bytes.end());
+        names.push_back(f.name);
+    }
+    Score s = ReadRocksmithXml(xml, names);
+    // The recording: the biggest .wem is the song (the other's its preview).
+    std::string audio;
+    size_t biggest = 0;
+    for (const auto& n : p.Names()) {
+        if (n.size() < 4 || n.substr(n.size() - 4) != ".wem") continue;
+        size_t size = p.Read(n).size();
+        if (size > biggest) biggest = size, audio = n;
+    }
+    auto rec = std::make_shared<Recording>(*s.recording);
+    if (!audio.empty()) rec->wem = p.Read(audio);
+    s.recording = rec;
+    return s;
+}
+
+}  // namespace fw

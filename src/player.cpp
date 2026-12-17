@@ -145,6 +145,7 @@ void Player::Reload(Sequence seq, double sec) {
 
 void Player::seekLocked(double sec) {
     silence();
+    backing_.Reset();
     sec = std::clamp(sec, 0.0, seq_.length);
     auto byTime = [](const Event& e, double t) { return e.time < t; };
     next_ = size_t(std::lower_bound(seq_.events.begin(), seq_.events.end(), sec, byTime) - seq_.events.begin());
@@ -158,6 +159,18 @@ void Player::seekLocked(double sec) {
         }
     }
     pos_ = sec;
+}
+
+void Player::SetRecording(std::shared_ptr<const std::vector<int16_t>> pcm, int rate, double offset) {
+    std::lock_guard<std::mutex> lock(mu_);
+    backing_.Set(std::move(pcm), rate);
+    recOffset_ = offset;
+    hasRecording_ = !backing_.Empty();
+}
+
+void Player::SetRecordingMix(const Mix& m) {
+    std::lock_guard<std::mutex> lock(mu_);
+    recMix_ = m;
 }
 
 void Player::Seek(double sec) {
@@ -303,6 +316,7 @@ void Player::Render(float* out, unsigned frames) {
     const unsigned kBlock = 64;
     while (frames > 0) {
         unsigned n = std::min(frames, kBlock);
+        double recAt = -1;  // where the recording plays from in this block, if it does
         if (playing_) {
             double step = double(n) / kRate * speed_;
             if (countIn_ > 0) {
@@ -326,6 +340,7 @@ void Player::Render(float* out, unsigned frames) {
                     seekLocked(from_);
                     pos = from_;
                 }
+                recAt = pos;
                 double stop = std::min(pos + step, end);
                 while (next_ < seq_.events.size() && seq_.events[next_].time < stop) apply(seq_.events[next_++]);
                 while (nextClick_ < seq_.clicks.size() && seq_.clicks[nextClick_].time < stop) {
@@ -348,6 +363,11 @@ void Player::Render(float* out, unsigned frames) {
             }
         }
         tsf_render_float(synth_, out, int(n), 0);
+        if (recAt >= 0 && !backing_.Empty()) {
+            bool solo = false;
+            for (const auto& m : mix_) solo |= m.solo;
+            if (!recMix_.mute && (recMix_.solo || !solo)) backing_.Render(out, n, recAt + recOffset_, speed_, recMix_.volume * master_);
+        }
         // A soft knee above 0.8, so dense passages round off instead of clipping.
         for (unsigned k = 0; k < 2 * n; k++) {
             float x = out[k], a = std::fabs(x);

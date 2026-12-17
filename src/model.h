@@ -189,6 +189,11 @@ struct TempoChange {
     double bpm = 120;
     std::string text;  // a label such as "Moderato", if any
     bool linear = false;  // ramps from here to the next change's tempo
+    // A recording's beat map gives a tempo per beat, wobbling a little:
+    // those are played but not written (hidden), and those written show a
+    // round tempo (shown, if > 0) while playing the exact one.
+    bool hidden = false;
+    double shown = 0;
 };
 
 struct MasterBar {
@@ -218,6 +223,13 @@ struct MasterBar {
     }
 };
 
+// A recording to play along with the score (a Rocksmith song's): its audio
+// as the file holds it, and where it sits against the score.
+struct Recording {
+    std::vector<uint8_t> wem;  // Wwise Vorbis
+    double offset = 0;         // the recording's time at the score's 0 s
+};
+
 struct LyricLine {
     int startBar = 0;
     std::string text;
@@ -243,6 +255,7 @@ struct Score {
     int lyricsTrack = -1;
     std::vector<LyricLine> lyrics;  // Guitar Pro 3–5's lyrics, spread on beats by Finish
     std::shared_ptr<const Source> source;
+    std::shared_ptr<const Recording> recording;
 
     int Bars() const { return int(masterBars.size()); }
 };

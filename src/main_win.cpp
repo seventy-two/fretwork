@@ -161,7 +161,7 @@ public:
         wchar_t buf[4096] = L"";
         OPENFILENAMEW of{sizeof(of)};
         of.hwndOwner = hwnd;
-        of.lpstrFilter = L"Guitar Pro files\0*.gp;*.gp3;*.gp4;*.gp5;*.gpx\0All files\0*.*\0";
+        of.lpstrFilter = L"Tabs\0*.gp;*.gp3;*.gp4;*.gp5;*.gpx;*.psarc\0All files\0*.*\0";
         of.lpstrFile = buf;
         of.nMaxFile = DWORD(std::size(buf));
         of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;
