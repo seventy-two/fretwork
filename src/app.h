@@ -181,7 +181,9 @@ private:
     int seqStamp_ = 0;  // counts sequence rebuilds, for the highway
     Highway hw_;
     int hwTrack_ = -2, hwStamp_ = -1;
-    float hwLo_ = 0, hwHi_ = 6;  // the fretboard highway's frets, easing to where the notes are
+    float hwLo_ = 0, hwHi_ = 7;  // the fretboard highway's frets, easing to…
+    float hwWantLo_ = 0, hwWantHi_ = 0;  // …the ones the coming notes need
+    double hwAhead_ = 0;  // how far ahead the highway shows, easing as notes thicken and thin
     std::vector<BarPlay> songOrder_, selOrder_;  // the song's play order; the bars looped on their own, if any
     FileState view_;
     std::vector<ViewTrack> multiBefore_;  // the tracks shown before going to one

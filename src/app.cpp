@@ -1457,23 +1457,32 @@ void App::highwayView(ImVec2 size) {
             break;
         }
     }
-    if (track != hwTrack_ || hwStamp_ != seqStamp_) {
+    bool fresh = track != hwTrack_ || hwStamp_ != seqStamp_;
+    if (fresh) {
         hw_ = BuildHighway(score_, seq_, track);
         hwTrack_ = track;
         hwStamp_ = seqStamp_;
     }
     double pos = smoothPosition();
+    float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
     HighwayDraw d;
     d.hw = &hw_;
     d.now = pos;
     // Notes take the same real time to come down at any speed; zooming in
-    // shows less of the song, spread further apart.
-    d.ahead = 2.0 * speed_ / state_.zoom;
+    // shows less of the song, spread further apart. Fast runs are spread
+    // out too, eased so the highway doesn't lurch.
+    double base = 2.0 * speed_ / state_.zoom;
     double a = 0, b = 0;
     d.selection = selectionSpan(a, b);
     d.selA = a;
     d.selB = b;
     d.looping = loop_;
+    bool looped = d.looping && d.selection && b > a + 0.05;  // as DrawHighway has it
+    double loopA = looped ? a : 0, loopB = looped ? b : 0;
+    double ahead = LookAhead(hw_, pos, base, loopA, loopB);
+    if (fresh || hwAhead_ <= 0 || hwAhead_ > base || hwAhead_ < base * 0.6) hwAhead_ = ahead;
+    hwAhead_ += (ahead - hwAhead_) * std::min(1.0f, dt * 1.5f);
+    d.ahead = hwAhead_;
     if (track >= 0) {
         const Track& t = score_.tracks[size_t(track)];
         d.title = t.name.empty() ? "Track " + std::to_string(track + 1) : t.name;
@@ -1484,18 +1493,31 @@ void App::highwayView(ImVec2 size) {
     d.theme = state_.theme;
     d.fretboard = state_.fretboard;
     if (d.fretboard) {
-        // The frets shown follow the hand: where the next notes are,
-        // eased so the neck glides rather than jumps.
-        float lo = hwLo_, hi = hwHi_;
-        if (FretWindow(hw_, pos - 0.05, pos + d.ahead * 0.45, lo, hi)) {
-            float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
+        // The frets shown follow the hand: all the notes in view if they
+        // fit, eased so the neck glides rather than jumps, and left
+        // alone while a run stays inside them. A loop is taken whole, so
+        // the neck keeps still for a lick being practised.
+        float lo = 0, hi = 0;
+        double to = pos + (looped ? std::max(d.ahead, b - a) : d.ahead);
+        bool found = FretWindow(hw_, pos - 0.05, to, lo, hi, loopA, loopB);
+        // In a rest, the neck gets ready for where the next note is.
+        if (!found && !looped)
+            if (const Gem* next = NextGem(hw_, pos)) found = FretWindow(hw_, next->sec, next->sec + d.ahead, lo, hi);
+        bool unset = fresh || hwWantHi_ <= hwWantLo_;
+        if (found) {
+            if (unset) hwWantLo_ = hwWantHi_ = 0;
+            FollowFrets(lo, hi, hwWantLo_, hwWantHi_);
+        }
+        if (hwWantHi_ > hwWantLo_) {
             float ease = std::min(1.0f, dt * 3.5f);
-            if (std::fabs(lo - hwLo_) > 14 || hwHi_ <= hwLo_) ease = 1;
-            hwLo_ += (lo - hwLo_) * ease;
-            hwHi_ += (hi - hwHi_) * ease;
+            if (unset || std::fabs(hwWantLo_ - hwLo_) > 14) ease = 1;
+            hwLo_ += (hwWantLo_ - hwLo_) * ease;
+            hwHi_ += (hwWantHi_ - hwHi_) * ease;
         }
         d.fretLo = hwLo_;
         d.fretHi = hwHi_;
+    } else {
+        hwWantLo_ = hwWantHi_ = 0;  // back on the fretboard, the neck starts where the notes are
     }
     ImVec2 at = ImGui::GetCursorScreenPos();
     DrawHighway(ImGui::GetWindowDrawList(), at, size, d);

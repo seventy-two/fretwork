@@ -270,6 +270,28 @@ void testCursorPath() {
     }
 }
 
+// A beat of one note, for the highway tests.
+Beat hwBeat(int string, int fret, int duration) {
+    Beat bt;
+    bt.duration = duration;
+    Note n;
+    n.string = string;
+    n.fret = fret;
+    bt.notes.push_back(n);
+    return bt;
+}
+
+// A track's highway from bars of beats, at a tempo.
+Highway highwayOf(const std::vector<std::vector<Beat>>& bars, double tempo) {
+    std::vector<MasterBar> mb(bars.size(), bar());
+    mb[0].tempos.push_back({0, tempo, {}});
+    Score s = scoreOf(mb);
+    for (size_t i = 0; i < bars.size(); i++) s.tracks[0].staves[0].bars[i].voices[0].beats = bars[i];
+    Finish(s);
+    Sequence q = BuildSequence(s);
+    return BuildHighway(s, q, 0);
+}
+
 void testHighway() {
     // A repeated bar at 60 bpm: 5 hammered to 7, the 7 tied over a half.
     auto b = std::vector<MasterBar>{bar()};
@@ -298,16 +320,27 @@ void testHighway() {
     CHECK_EQ(h.gems.size(), size_t(4));  // two a time round, the tie joined on
     if (h.gems.size() == 4) {
         CHECK(std::fabs(h.gems[1].sec - 1) < 1e-6 && std::fabs(h.gems[1].endSec - 4) < 1e-6);
-        CHECK_EQ(h.gems[1].label, std::string("h"));
+        CHECK_EQ(h.gems[1].mark, std::string("h"));
+        CHECK(h.gems[1].legato && h.gems[1].from == 0);  // joined to the 5 it's hammered from
+        CHECK(!h.gems[0].legato && h.gems[0].from < 0 && h.gems[0].mark.empty());
         CHECK(std::fabs(h.gems[2].sec - 4) < 1e-6);
         CHECK_EQ(h.gems[2].fret, 5);
+        CHECK_EQ(h.gems[3].from, 2);
+        CHECK(!h.gems[2].repeat && !h.gems[3].repeat);
     }
     CHECK_EQ(h.lines.size(), size_t(8));  // a bar line and three beats, twice
     CHECK(BuildHighway(s, q, 3).gems.empty());
     float lo = 0, hi = 0;
-    CHECK(FretWindow(h, 0, 1.5, lo, hi));  // frets 5 and 7: wires 3.5 to 7.5, widened to five frets
-    CHECK(std::fabs(lo - 3) < 1e-6 && std::fabs(hi - 8) < 1e-6);
+    CHECK(FretWindow(h, 0, 1.5, lo, hi));  // frets 5 and 7, and a little room
+    CHECK(std::fabs(lo - 3.5f) < 1e-6 && std::fabs(hi - 7.5f) < 1e-6);
     CHECK(!FretWindow(h, 10, 12, lo, hi));
+    CHECK_EQ(h.positions.size(), size_t(1));  // the hand never moves
+    if (!h.positions.empty()) CHECK(h.positions[0].fret == 5 && h.positions[0].span == 4);
+    CHECK_EQ(PositionAt(h, -1), -1);
+    CHECK_EQ(PositionAt(h, 3), 0);
+    CHECK(NextGem(h, 1.5) == &h.gems[2] && NextGem(h, 9) == nullptr);
+    CHECK_EQ(BarsBetween(h, 0, 5), 1);  // the bar line at 4 s, not the one at 0
+    CHECK_EQ(BarsBetween(h, -1, 5), 2);
 
     Perspective p = MakePerspective(0, 0, 1000, 600, 80, 2);
     CHECK(std::fabs(p.Y(0) - 520) < 1e-3);
@@ -315,6 +348,149 @@ void testHighway() {
     CHECK(std::fabs(p.Scale(2) - 0.25f) < 1e-4);
     CHECK(p.X(-1, 1) > p.X(-1, 0) && p.X(1, 1) < p.X(1, 0));
     CHECK(LaneAcross(1, 6) < LaneAcross(6, 6) && std::fabs(LaneAcross(1, 6) + LaneAcross(6, 6)) < 1e-6);
+}
+
+void testHighwayRuns() {
+    // Tremolo picking, palm muted at first: only the changes of fret are
+    // numbered, and each bar starts afresh.
+    std::vector<Beat> one, two;
+    int run[8] = {14, 14, 14, 14, 12, 12, 15, 15};
+    for (int i = 0; i < 8; i++) {
+        one.push_back(hwBeat(6, run[i], 8));
+        one.back().notes[0].palmMute = i < 4;
+    }
+    // Then: 15 again, slid up to 19, a tapped 22, and a bend held.
+    for (int f : {15, 15, 19, 22}) two.push_back(hwBeat(6, f, 8));
+    two[1].notes[0].slideOut = Slide::Shift;
+    two[3].tap = true;
+    two.push_back(hwBeat(6, 19, 2));
+    two.back().notes[0].bend = {{0, 0}, {60, 4}};
+    two.back().notes[0].vibrato = true;
+    Highway h = highwayOf({one, two}, 240);
+    CHECK_EQ(h.gems.size(), size_t(13));
+    if (h.gems.size() == 13) {
+        bool rep[13] = {false, true, true, true, false, true, false, true, false, true, false, false, false};
+        for (int i = 0; i < 13; i++) CHECK_EQ(h.gems[size_t(i)].repeat, rep[i]);
+        CHECK_EQ(h.gems[0].detail, std::string("PM"));  // said once, where it starts
+        CHECK(h.gems[1].detail.empty() && h.gems[1].palmMute);
+        CHECK(h.gems[4].detail.empty() && !h.gems[4].palmMute);
+        // The slide is marked on the note it arrives at, which is picked again.
+        CHECK(h.gems[9].mark.empty() && h.gems[9].slideTo == 1);
+        CHECK_EQ(h.gems[10].mark, std::string("/"));
+        CHECK(h.gems[10].from == 9 && !h.gems[10].legato);
+        CHECK_EQ(h.gems[11].mark, std::string("T"));
+        CHECK(h.gems[11].tap && h.gems[11].legato);
+        CHECK_EQ(h.gems[12].detail, std::string("\xE2\x86\x91" "full ~"));
+        CHECK(h.gems[12].vibrato && !h.gems[12].repeat);
+    }
+    // The hand: at 12, then up for the 19. The tap isn't its business.
+    CHECK_EQ(h.positions.size(), size_t(2));
+    if (h.positions.size() == 2) {
+        CHECK(h.positions[0].fret == 12 && h.positions[0].span == 4);
+        CHECK(h.positions[1].fret >= 14 && h.positions[1].fret <= 19);
+        // It goes as soon as the last 12 is played: the 15s are under it either way.
+        CHECK(std::fabs(h.positions[1].sec - h.gems[6].sec) < 1e-6);
+        CHECK_EQ(PositionAt(h, h.gems[10].sec), 1);
+    }
+    // The frets shown: everything in two seconds fits in a dozen frets.
+    float lo = 0, hi = 0;
+    CHECK(FretWindow(h, 0, 2, lo, hi));
+    CHECK(std::fabs(lo - 10.5f) < 1e-6 && std::fabs(hi - 22.5f) < 1e-6);
+
+    // A legato slide isn't picked; a pull-off says p.
+    std::vector<Beat> three;
+    for (int f : {5, 8, 7, 5}) three.push_back(hwBeat(3, f, 4));
+    three[0].notes[0].slideOut = Slide::Legato;
+    three[1].notes[0].slideOut = Slide::Legato;
+    three[2].notes[0].hammerPullOrigin = true;
+    Highway g = highwayOf({three}, 120);
+    CHECK_EQ(g.gems.size(), size_t(4));
+    if (g.gems.size() == 4) {
+        CHECK_EQ(g.gems[1].mark, std::string("/"));
+        CHECK(g.gems[1].legato && g.gems[1].from == 0);
+        CHECK_EQ(g.gems[2].mark, std::string("\\"));
+        CHECK_EQ(g.gems[3].mark, std::string("p"));
+        CHECK(g.gems[3].legato && g.gems[3].from == 2);
+    }
+    CHECK_EQ(g.positions.size(), size_t(1));
+    if (!g.positions.empty()) CHECK(g.positions[0].fret == 5 && g.positions[0].span == 4);
+}
+
+void testHighwayHand() {
+    // Barre chords up the neck: the hand goes with each shape, and a
+    // strum of the same chord again is a repeat.
+    auto chord = [](int root, int duration) {
+        Beat bt = hwBeat(1, root, duration);
+        for (int st = 2; st <= 3; st++) {
+            Note n;
+            n.string = st;
+            n.fret = root + 2;
+            bt.notes.push_back(n);
+        }
+        return bt;
+    };
+    std::vector<Beat> one{chord(7, 4), chord(7, 4), chord(9, 4), chord(9, 4)};
+    Highway h = highwayOf({one}, 120);
+    CHECK_EQ(h.gems.size(), size_t(12));
+    if (h.gems.size() == 12) {
+        CHECK(!h.gems[0].repeat && h.gems[3].repeat && h.gems[5].repeat && !h.gems[6].repeat && h.gems[11].repeat);
+        CHECK(h.gems[0].chord);
+    }
+    CHECK_EQ(h.positions.size(), size_t(2));
+    if (h.positions.size() == 2) CHECK(h.positions[0].fret == 7 && h.positions[1].fret == 9 && std::fabs(h.positions[1].sec - 1) < 1e-6);
+
+    // A run that wanders within reach stays one position; one stray note
+    // a fret out is a stretch, not a move.
+    std::vector<Beat> two;
+    for (int f : {12, 14, 15, 12, 14, 16, 14, 12}) two.push_back(hwBeat(5, f, 8));
+    Highway r = highwayOf({two}, 120);
+    CHECK_EQ(r.positions.size(), size_t(1));
+    if (!r.positions.empty()) CHECK(r.positions[0].fret == 12 && r.positions[0].span == 5);
+
+    // The frets shown: seven at least, round what's needed; they stay put
+    // while that fits inside them.
+    float lo = 0, hi = 0;
+    CHECK(FollowFrets(11.5f, 15.5f, lo, hi) && lo == 10 && hi == 17);
+    CHECK(!FollowFrets(10.5f, 16.5f, lo, hi) && lo == 10 && hi == 17);  // inside
+    CHECK(FollowFrets(9.5f, 14.5f, lo, hi));  // a fret out below: they go down, and a bit further
+    CHECK(std::fabs(lo - (9.5f - 2 * 2 / 3.0f)) < 1e-4 && std::fabs(hi - lo - 7) < 1e-4);
+    CHECK(FollowFrets(12.5f, 16.5f, lo, hi) && std::fabs(lo - 11.5f) < 1e-4);  // and up likewise
+    CHECK(FollowFrets(2.5f, 5.5f, lo, hi) && lo == 0.5f && hi == 7.5f);  // somewhere else: round the middle
+    CHECK(FollowFrets(0, 2.5f, lo, hi) && lo == 0 && hi == 7);  // never past the nut
+    CHECK(FollowFrets(0, 11, lo, hi) && lo == 0 && hi == 11);
+    CHECK(!FollowFrets(0, 8.5f, lo, hi));  // up to three frets too wide is let be
+    CHECK(FollowFrets(0, 6.5f, lo, hi) && hi == 7);  // more isn't
+    // Only what's struck first when the notes ahead are too far apart.
+    std::vector<Beat> far{hwBeat(1, 3, 4), hwBeat(1, 20, 4), hwBeat(1, 3, 4), hwBeat(1, 0, 4)};
+    Highway w = highwayOf({far}, 120);
+    CHECK(FretWindow(w, 0, 2, lo, hi));
+    CHECK(std::fabs(lo - 1.5f) < 1e-6 && std::fabs(hi - 3.5f) < 1e-6);
+    CHECK(!FretWindow(w, 1.4, 2, lo, hi));  // an open string alone asks for nothing
+    // In a loop of the 20 and the 3 after it, the 3 before isn't coming
+    // but the loop's start is, again; what doesn't fit is still left out.
+    CHECK(FretWindow(w, 0.4, 2.4, lo, hi, 0.5, 1.5));
+    CHECK(std::fabs(lo - 18.5f) < 1e-6 && std::fabs(hi - 20.5f) < 1e-6);
+    std::vector<Beat> near{hwBeat(1, 5, 4), hwBeat(1, 9, 4), hwBeat(1, 12, 4), hwBeat(1, 22, 4)};
+    Highway v = highwayOf({near}, 120);
+    CHECK(FretWindow(v, 0.6, 2.1, lo, hi, 0, 1.5));  // from the 12: the loop's 5 and 9 come round, the 22 never does
+    CHECK(std::fabs(lo - 3.5f) < 1e-6 && std::fabs(hi - 12.5f) < 1e-6);
+}
+
+void testHighwayLookAhead() {
+    // Sixteenths at 240: sixteen a second, eight in the near quarter of
+    // a two-second view, where six are comfortable.
+    std::vector<Beat> fast, slow, faster;
+    for (int i = 0; i < 16; i++) fast.push_back(hwBeat(6, 12 + i % 4, 16));
+    for (int i = 0; i < 4; i++) slow.push_back(hwBeat(6, 12, 4));
+    for (int i = 0; i < 32; i++) faster.push_back(hwBeat(6, 12 + i % 4, 32));
+    Highway h = highwayOf({slow, slow, slow, slow, slow, slow, fast, fast, slow, slow, slow, slow, slow, slow, faster}, 240);
+    CHECK(std::fabs(LookAhead(h, 0, 2) - 2) < 1e-6);
+    CHECK(std::fabs(LookAhead(h, 6.5, 2) - 1.5) < 1e-6);  // in the run
+    CHECK(std::fabs(LookAhead(h, 4, 2) - 1.5) < 1e-6);    // and before it arrives
+    CHECK(std::fabs(LookAhead(h, 6.5, 1) - 1) < 1e-6);    // at half speed there's room already
+    CHECK(std::fabs(LookAhead(h, 14.2, 2) - 1.2) < 1e-6);  // never less than 0.6 of it
+    CHECK(std::fabs(LookAhead(Highway(), 0, 2) - 2) < 1e-6);
+    CHECK(std::fabs(LookAhead(h, 4, 2, 2, 5.9) - 2) < 1e-6);  // looping the slow bars before the run
 }
 
 int main() {
@@ -331,6 +507,9 @@ int main() {
     testText();
     testCursorPath();
     testHighway();
+    testHighwayRuns();
+    testHighwayHand();
+    testHighwayLookAhead();
     RunEditTests();
     RunWriterTests();
     std::printf("%d checks, %d failed\n", checks, failures);

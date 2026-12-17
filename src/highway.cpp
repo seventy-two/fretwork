@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 
 namespace fw {
@@ -38,6 +41,147 @@ void add(std::string& s, const std::string& part) {
     s += part;
 }
 
+// markReached links each note that's hammered, pulled or slid to with the
+// one it comes from on its string, and says so on it; palm mutes and
+// tremolo picking are named where they start, not on every note.
+void markReached(Highway& h) {
+    std::vector<int> last(size_t(h.strings + 1), -1);
+    for (size_t i = 0; i < h.gems.size(); i++) {
+        Gem& g = h.gems[i];
+        int pi = last[size_t(g.string)];
+        const Gem* prev = pi >= 0 ? &h.gems[size_t(pi)] : nullptr;
+        if (prev && g.sec - prev->endSec > 2) prev = nullptr;  // too long ago to be joined
+        if (prev && prev->slideTo) {
+            g.from = pi;
+            g.mark = g.fret < prev->fret ? "\\" : "/";
+            if (prev->slideTo == 2) g.legato = true;
+        } else if (g.mark == "h") {
+            if (prev) g.from = pi;
+            if (prev && g.fret < prev->fret) g.mark = "p";
+        }
+        if (g.tap) g.mark = "T";
+        bool carriesOn = prev && g.sec - prev->sec < 0.6;
+        if (g.tremolo && !(carriesOn && prev->tremolo)) add(g.detail, "trem");
+        if (g.palmMute && !(carriesOn && prev->palmMute)) add(g.detail, "PM");
+        last[size_t(g.string)] = int(i);
+    }
+}
+
+// markRepeats finds the notes struck again just as they were: the same
+// strings and frets as the notes before, soon after, in the same bar,
+// with nothing new to say.
+void markRepeats(Highway& h) {
+    size_t line = 0;
+    int barNo = 0, prevBar = -1;  // bars counted as played, so a repeated bar starts afresh
+    size_t pa = 0, pb = 0;        // the notes struck before
+    for (size_t i = 0; i < h.gems.size();) {
+        size_t j = i;
+        while (j < h.gems.size() && h.gems[j].sec - h.gems[i].sec < 1e-6) j++;
+        while (line < h.lines.size() && h.lines[line].sec <= h.gems[i].sec + 1e-6) {
+            if (h.lines[line].barStart) barNo++;
+            line++;
+        }
+        bool same = pb > pa && j - i == pb - pa && barNo == prevBar && h.gems[i].sec - h.gems[pa].sec < 0.6;
+        for (size_t a = i; same && a < j; a++) {
+            const Gem& g = h.gems[a];
+            bool found = false;
+            for (size_t b = pa; b < pb && !found; b++) {
+                const Gem& o = h.gems[b];
+                found = o.string == g.string && o.fret == g.fret && o.text == g.text && o.palmMute == g.palmMute;
+            }
+            same = found && !g.grace && g.mark.empty() && g.detail.empty() && g.from < 0;
+        }
+        for (size_t a = i; same && a < j; a++) h.gems[a].repeat = true;
+        // Grace notes pass too quickly to be what's repeated.
+        if (!h.gems[i].grace) {
+            pa = i;
+            pb = j;
+            prevBar = barNo;
+        }
+        i = j;
+    }
+}
+
+// findPositions follows the fretting hand through the notes: the fret
+// its first finger is at for each, chosen over the whole track so that
+// it moves as seldom and as little as it can, stretches little, and sits
+// on the lowest notes it plays. A position reaches five frets, six up
+// the neck where they're close together; a fret fewer is comfortable.
+void findPositions(Highway& h) {
+    struct Onset {
+        double sec;
+        int lo, hi;
+        bool shape;  // a chord shape with no open strings: the first finger is at its lowest fret
+    };
+    std::vector<Onset> on;
+    int top = 0;
+    for (size_t i = 0; i < h.gems.size();) {
+        size_t j = i;
+        int a = 1 << 20, b = -1, fretted = 0;
+        bool open = false;
+        for (; j < h.gems.size() && h.gems[j].sec - h.gems[i].sec < 1e-6; j++) {
+            const Gem& g = h.gems[j];
+            if (g.fret == 0 && !g.dead) open = true;
+            if (g.fret <= 0 || g.dead || g.tap) continue;
+            a = std::min(a, g.fret);
+            b = std::max(b, g.fret);
+            fretted++;
+        }
+        if (b >= 0) {
+            on.push_back({h.gems[i].sec, a, b, fretted > 1 && !open});
+            top = std::max(top, a);
+        }
+        i = j;
+    }
+    if (on.empty()) return;
+    const float kNo = 1e9f;
+    auto reach = [](int p) { return p >= 12 ? 6 : 5; };
+    // What it costs to play an onset with the first finger at fret p.
+    auto cost = [&](const Onset& o, int p) {
+        if (p > o.lo) return kNo;
+        if (o.hi > p + reach(p) - 1) return p == o.lo ? 0.0f : kNo;  // a chord wider than any hand: from its lowest note
+        int over = o.hi - (p + reach(p) - 2);
+        return float(std::max(0, over)) + (o.shape ? 2.0f : 0.02f) * float(o.lo - p);
+    };
+    const size_t states = size_t(top) + 1;  // frets 1…top
+    std::vector<float> best(states, kNo), next(states);
+    std::vector<uint8_t> back(on.size() * states, 0);
+    for (int p = 1; p <= top; p++) best[size_t(p)] = cost(on[0], p);
+    for (size_t i = 1; i < on.size(); i++) {
+        // After a pause the hand can be anywhere for next to nothing.
+        bool rested = on[i].sec - on[i - 1].sec > 1.5;
+        for (int p = 1; p <= top; p++) {
+            float c = cost(on[i], p), b = kNo;
+            int from = p;
+            if (c < kNo)
+                for (int q = 1; q <= top; q++) {
+                    if (best[size_t(q)] >= kNo) continue;
+                    float move = p == q ? 0 : rested ? 1 : 4 + 0.5f * float(std::abs(p - q));
+                    if (best[size_t(q)] + move < b) {
+                        b = best[size_t(q)] + move;
+                        from = q;
+                    }
+                }
+            next[size_t(p)] = b < kNo ? b + c : kNo;
+            back[i * states + size_t(p)] = uint8_t(from);
+        }
+        best.swap(next);
+    }
+    int p = 1;
+    for (int q = 1; q <= top; q++)
+        if (best[size_t(q)] < best[size_t(p)]) p = q;
+    std::vector<int> at(on.size());
+    for (size_t i = on.size(); i-- > 0;) {
+        at[i] = p;
+        p = back[i * states + size_t(p)];
+    }
+    for (size_t i = 0; i < on.size(); i++) {
+        if (i == 0 || at[i] != at[i - 1]) h.positions.push_back({on[i].sec, at[i], 4});
+        HandPosition& hp = h.positions.back();
+        hp.span = std::max(hp.span, on[i].hi - hp.fret + 1);
+    }
+}
+
 }  // namespace
 
 float Perspective::Scale(double t) const {
@@ -62,27 +206,96 @@ Perspective MakePerspective(float left, float top, float width, float height, fl
     return p;
 }
 
-bool FretWindow(const Highway& h, double from, double to, float& lo, float& hi) {
+bool FretWindow(const Highway& h, double from, double to, float& lo, float& hi, double loopA, double loopB) {
+    const int most = 12;  // frets shown at once, at most
     int a = 1 << 20, b = -1;
+    double first = -1;
+    bool full = false;
+    auto scan = [&](double x, double y) {
+        auto it = std::lower_bound(h.gems.begin(), h.gems.end(), x, [](const Gem& g, double v) { return g.sec < v; });
+        for (; !full && it != h.gems.end() && it->sec <= y; ++it) {
+            if (it->fret <= 0) continue;
+            int na = std::min(a, it->fret), nb = std::max(b, it->fret);
+            // What's struck first is always in; after that, only what fits.
+            if (b >= 0 && nb - na + 1 > most && it->sec > first + 1e-6) {
+                full = true;
+                break;
+            }
+            if (b < 0) first = it->sec;
+            a = na;
+            b = nb;
+        }
+    };
+    if (loopB > loopA && to >= loopB) {
+        from = std::max(from, loopA);
+        scan(from, loopB - 1e-5);
+        first = -1;  // nothing more is struck with the first note
+        scan(loopA, std::min(loopA + (to - loopB), from));
+    } else {
+        scan(from, to);
+    }
+    if (b < 0) return false;
+    lo = std::max(0.0f, float(a) - 1.5f);
+    hi = float(b) + 0.5f;
+    return true;
+}
+
+bool FollowFrets(float needLo, float needHi, float& lo, float& hi) {
+    const float least = 7;  // frets shown, at least
+    const float slack = 3;  // how much too wide it may stay
+    float width = std::max(least, needHi - needLo);
+    bool inside = needLo >= lo - 1e-3f && needHi <= hi + 1e-3f;
+    if (inside && (hi - lo) - width <= slack) return false;
+    // The room to spare goes mostly on the side the notes are heading
+    // for, so the next one that way is already in; evenly if they're
+    // somewhere else altogether, or the frets are only closing in.
+    float spare = width - (needHi - needLo), before = 0.5f;
+    if (hi > lo && !inside && needLo < hi && needHi > lo) before = needLo < lo ? 2 / 3.0f : 1 / 3.0f;
+    lo = std::max(0.0f, needLo - spare * before);
+    hi = lo + width;
+    return true;
+}
+
+double LookAhead(const Highway& h, double now, double base, double loopA, double loopB) {
+    if (base <= 0 || h.gems.empty()) return base;
+    // The near quarter of the view is over half its height, where the
+    // numbers are read: this many notes there are comfortable.
+    const double comfortable = 6;
+    const double window = base / 4;
+    double from = now - window, to = now + 1.5 * base;
+    if (loopB > loopA) {
+        from = std::max(from, loopA);
+        to = std::min(to, loopB - 1e-5);
+    }
+    std::vector<double> onsets;  // chords count once
     auto it = std::lower_bound(h.gems.begin(), h.gems.end(), from, [](const Gem& g, double v) { return g.sec < v; });
     for (; it != h.gems.end() && it->sec <= to; ++it)
-        if (it->fret > 0 && !it->dead) {
-            a = std::min(a, it->fret);
-            b = std::max(b, it->fret);
-        }
-    if (b < 0) return false;
-    lo = float(a) - 1.5f;
-    hi = float(b) + 0.5f;
-    if (hi - lo < 5) {
-        float c = (lo + hi) / 2;
-        lo = c - 2.5f;
-        hi = c + 2.5f;
+        if (!it->grace && (onsets.empty() || it->sec > onsets.back() + 1e-6)) onsets.push_back(it->sec);
+    size_t most = 0;
+    for (size_t i = 0, j = 0; i < onsets.size(); i++) {
+        while (onsets[i] - onsets[j] >= window) j++;
+        most = std::max(most, i - j + 1);
     }
-    if (lo < 0) {
-        hi -= lo;
-        lo = 0;
-    }
-    return true;
+    if (double(most) <= comfortable) return base;
+    return base * std::max(0.6, comfortable / double(most));
+}
+
+int PositionAt(const Highway& h, double sec) {
+    auto it = std::upper_bound(h.positions.begin(), h.positions.end(), sec, [](double v, const HandPosition& p) { return v < p.sec; });
+    return int(it - h.positions.begin()) - 1;
+}
+
+const Gem* NextGem(const Highway& h, double sec) {
+    auto it = std::lower_bound(h.gems.begin(), h.gems.end(), sec, [](const Gem& g, double v) { return g.sec < v; });
+    return it == h.gems.end() ? nullptr : &*it;
+}
+
+int BarsBetween(const Highway& h, double from, double to) {
+    int n = 0;
+    auto it = std::upper_bound(h.lines.begin(), h.lines.end(), from, [](double v, const HighwayLine& l) { return v < l.sec; });
+    for (; it != h.lines.end() && it->sec <= to; ++it)
+        if (it->barStart) n++;
+    return n;
 }
 
 float LaneAcross(int string, int strings) {
@@ -100,8 +313,7 @@ Highway BuildHighway(const Score& score, const Sequence& seq, int track) {
     h.strings = st.Strings();
     for (int s = 1; s <= h.strings; s++) h.tuning.push_back(st.StringPitch(s) + st.capo);
 
-    std::map<int, size_t> last;  // the latest gem on each string, for ties, h/p and slides
-    std::map<int, int> lastFret;
+    std::map<int, size_t> last;  // the latest gem on each string, for ties
     auto sec = [&](int tick) { return seq.TickToSec(tick); };
 
     for (size_t pi = 0; pi < seq.plays.size(); pi++) {
@@ -155,7 +367,6 @@ Highway BuildHighway(const Score& score, const Sequence& seq, int track) {
                         gem.dead = n.dead;
                         gem.text = textOf(n);
                         last[n.string] = h.gems.size();
-                        lastFret[n.string] = n.fret;
                         h.gems.push_back(gem);
                     }
                 }
@@ -172,12 +383,15 @@ Highway BuildHighway(const Score& score, const Sequence& seq, int track) {
                         g.endSec = std::max(g.endSec, off);
                         // A bend or vibrato that starts on a tied beat
                         // still wants saying.
-                        if (n.HasBend() && g.label.find("\xE2\x86\x91") == std::string::npos) {
+                        if (n.HasBend() && g.detail.find("\xE2\x86\x91") == std::string::npos) {
                             int top = 0;
                             for (const auto& p : n.bend) top = std::max(top, p.value);
-                            add(g.label, "\xE2\x86\x91" + amount(top));
+                            add(g.detail, "\xE2\x86\x91" + amount(top));
                         }
-                        if (n.vibrato && g.label.find('~') == std::string::npos) add(g.label, "~");
+                        if (n.vibrato && !g.vibrato) {
+                            g.vibrato = true;
+                            add(g.detail, "~");
+                        }
                         continue;
                     }
                     Gem gem;
@@ -191,56 +405,44 @@ Highway BuildHighway(const Score& score, const Sequence& seq, int track) {
                     gem.dead = n.dead;
                     gem.palmMute = n.palmMute;
                     gem.harmonic = n.harmonic != Harmonic::None;
+                    gem.vibrato = n.vibrato || beat.whammyVibrato;
+                    gem.tremolo = beat.tremoloPicking != 0;
+                    gem.tap = beat.tap;
+                    gem.legato = n.hammerPullDestination || beat.tap;
                     gem.text = textOf(n);
-                    std::string& lb = gem.label;
-                    if (n.hammerPullDestination) {
-                        auto f = lastFret.find(n.string);
-                        add(lb, f != lastFret.end() && n.fret < f->second ? "p" : "h");
-                    }
-                    if (n.slideIn == Slide::IntoFromBelow) add(lb, "/");
-                    if (n.slideIn == Slide::IntoFromAbove) add(lb, "\\");
+                    // Hammer-ons, pull-offs and slides between notes are
+                    // marked once the gems are in order, below.
+                    if (n.slideIn == Slide::IntoFromBelow) gem.mark = "/";
+                    if (n.slideIn == Slide::IntoFromAbove) gem.mark = "\\";
+                    if (n.hammerPullDestination) gem.mark = "h";  // or p, once it's known where from
+                    if (n.slideOut == Slide::Shift) gem.slideTo = 1;
+                    if (n.slideOut == Slide::Legato) gem.slideTo = 2;
+                    std::string& lb = gem.detail;
                     if (n.HasBend()) {
                         int top = 0;
                         for (const auto& p : n.bend) top = std::max(top, p.value);
                         bool pre = !n.bend.empty() && n.bend.front().value > 0;
                         add(lb, std::string(pre ? "pb " : "\xE2\x86\x91") + amount(top));
                     }
-                    if (n.vibrato || beat.whammyVibrato) add(lb, "~");
+                    if (gem.vibrato) add(lb, "~");
                     if (!beat.whammy.empty()) add(lb, "w/bar");
                     if (n.harmonic != Harmonic::None && n.harmonic != Harmonic::Natural)
                         add(lb, n.harmonic == Harmonic::Artificial ? "A.H." : n.harmonic == Harmonic::Pinch ? "P.H." : n.harmonic == Harmonic::Tap ? "T.H." : "H");
                     if (n.trillFret >= 0) add(lb, "tr " + std::to_string(n.trillFret));
-                    if (beat.tap) add(lb, "T");
-                    if (beat.tremoloPicking) add(lb, "trem");
-                    if (n.palmMute) add(lb, "PM");
-                    // A slide out says which way it goes: towards the
-                    // next note on the string, or off the neck.
+                    // A slide off the neck says which way it goes.
                     if (n.slideOut == Slide::OutDown) add(lb, "\\");
                     if (n.slideOut == Slide::OutUp) add(lb, "/");
                     last[n.string] = h.gems.size();
-                    lastFret[n.string] = n.fret;
                     h.gems.push_back(gem);
-                    if (n.slideOut == Slide::Shift || n.slideOut == Slide::Legato) h.gems.back().label += "\x01";  // resolved below
                 }
             }
         }
     }
 
     std::stable_sort(h.gems.begin(), h.gems.end(), [](const Gem& a, const Gem& b) { return a.sec < b.sec; });
-    // Slides to the next note: / up, \ down.
-    for (size_t i = 0; i < h.gems.size(); i++) {
-        Gem& g = h.gems[i];
-        size_t mark = g.label.find('\x01');
-        if (mark == std::string::npos) continue;
-        g.label.erase(mark, 1);
-        const char* dir = "/";
-        for (size_t j = i + 1; j < h.gems.size(); j++)
-            if (h.gems[j].string == g.string) {
-                if (h.gems[j].fret < g.fret) dir = "\\";
-                break;
-            }
-        add(g.label, dir);
-    }
+    markReached(h);
+    markRepeats(h);
+    findPositions(h);
     for (const auto& g : h.gems) h.longest = std::max(h.longest, g.endSec - g.sec);
     std::stable_sort(h.lines.begin(), h.lines.end(), [](const HighwayLine& a, const HighwayLine& b) { return a.sec < b.sec; });
     std::stable_sort(h.chords.begin(), h.chords.end(), [](const HighwayChord& a, const HighwayChord& b) { return a.sec < b.sec; });

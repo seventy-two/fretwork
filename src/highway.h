@@ -20,9 +20,18 @@ struct Gem {
     int bar = 0;        // the written bar it's in
     bool chord = false;  // struck together with other notes
     bool grace = false, ghost = false, dead = false, palmMute = false;
-    bool harmonic = false;
-    std::string text;   // what's written on it: 5, x, <12>, (5)
-    std::string label;  // its technique, above it: h, p, /, ↑½, ~, PM, T, tr
+    bool harmonic = false, vibrato = false, tremolo = false;
+    bool tap = false;     // tapped with the picking hand
+    bool legato = false;  // not picked: hammered on, pulled off, tapped or slid to
+    // The same notes as were struck just before, in the same bar: drawn
+    // plain, so a tremolo-picked run or a strummed chord reads as one
+    // number and its changes stand out.
+    bool repeat = false;
+    int slideTo = 0;  // it slides on to the next note on its string: 1 picked again there, 2 not
+    int from = -1;    // the gem on its string it's hammered, pulled or slid from (an index into gems)
+    std::string text;    // what's written on it: 5, x, <12>, (5)
+    std::string mark;    // how it's reached, beside it: h, p, /, \, T
+    std::string detail;  // what's done with it, above it: ↑½, ~, PM, P.H., tr 7
 };
 
 // A line across the highway: a bar's start (with its number and any
@@ -39,6 +48,15 @@ struct HighwayChord {
     std::string name;
 };
 
+// Where the fretting hand sits from a time on: its first finger's fret
+// and how many frets it covers. Open strings and tapped notes don't move
+// it.
+struct HandPosition {
+    double sec = 0;
+    int fret = 1;
+    int span = 4;
+};
+
 struct Highway {
     int track = -1;
     int strings = 0;
@@ -46,6 +64,7 @@ struct Highway {
     std::vector<Gem> gems;    // by time
     std::vector<HighwayLine> lines;  // by time
     std::vector<HighwayChord> chords;
+    std::vector<HandPosition> positions;  // by time
     double longest = 0;  // the longest gem, for finding what's on screen
 };
 
@@ -77,11 +96,36 @@ struct Perspective {
 // above its foot, the far end at its top.
 Perspective MakePerspective(float left, float top, float width, float height, float bottom, double ahead);
 
-// FretWindow is the frets a fretboard highway should show for the notes
-// between two times, as fret wires (fret 5 lies between wires 4 and 5):
-// at least five frets, a little room either side. False if no fretted
-// notes come then.
-bool FretWindow(const Highway& h, double from, double to, float& lo, float& hi);
+// FretWindow is the frets a fretboard highway needs for the notes between
+// two times, as fret wires (fret 5 lies between wires 4 and 5): as far
+// ahead as fits in a dozen frets, with a little room either side. False
+// if no fretted notes come then. With a loop (loopB > loopA), what comes
+// after its end is its start again.
+bool FretWindow(const Highway& h, double from, double to, float& lo, float& hi, double loopA = 0, double loopB = 0);
+
+// FollowFrets moves the frets shown (lo…hi, at least seven) to take in
+// those needed, but leaves them alone while the needed ones are inside
+// them and they aren't much too wide, so the neck doesn't sway with every
+// note of a run. When it does move it goes a little further than it must,
+// the way the notes are going. True if it moved.
+bool FollowFrets(float needLo, float needHi, float& lo, float& hi);
+
+// LookAhead is how many song seconds to show ahead of `now`: `base`,
+// less (down to 0.6 of it) where notes come so thick that they'd pile up,
+// which spreads them out. It looks a little way either side of the view,
+// so it holds steady through a run and its short gaps; in a loop
+// (loopB > loopA), no further than the loop.
+double LookAhead(const Highway& h, double now, double base, double loopA = 0, double loopB = 0);
+
+// PositionAt is the hand position at a time (an index into positions),
+// -1 before the first.
+int PositionAt(const Highway& h, double sec);
+
+// NextGem is the first gem struck at or after a time, or null.
+const Gem* NextGem(const Highway& h, double sec);
+
+// BarsBetween counts the bar lines after `from` up to `to`.
+int BarsBetween(const Highway& h, double from, double to);
 
 // LaneAcross is the centre of a string's lane, -1…1 across the highway,
 // the lowest string on the left.
