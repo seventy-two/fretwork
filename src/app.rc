@@ -7,6 +7,10 @@ IDR_SOUNDFONT RCDATA "..\\res\\sonivox.sf2"
 // The highway's fret numbers: Chakra Petch Bold (SIL OFL 1.1, licence in
 // res\\chakrapetch-OFL.txt), fetched into build\\fonts by build.bat.
 IDR_HWFONT RCDATA "..\\build\\fonts\\ChakraPetch-Bold.ttf"
+// The codebooks Wwise Vorbis audio is decoded with: ww2ogg's library (BSD
+// 3-clause, licence in res\\ww2ogg-COPYING), fetched into build\\wwise by
+// build.bat.
+IDR_WEMBOOKS RCDATA "..\\build\\wwise\\packed_codebooks_aoTuV_603.bin"
 
 1 VERSIONINFO
 FILEVERSION 1, 0, 0, 0

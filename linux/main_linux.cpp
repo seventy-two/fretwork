@@ -53,6 +53,7 @@ std::string exeDir() {
 class LinuxPlatform : public fw::Platform {
 public:
     std::vector<uint8_t> hf_;
+    std::vector<uint8_t> wb_;
     bool mute = false;
 
     std::string ConfigDir() override {
@@ -89,6 +90,20 @@ public:
             }
         }
         return hf_;
+    }
+    const std::vector<uint8_t>& WemCodebooks() override {
+        if (wb_.empty()) {
+            const std::string name = "/wwise/packed_codebooks_aoTuV_603.bin";
+            std::vector<std::string> paths{exeDir() + name, exeDir() + "/../build" + name, exeDir() + "/build" + name};
+            if (const char* f = std::getenv("SHREDLINE_WEM_CODEBOOKS")) paths.insert(paths.begin(), f);
+            for (const auto& p : paths) {
+                std::ifstream in(p, std::ios::binary);
+                if (!in) continue;
+                wb_.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+                if (!wb_.empty()) break;
+            }
+        }
+        return wb_;
     }
     std::string FontFile(bool bold) override {
         const char* f = bold ? "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" : "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";

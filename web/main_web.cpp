@@ -62,6 +62,13 @@ public:
         }
         return hf_;
     }
+    const std::vector<uint8_t>& WemCodebooks() override {
+        if (wb_.empty()) {
+            std::ifstream in("/res/packed_codebooks_aoTuV_603.bin", std::ios::binary);
+            wb_.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        return wb_;
+    }
     const std::vector<uint8_t>& SoundFont() override {
         if (sf_.empty()) {
             std::ifstream in("/res/sonivox.sf2", std::ios::binary);
@@ -97,6 +104,7 @@ public:
 
 private:
     std::vector<uint8_t> hf_;
+    std::vector<uint8_t> wb_;
     std::vector<uint8_t> sf_;
 };
 
