@@ -1421,47 +1421,17 @@ private:
             ImVec2 a = at(x, y0), z = at(x, y1);
             a.x = std::round(a.x - w / 2);
             // A soft light round it: the line stays slim but is easy to
-            // find. Playing, it's alive: the light behind stretches back to
-            // where the line was a dotted eighth ago (long through fast runs,
-            // short in slow ones), it swells on each beat and dies away
-            // before the next, and specks are left where it has just been,
-            // rising as they fade. All from the position, so nothing is kept.
-            const int dur = mb.Duration(), beatTicks = std::max(1, kTicksPerQuarter * 4 / std::max(1, mb.denominator));
-            const double rel = vs_.cursorTick - mb.start;
-            const float pulse = vs_.playing ? std::exp(-5.0f * float(std::fmod(rel, double(beatTicks)) / beatTicks)) : 0.0f;
-            const float cx = a.x + w / 2, mid = (a.y + z.y) / 2;
+            // find. Playing, a little more of it trails behind than runs
+            // ahead, and it fades out towards the line's ends.
             if (st_.glow > 0) {
-                float behind = 11 * k_, ahead = (vs_.playing ? 7 : 11) * k_;
-                if (vs_.playing) {
-                    float tail = b.XAt(int(std::max(0.0, rel - kTicksPerQuarter * 0.75)), dur) - 9 * k_;
-                    behind = std::clamp(at(tail, 0).x < cx ? cx - at(tail, 0).x : 0.0f, 10 * k_, 90 * k_);
-                }
-                const float strength = st_.glow * (vs_.playing ? 0.2f + 0.16f * pulse : 0.26f);
-                const ImU32 lit = fx::Fade(st_.accent, strength), none = st_.accent & ~IM_COL32_A_MASK;
+                const float behind = (vs_.playing ? 14 : 11) * k_, ahead = (vs_.playing ? 7 : 11) * k_, cx = a.x + w / 2, mid = (a.y + z.y) / 2;
+                const ImU32 lit = fx::Fade(st_.accent, 0.26f * st_.glow), none = st_.accent & ~IM_COL32_A_MASK;
                 dl_->AddRectFilledMultiColor(ImVec2(cx - behind, a.y), ImVec2(cx, mid), none, fx::Fade(lit, 0.35f), lit, none);
                 dl_->AddRectFilledMultiColor(ImVec2(cx - behind, mid), ImVec2(cx, z.y), none, lit, fx::Fade(lit, 0.35f), none);
                 dl_->AddRectFilledMultiColor(ImVec2(cx, a.y), ImVec2(cx + ahead, mid), fx::Fade(lit, 0.35f), none, none, lit);
                 dl_->AddRectFilledMultiColor(ImVec2(cx, mid), ImVec2(cx + ahead, z.y), lit, none, none, fx::Fade(lit, 0.35f));
-                if (vs_.playing) {
-                    // Specks: one every 32nd note, each living a quarter note.
-                    const int every = kTicksPerQuarter / 8, life = kTicksPerQuarter;
-                    long long first = (long long)(rel / every) * every;
-                    for (long long born = first; born > rel - life && born >= 0; born -= every) {
-                        float age = float((rel - double(born)) / life);
-                        unsigned hsh = unsigned((mb.start + born) * 2654435761LL >> 7);
-                        float ry = float(hsh % 1000) / 1000.0f, rx = float(hsh / 1000 % 100) / 100.0f;
-                        float sx = at(b.XAt(int(born), dur) - 9 * k_, 0).x + (rx - 0.5f) * 4 * k_;
-                        if (sx > cx - 1) continue;
-                        float sy = a.y + 6 * k_ + ry * (z.y - a.y - 12 * k_) - age * 14 * k_;
-                        float fade = (1 - age) * (1 - age) * st_.glow;
-                        float r = (1.1f + 0.9f * (1 - age)) * k_;
-                        dl_->AddCircleFilled(ImVec2(sx, sy), r * 2.2f, fx::Fade(st_.accent, 0.12f * fade), 10);
-                        dl_->AddCircleFilled(ImVec2(sx, sy), r, fx::Fade(fx::Blend(st_.accent, IM_COL32_WHITE, 0.35f), 0.75f * fade), 8);
-                    }
-                }
             }
-            // The line itself brightens a little on the beat.
-            dl_->AddRectFilled(a, ImVec2(a.x + w, z.y), fx::Blend((st_.accent & 0x00FFFFFF) | 0xE0000000, IM_COL32_WHITE, 0.3f * pulse * st_.glow));
+            dl_->AddRectFilled(a, ImVec2(a.x + w, z.y), (st_.accent & 0x00FFFFFF) | 0xE0000000);
         }
     }
 
