@@ -890,7 +890,33 @@ float App::keycaps(ImDrawList* dl, ImVec2 at, const char* keys, bool measure) {
     return x - at.x;
 }
 
-bool App::slider(const char* id, float* v, float lo, float hi, float width, ImU32 fill) {
+bool App::stepButton(const char* id, bool plus, bool enabled, const char* tip) {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_, fade = ImGui::GetStyle().Alpha, s = ImGui::GetFrameHeight();
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    ImGui::BeginDisabled(!enabled);
+    ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);  // held, it keeps stepping
+    bool clicked = ImGui::InvisibleButton(id, ImVec2(s, s));
+    ImGui::PopItemFlag();
+    const bool hov = ImGui::IsItemHovered() && enabled, held = ImGui::IsItemActive() && enabled;
+    const float lit = ease(ImGui::GetItemID(), hov ? 1.0f : 0.0f, 20);
+    ImGui::EndDisabled();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 a(std::round(at.x), std::round(at.y)), b(a.x + std::round(s), a.y + std::round(s));
+    // A small key: lit from above, brighter under the pointer.
+    fx::VGradient(dl, a, b, fx::Blend(U32(p.frame, fade), U32(p.hover, fade), held ? 0.3f : 0.55f + 0.45f * lit), fx::Blend(U32(p.frame, fade), U32(p.hover, fade), held ? 0.6f : lit * 0.6f));
+    dl->AddRect(a, b, fx::Blend(U32(p.border, fade), U32(p.muted, fade), lit * 0.5f), 0, 0, 1);
+    // The sign, on whole pixels.
+    const ImU32 col = enabled ? U32(p.text, (0.75f + 0.25f * lit) * fade) : U32(p.muted, 0.45f * fade);
+    const float half = std::round(4.5f * k), t = std::max(1.0f, std::round(1.5f * k)), odd = float(int(t) & 1) / 2;
+    ImVec2 c(std::floor((a.x + b.x) / 2) + odd, std::floor((a.y + b.y) / 2) + odd + (held ? std::round(k) : 0));
+    dl->AddRectFilled(ImVec2(c.x - half, c.y - t / 2), ImVec2(c.x + half, c.y + t / 2), col);
+    if (plus) dl->AddRectFilled(ImVec2(c.x - t / 2, c.y - half), ImVec2(c.x + t / 2, c.y + half), col);
+    tooltip(tip);
+    return clicked && enabled;
+}
+
+bool App::slider(const char* id, float* v, float lo, float hi, float width, ImU32 fill, float from) {
     const Palette& p = PaletteOf(state_.theme);
     const float k = scale_, h = ImGui::GetFrameHeight();
     ImVec2 at = ImGui::GetCursorScreenPos();
@@ -915,7 +941,15 @@ bool App::slider(const char* id, float* v, float lo, float hi, float width, ImU3
     // The track, sunk a little; what's below the grab filled in.
     ImU32 track = fx::Blend(U32(p.frame), IM_COL32(0, 0, 0, 255), state_.theme == Theme::Light ? 0.08f : 0.3f);
     dl->AddRectFilled(ImVec2(at.x, y - 2 * k), ImVec2(at.x + width, y + 2 * k), track);
-    if (gx > at.x) dl->AddRectFilled(ImVec2(at.x, y - 2 * k), ImVec2(gx + grabW / 2, y + 2 * k), fx::Fade(fill, 0.55f + 0.4f * lit));
+    if (std::isnan(from)) {
+        if (gx > at.x) dl->AddRectFilled(ImVec2(at.x, y - 2 * k), ImVec2(gx + grabW / 2, y + 2 * k), fx::Fade(fill, 0.55f + 0.4f * lit));
+    } else {
+        // Filled out from a resting value (the middle of a pan), which
+        // has a notch.
+        const float f0 = std::round(at.x + std::clamp((from - lo) / (hi - lo), 0.0f, 1.0f) * run + grabW / 2), gc = gx + grabW / 2;
+        dl->AddRectFilled(ImVec2(f0, y - 5 * k), ImVec2(f0 + 1, y + 5 * k), U32(p.muted, 0.7f));
+        if (std::fabs(gc - f0) >= 1) dl->AddRectFilled(ImVec2(std::min(f0, gc), y - 2 * k), ImVec2(std::max(f0, gc), y + 2 * k), fx::Fade(fill, 0.55f + 0.4f * lit));
+    }
     // The grab: a small raised bar.
     ImVec2 ga(gx, y - 8 * k), gb(gx + grabW, y + 8 * k);
     fx::Halo(dl, ga, gb, 5 * k, IM_COL32(0, 0, 0, int(255 * ShadowOf(state_.theme) * 0.6f)));
@@ -1427,23 +1461,16 @@ void App::toolbar() {
                     transpose_ = std::clamp(to, -12, 12);
                     player_.SetTranspose(transpose_);
                 };
-                const ImVec2 bs(26 * k, 0);
-                ImGui::BeginDisabled(transpose_ <= -12);
-                if (ImGui::Button("-##trdown", bs)) stepTo(transpose_ - 1);
-                ImGui::EndDisabled();
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) tooltip("A semitone down");
+                if (stepButton("##trdown", false, transpose_ > -12, "A semitone down")) stepTo(transpose_ - 1);
                 ImGui::SameLine();
                 float f = float(transpose_);
-                if (slider("##trs", &f, -12, 12, 180 * k, IM_COL32(0, 0, 0, 0))) stepTo(int(std::lround(f)));
+                if (slider("##trs", &f, -12, 12, 180 * k, U32(p.accent), 0)) stepTo(int(std::lround(f)));
                 ImGui::SameLine();
-                ImGui::BeginDisabled(transpose_ >= 12);
-                if (ImGui::Button("+##trup", bs)) stepTo(transpose_ + 1);
-                ImGui::EndDisabled();
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) tooltip("A semitone up");
+                if (stepButton("##trup", true, transpose_ < 12, "A semitone up")) stepTo(transpose_ + 1);
                 ImGui::SameLine(0, 10 * k);
                 ImGui::AlignTextToFramePadding();
                 ImGui::Text(transpose_ == 0 ? "no change" : std::abs(transpose_) == 1 ? "%+d semitone" : "%+d semitones", transpose_);
-                ImGui::Dummy(ImVec2(254 * k + ImGui::CalcTextSize("+12 semitones").x, 0));
+                ImGui::Dummy(ImVec2(202 * k + 2 * ImGui::GetFrameHeight() + ImGui::CalcTextSize("+12 semitones").x, 0));
             }
             if (ImGui::Button("Reset")) {
                 transpose_ = 0;
@@ -2705,13 +2732,8 @@ void App::mixer(ImVec2 size) {
         int panPct = int(std::lround((pan - 0.5f) * 200));
         char fmt[32];
         std::snprintf(fmt, sizeof fmt, panPct == 0 ? "C" : panPct < 0 ? "L %d" : "R %d", std::abs(panPct));
-        {
-            // Pan: the track is plain, with a mark at the centre.
-            ImVec2 at = ImGui::GetCursorScreenPos();
-            float mx = std::round(at.x + half / 2), my = std::round(at.y + ImGui::GetFrameHeight() / 2);
-            dl->AddRectFilled(ImVec2(mx, my - 5 * k), ImVec2(mx + 1, my + 5 * k), U32(p.muted, 0.7f));
-        }
-        if (slider("##pan", &pan, 0, 1, half, IM_COL32(0, 0, 0, 0))) {
+        // Pan: filled out from the centre, which has a notch.
+        if (slider("##pan", &pan, 0, 1, half, fill, 0.5f)) {
             m.pan = pan;
             changed = true;
         }

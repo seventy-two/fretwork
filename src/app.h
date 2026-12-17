@@ -4,6 +4,7 @@
 #pragma once
 
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <future>
 #include <memory>
@@ -207,7 +208,12 @@ private:
     // check is a tick box with its label.
     bool check(const char* label, bool* v);
     // slider is the mixer's: a slim track filled up to a grab.
-    bool slider(const char* id, float* v, float lo, float hi, float width, ImU32 fill);
+    // With `from`, it's filled out from that value (a pan's centre, no
+    // transposing) rather than up from its low end, and has a notch there.
+    bool slider(const char* id, float* v, float lo, float hi, float width, ImU32 fill, float from = NAN);
+    // stepButton is a small square key with a minus or a plus on it; held
+    // down, it repeats.
+    bool stepButton(const char* id, bool plus, bool enabled, const char* tip);
 
     Platform* plat_;
     State state_;
