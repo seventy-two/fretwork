@@ -38,6 +38,9 @@ public:
 
     // Load replaces what's played, stopping first; mixes are kept by track.
     void Load(Sequence seq);
+    // Reload swaps in a rebuilt sequence (after an edit) at a place in it,
+    // carrying on playing with no count-in and keeping the loop count.
+    void Reload(Sequence seq, double sec);
 
     void Play();
     void Pause();
@@ -95,7 +98,7 @@ private:
     int transpose_ = 0;
     float master_ = 1;
     std::vector<Mix> mix_;  // by track
-    std::vector<float> autoVolume_, autoPan_;  // by channel slot: the file's, as it changes
+    std::vector<float> autoVolume_, autoPan_, expression_;  // by channel slot: the file's, as it changes
 };
 
 }  // namespace fw

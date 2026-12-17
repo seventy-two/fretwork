@@ -430,14 +430,14 @@ void App::loadSequence(bool keepPlace) {
     songOrder_ = PlayOrder(score_);
     selOrder_ = wantedOrder();
     seq_ = BuildSequence(score_, selOrder_.empty() ? nullptr : &selOrder_);
-    player_.Load(seq_);
+    if (keepPlace && playing) player_.Reload(seq_, std::min(pos, seq_.length));
+    else player_.Load(seq_);
     applyMix();
     player_.SetTranspose(transpose_);
     player_.SetSpeed(speed_);
     applyRange();
     if (keepPlace) {
-        player_.Seek(std::min(pos, seq_.length));
-        if (playing) player_.Play();
+        if (!playing) player_.Seek(std::min(pos, seq_.length));
     } else if (vs_.hasSelection) {
         player_.Seek(secOfTick(vs_.selFrom));
     } else if (caret_.bar > 0) {

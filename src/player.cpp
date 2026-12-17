@@ -68,6 +68,7 @@ void Player::applyMix(int channel) {
     const Mix* m = mixOf(channel);
     size_t slot = size_t(channel);
     float vol = slot < autoVolume_.size() ? autoVolume_[slot] : 1;
+    if (slot < expression_.size()) vol *= expression_[slot];
     float pan = slot < autoPan_.size() ? autoPan_[slot] : 0.5f;
     if (m) {
         vol *= m->volume;
@@ -79,6 +80,7 @@ void Player::applyMix(int channel) {
 
 void Player::setupChannels() {
     autoVolume_.assign(kClickChannel + 1, 1.0f);
+    expression_.assign(kClickChannel + 1, 1.0f);
     autoPan_.assign(kClickChannel + 1, 0.5f);
     for (const auto& c : seq_.channels) {
         if (c.channel == kClickChannel) {
@@ -121,6 +123,17 @@ void Player::Load(Sequence seq) {
     seekLocked(0);
 }
 
+void Player::Reload(Sequence seq, double sec) {
+    std::lock_guard<std::mutex> lock(mu_);
+    silence();
+    seq_ = std::move(seq);
+    int tracks = 0;
+    for (const auto& c : seq_.channels) tracks = std::max(tracks, c.track + 1);
+    mix_.resize(size_t(tracks));
+    if (synth_) setupChannels();
+    seekLocked(sec);
+}
+
 void Player::seekLocked(double sec) {
     silence();
     sec = std::clamp(sec, 0.0, seq_.length);
@@ -132,7 +145,7 @@ void Player::seekLocked(double sec) {
         setupChannels();
         for (size_t i = 0; i < next_; i++) {
             const Event& e = seq_.events[i];
-            if (e.type == Event::Program || e.type == Event::Volume || e.type == Event::Pan) apply(e);
+            if (e.type == Event::Program || e.type == Event::Volume || e.type == Event::Pan || e.type == Event::Expression) apply(e);
         }
     }
     pos_ = sec;
@@ -260,6 +273,10 @@ void Player::apply(const Event& e) {
         break;
     case Event::Pan:
         if (size_t(e.channel) < autoPan_.size()) autoPan_[size_t(e.channel)] = e.velocity;
+        applyMix(e.channel);
+        break;
+    case Event::Expression:
+        if (size_t(e.channel) < expression_.size()) expression_[size_t(e.channel)] = e.velocity;
         applyMix(e.channel);
         break;
     case Event::On:

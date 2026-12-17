@@ -182,6 +182,15 @@ private:
         return ch.channel + std::clamp(n.string, 1, kStringChannels - 1);
     }
 
+    void expression(int channel, double t, float value) {
+        Event e;
+        e.time = t;
+        e.type = Event::Expression;
+        e.channel = channel;
+        e.velocity = value;
+        q_.events.push_back(e);
+    }
+
     void note(int channel, int key, float vel, double on, double off) {
         Event e;
         e.time = on;
@@ -253,7 +262,18 @@ private:
                             note(chan(ch, n), key, Velocity(n) * 0.8f, sec(at), sec(at + kGraceTicks - 2));
                         }
                     }
-                    for (const auto& n : beat.notes) addNote(st, ch, v, pi, i, beat, n, onTick + delay, straight);
+                    // A strum spreads the notes over up to a 32nd: down
+                    // from the lowest string, up from the highest.
+                    int count = 0;
+                    for (const auto& n : beat.notes) count += n.string >= 1;
+                    int spread = beat.brush == Stroke::None || count < 2 ? 0 : std::min(kTicksPerQuarter / 8, beat.ticks / 3);
+                    for (const auto& n : beat.notes) {
+                        int order = 0;
+                        for (const auto& o : beat.notes)
+                            if (o.string >= 1 && (beat.brush == Stroke::Up ? o.string > n.string : o.string < n.string)) order++;
+                        int offset = spread ? spread * order / (count - 1) : 0;
+                        addNote(st, ch, v, pi, i, beat, n, onTick + delay + offset, straight);
+                    }
                 }
             }
         }
@@ -294,6 +314,11 @@ private:
         }
         int dur = endTick - onTick;
         float vel = Velocity(n);
+        if (beat.fadeIn && !st.percussion) {
+            // A volume swell over the note's first beat.
+            double a = sec(onTick), b = sec(std::max(onTick + 1, tickOf(pi, beat.start + beat.ticks, straight)));
+            for (int k = 0; k <= 8; k++) expression(c, a + (b - a) * k / 8.0, float(k) / 8);
+        }
         if (n.dead) {
             dur = std::min(dur, 60);
             vel *= 0.6f;

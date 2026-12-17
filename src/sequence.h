@@ -11,12 +11,12 @@
 namespace fw {
 
 struct Event {
-    enum Type : uint8_t { Off, On, Wheel, Program, Volume, Pan };
+    enum Type : uint8_t { Off, On, Wheel, Program, Volume, Pan, Expression };
     double time = 0;  // seconds from the start of the song, at full speed
     Type type = On;
     int channel = 0;
     int key = 0;         // On/Off: the note; Program: the program
-    float velocity = 0;  // On: 0–1; Volume and Pan: 0–1
+    float velocity = 0;  // On: 0–1; Volume, Pan and Expression (a fade-in): 0–1
     int wheel = 8192;    // 0–16383, 8192 is no bend
 };
 
