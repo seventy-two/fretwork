@@ -40,6 +40,10 @@ State LoadState(const std::string& path) {
     s.countIn = j.value("countIn", false);
     s.mixerOpen = j.value("mixerOpen", false);
     s.highwayStyle = std::clamp(j.value("highwayStyle", j.value("fretboard", false) ? 1 : 0), 0, 2);
+    s.highwayAhead = std::clamp(j.value("highwayAhead", 2.0f), 0.8f, 6.0f);
+    s.scrollSpeed = std::clamp(j.value("scrollSpeed", 1.0f), 0.4f, 3.0f);
+    s.highwayDepth = std::clamp(j.value("highwayDepth", 4.0f), 1.5f, 10.0f);
+    s.highwayFlip = j.value("highwayFlip", false);
     s.masterVolume = std::clamp(j.value("masterVolume", 0.9f), 0.0f, 1.0f);
     if (j.contains("recent") && j["recent"].is_array())
         for (const auto& r : j["recent"])
@@ -67,6 +71,7 @@ State LoadState(const std::string& path) {
                 }
             fs_.horizontal = f.value("horizontal", false);
             fs_.highway = f.value("highway", false);
+            fs_.highwayPair = std::clamp(f.value("highwayPair", 0), 0, 2);
             if (f.contains("mix") && f["mix"].is_object())
                 for (const auto& [k, m] : f["mix"].items()) {
                     if (!m.is_object()) continue;
@@ -104,6 +109,10 @@ void SaveState(const State& s, const std::string& path) {
     j["countIn"] = s.countIn;
     j["mixerOpen"] = s.mixerOpen;
     j["highwayStyle"] = s.highwayStyle;
+    j["highwayAhead"] = s.highwayAhead;
+    j["scrollSpeed"] = s.scrollSpeed;
+    j["highwayDepth"] = s.highwayDepth;
+    j["highwayFlip"] = s.highwayFlip;
     j["masterVolume"] = s.masterVolume;
     j["recent"] = s.recent;
     j["window"] = {{"x", s.windowX}, {"y", s.windowY}, {"w", s.windowW}, {"h", s.windowH}, {"maximised", s.maximised}};
@@ -115,6 +124,7 @@ void SaveState(const State& s, const std::string& path) {
         jf["tracks"] = tracks;
         jf["horizontal"] = f.horizontal;
         jf["highway"] = f.highway;
+        jf["highwayPair"] = f.highwayPair;
         json mix = json::object();
         for (const auto& [t, m] : f.mix) mix[std::to_string(t)] = {{"v", m.volume}, {"p", m.pan}, {"m", m.mute}, {"s", m.solo}};
         jf["mix"] = mix;

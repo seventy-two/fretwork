@@ -30,6 +30,8 @@ struct HighwayDraw {
     ImFont* fret = nullptr;
     ImFont* fretLarge = nullptr;  // the same, made at a large size, for numbers near the hit line
     ImFont* label = nullptr;
+    float depth = 4;     // perspective: how much smaller the far end is, 1.5 (gentle) to 10 (steep)
+    bool flip = false;   // strings the other way: lowest at the bottom of the fretboard, on the right of the lanes, at the top of the scroll
     float k = 1;  // UI scale
     Theme theme = Theme::Dark;
 };

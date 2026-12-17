@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cctype>
 #include <cstdlib>
 #include <map>
 
@@ -190,10 +191,10 @@ float Perspective::Scale(double t) const {
     return float(1.0 / (1.0 + z * depth));
 }
 
-Perspective MakePerspective(float left, float top, float width, float height, float bottom, double ahead) {
+Perspective MakePerspective(float left, float top, float width, float height, float bottom, double ahead, float depth) {
     Perspective p;
     p.ahead = ahead;
-    p.depth = 3;
+    p.depth = std::max(0.5f, depth);
     p.cx = left + width / 2;
     p.hitY = top + height - bottom;
     float farY = top + std::max(8.0f, height * 0.04f);
@@ -335,12 +336,20 @@ float LaneAcross(int string, int strings) {
     return -1 + (2.0f * float(string) - 1) / float(strings);
 }
 
-Highway BuildHighway(const Score& score, const Sequence& seq, int track) {
+namespace {
+
+bool stringed(const Score& score, int track) {
+    if (track < 0 || track >= int(score.tracks.size())) return false;
+    const Track& t = score.tracks[size_t(track)];
+    return !t.Percussion() && !t.staves.empty() && !t.Main().tuning.empty();
+}
+
+// collect gathers a track's gems, lines and chords, unsorted.
+Highway collect(const Score& score, const Sequence& seq, int track) {
     Highway h;
     h.track = track;
-    if (track < 0 || track >= int(score.tracks.size())) return h;
+    if (!stringed(score, track)) return h;
     const Track& tr = score.tracks[size_t(track)];
-    if (tr.Percussion() || tr.staves.empty() || tr.Main().tuning.empty()) return h;
     const Staff& st = tr.Main();
     h.strings = st.Strings();
     for (int s = 1; s <= h.strings; s++) h.tuning.push_back(st.StringPitch(s) + st.capo);
@@ -471,6 +480,80 @@ Highway BuildHighway(const Score& score, const Sequence& seq, int track) {
         }
     }
 
+    return h;
+}
+
+// lowerByAString says whether `low`'s strings are `high`'s moved down one:
+// the same instrument split over two tracks, as an eight-string guitar
+// has to be in a Guitar Pro 5 file.
+bool lowerByAString(const Score& score, int high, int low) {
+    if (high == low || !stringed(score, high) || !stringed(score, low)) return false;
+    const Staff& a = score.tracks[size_t(high)].Main();
+    const Staff& b = score.tracks[size_t(low)].Main();
+    int n = a.Strings();
+    if (n < 6 || b.Strings() != n || a.capo != b.capo) return false;
+    for (int s = 1; s < n; s++)
+        if (b.StringPitch(s + 1) != a.StringPitch(s)) return false;
+    return b.StringPitch(1) < a.StringPitch(1);
+}
+
+std::string lower(std::string s) {
+    for (auto& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+}  // namespace
+
+int PairTrack(const Score& score, int track, bool* named) {
+    if (named) *named = false;
+    if (!stringed(score, track)) return -1;
+    // Tracks tuned as this one, and those a string lower, in order: the
+    // first of one goes with the first of the other, and so on.
+    auto tunedAs = [&](int t) {
+        const Staff& a = score.tracks[size_t(track)].Main();
+        const Staff& b = score.tracks[size_t(t)].Main();
+        return stringed(score, t) && b.tuning == a.tuning && b.capo == a.capo;
+    };
+    std::vector<int> same, lowers;
+    for (int t = 0; t < int(score.tracks.size()); t++) {
+        if (tunedAs(t)) same.push_back(t);
+        if (lowerByAString(score, track, t)) lowers.push_back(t);
+    }
+    if (lowers.empty()) return -1;
+    size_t rank = size_t(std::find(same.begin(), same.end(), track) - same.begin());
+    int pair = lowers[std::min(rank, lowers.size() - 1)];
+    if (named) {
+        // Named as halves of an eight-string: "8 string (high 7)", "(bottom 7)".
+        auto half = [&](int t) {
+            std::string nm = lower(score.tracks[size_t(t)].name);
+            bool side = nm.find("high") != std::string::npos || nm.find("low") != std::string::npos || nm.find("top") != std::string::npos ||
+                        nm.find("bottom") != std::string::npos;
+            return side && nm.find('8') != std::string::npos;
+        };
+        *named = half(track) && half(pair);
+    }
+    return pair;
+}
+
+Highway BuildHighway(const Score& score, const Sequence& seq, int track, int pair) {
+    Highway h = collect(score, seq, track);
+    if (h.strings > 0 && lowerByAString(score, track, pair)) {
+        // One instrument again: the low track's lowest string goes under
+        // the rest, and a note written in both halves is drawn once.
+        Highway lo = collect(score, seq, pair);
+        h.pair = pair;
+        h.strings++;
+        h.tuning.insert(h.tuning.begin(), lo.tuning.front());
+        for (auto& g : h.gems) g.string++;
+        size_t mine = h.gems.size();
+        for (const auto& g : lo.gems) {
+            bool twice = false;
+            for (size_t i = 0; i < mine && !twice; i++)
+                twice = h.gems[i].string == g.string && h.gems[i].fret == g.fret && std::fabs(h.gems[i].sec - g.sec) < 0.002;
+            if (!twice) h.gems.push_back(g);
+        }
+        for (const auto& c : lo.chords) h.chords.push_back(c);
+    }
     std::stable_sort(h.gems.begin(), h.gems.end(), [](const Gem& a, const Gem& b) { return a.sec < b.sec; });
     markReached(h);
     markRepeats(h);

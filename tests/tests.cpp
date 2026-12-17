@@ -524,6 +524,50 @@ void testHighwayLookAhead() {
     CHECK(std::fabs(LookAhead(h, 4, 2, 2, 5.9) - 2) < 1e-6);  // looping the slow bars before the run
 }
 
+void testEightString() {
+    // An eight-string split over two seven-string tracks, as Guitar Pro 5
+    // needs: joined again, with a note written in both halves drawn once.
+    auto b = std::vector<MasterBar>{bar(1, 4)};
+    b[0].tempos.push_back({0, 60, {}});
+    Score s;
+    s.masterBars = b;
+    for (int i = 0; i < 2; i++) {
+        Track t;
+        t.name = i == 0 ? "8 string (high 7)" : "8 string (low 7)";
+        t.staves.emplace_back();
+        t.staves[0].tuning = i == 0 ? std::vector<int>{64, 59, 55, 50, 45, 40, 35} : std::vector<int>{59, 55, 50, 45, 40, 35, 28};
+        t.staves[0].bars.emplace_back();
+        t.staves[0].bars[0].voices.emplace_back();
+        Beat bt;
+        bt.duration = 4;
+        Note a;
+        a.string = 1;
+        a.fret = 3;  // the high half's low B, or the low half's low E
+        bt.notes.push_back(a);
+        if (i == 1) {
+            Note same;
+            same.string = 2;
+            same.fret = 3;  // the low B again, as the high half has it
+            bt.notes.push_back(same);
+        }
+        t.staves[0].bars[0].voices[0].beats.push_back(bt);
+        s.tracks.push_back(t);
+    }
+    Finish(s);
+    bool named = false;
+    CHECK_EQ(PairTrack(s, 0, &named), 1);
+    CHECK(named);
+    CHECK_EQ(PairTrack(s, 1), -1);
+    Sequence q = BuildSequence(s);
+    Highway h = BuildHighway(s, q, 0, 1);
+    CHECK_EQ(h.strings, 8);
+    CHECK_EQ(h.pair, 1);
+    if (h.tuning.size() == 8) CHECK(h.tuning[0] == 28 && h.tuning[1] == 35 && h.tuning[7] == 64);
+    CHECK_EQ(h.gems.size(), size_t(2));
+    if (h.gems.size() == 2) CHECK((h.gems[0].string == 1) != (h.gems[1].string == 1) && h.gems[0].fret == 3 && h.gems[1].fret == 3);
+    CHECK_EQ(BuildHighway(s, q, 0).strings, 7);  // not joined unless asked
+}
+
 int main() {
     testSpell();
     testStaffLines();
@@ -538,6 +582,7 @@ int main() {
     testText();
     testCursorPath();
     testHighway();
+    testEightString();
     testHighwayCamera();
     testHighwayRuns();
     testHighwayHand();

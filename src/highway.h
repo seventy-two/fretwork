@@ -59,6 +59,7 @@ struct HandPosition {
 
 struct Highway {
     int track = -1;
+    int pair = -1;  // the track joined on below it, if two make one instrument
     int strings = 0;
     std::vector<int> tuning;  // open pitches, lowest string first
     std::vector<Gem> gems;    // by time
@@ -69,8 +70,17 @@ struct Highway {
 };
 
 // BuildHighway makes the gems of a track's first staff over a sequence's
-// plays. An empty highway for drum tracks.
-Highway BuildHighway(const Score& score, const Sequence& seq, int track);
+// plays. An empty highway for drum tracks. With a pair (from PairTrack),
+// the two tracks are one instrument with a string more.
+Highway BuildHighway(const Score& score, const Sequence& seq, int track, int pair = -1);
+
+// PairTrack finds the track that, joined under this one, makes one
+// instrument with a string more: tuned as this one moved down a string,
+// as an eight-string guitar is split over two seven-string tracks in a
+// Guitar Pro 5 file. -1 if there's none. `named` says whether both tracks
+// are named as halves of an eight-string ("8 string (high 7)"), when
+// joining them is surely wanted.
+int PairTrack(const Score& score, int track, bool* named = nullptr);
 
 // Perspective is where a point on the highway is drawn: lanes run from
 // the hit line at the bottom up into the distance, `ahead` song seconds
@@ -94,7 +104,8 @@ struct Perspective {
 
 // MakePerspective fits a highway into a panel: the hit line `bottom`
 // above its foot, the far end at its top.
-Perspective MakePerspective(float left, float top, float width, float height, float bottom, double ahead);
+// depth sets how much smaller the far end is (3: a quarter the size).
+Perspective MakePerspective(float left, float top, float width, float height, float bottom, double ahead, float depth = 3);
 
 // Camera is the fretboard highway's view, as Rocksmith's: from above the
 // neck and a little to one side, looking along the highway and down at

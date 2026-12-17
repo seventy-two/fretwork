@@ -1468,9 +1468,13 @@ void App::highwayView(ImVec2 size) {
             break;
         }
     }
-    bool fresh = track != hwTrack_ || hwStamp_ != seqStamp_;
+    // A split eight-string's other half, joined on if wanted.
+    bool named = false;
+    int partner = PairTrack(score_, track, &named);
+    int pair = partner >= 0 && (view_.highwayPair == 1 || (view_.highwayPair == 0 && named)) ? partner : -1;
+    bool fresh = track != hwTrack_ || hwStamp_ != seqStamp_ || pair != hw_.pair;
     if (fresh) {
-        hw_ = BuildHighway(score_, seq_, track);
+        hw_ = BuildHighway(score_, seq_, track, pair);
         hwTrack_ = track;
         hwStamp_ = seqStamp_;
     }
@@ -1483,7 +1487,7 @@ void App::highwayView(ImVec2 size) {
     // shows less of the song, spread further apart. Fast runs are spread
     // out too, eased so the highway doesn't lurch.
     // The scrolling staff is wider than the highway is deep: it shows more.
-    double base = (state_.highwayStyle == 2 ? 3.0 : 2.0) * speed_ / state_.zoom;
+    double base = (state_.highwayStyle == 2 ? 3.0 / state_.scrollSpeed : double(state_.highwayAhead)) * speed_;
     double a = 0, b = 0;
     d.selection = selectionSpan(a, b);
     d.selA = a;
@@ -1511,6 +1515,8 @@ void App::highwayView(ImVec2 size) {
     d.k = scale_;
     d.theme = state_.theme;
     d.fretboard = state_.highwayStyle == 1;
+    d.depth = state_.highwayDepth;
+    d.flip = state_.highwayFlip;
     d.scroll = state_.highwayStyle == 2;
     if (d.fretboard) {
         // The frets shown follow the hand: all the notes in view if they
@@ -1547,12 +1553,41 @@ void App::highwayView(ImVec2 size) {
         static const char* names[3] = {"Lanes##hs", "Fretboard##hs", "Scroll##hs"};
         static const char* tips[3] = {"A lane per string, as in Guitar Hero (Shift+H)", "Notes at their fret and string, as in Rocksmith (Shift+H)",
                                       "A tab staff scrolling past a play line, as in a classic rhythm game (Shift+H)"};
-        float w = 2 * k * 2;
+        float w = 2 * k * 3 + ImGui::CalcTextSize("View").x + 20 * k;
         for (const char* nm : names) w += ImGui::CalcTextSize(nm, nullptr, true).x + 20 * k;
         ImGui::SetCursorScreenPos(ImVec2(at.x + size.x - w - 14 * k, at.y + 8 * k));
         for (int i = 0; i < 3; i++) {
             if (i) ImGui::SameLine(0, 2 * k);
             if (pill(names[i], state_.highwayStyle == i, tips[i])) state_.highwayStyle = i;
+        }
+        ImGui::SameLine(0, 2 * k);
+        if (pill("View##hv", false, "How far ahead, perspective, strings")) ImGui::OpenPopup("hwview");
+        if (ImGui::BeginPopup("hwview")) {
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * k, 8 * k));
+            if (state_.highwayStyle == 2) {
+                ImGui::TextDisabled("Scroll speed (Ctrl+wheel)");
+                ImGui::SetNextItemWidth(220 * k);
+                ImGui::SliderFloat("##ss", &state_.scrollSpeed, 0.4f, 3.0f, "%.1f\xC3\x97");
+            } else {
+                ImGui::TextDisabled("Shows ahead (Ctrl+wheel)");
+                ImGui::SetNextItemWidth(220 * k);
+                ImGui::SliderFloat("##ha", &state_.highwayAhead, 0.8f, 6.0f, "%.1f s");
+                ImGui::TextDisabled("Perspective");
+                ImGui::SetNextItemWidth(220 * k);
+                ImGui::SliderFloat("##hd", &state_.highwayDepth, 1.5f, 10.0f, state_.highwayDepth < 3 ? "gentle" : state_.highwayDepth < 6 ? "medium" : "steep");
+            }
+            const char* flipText = state_.highwayStyle == 0 ? "Lowest string on the right" : state_.highwayStyle == 1 ? "Lowest string at the bottom (as tab)"
+                                                                                                                 : "Lowest string at the top";
+            ImGui::Checkbox(flipText, &state_.highwayFlip);
+            if (partner >= 0) {
+                const Track& pt = score_.tracks[size_t(partner)];
+                std::string lbl = "Join with \"" + (pt.name.empty() ? "Track " + std::to_string(partner + 1) : pt.name) + "\" as one " +
+                                  std::to_string(score_.tracks[size_t(track)].Main().Strings() + 1) + "-string";
+                bool on = pair >= 0;
+                if (ImGui::Checkbox(lbl.c_str(), &on)) view_.highwayPair = on ? 1 : 2;
+            }
+            ImGui::PopStyleVar();
+            ImGui::EndPopup();
         }
     }
     // The wheel moves through the song a beat at a time; Ctrl+wheel shows
@@ -1560,7 +1595,10 @@ void App::highwayView(ImVec2 size) {
     ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsWindowHovered() && io.MouseWheel != 0) {
         if (io.KeyCtrl) {
-            state_.zoom = std::clamp(state_.zoom * (io.MouseWheel > 0 ? 1.1f : 1 / 1.1f), 0.5f, 2.5f);
+            // Up shows less, spread wider; in the scroll, runs it faster.
+            float f = io.MouseWheel > 0 ? 1.1f : 1 / 1.1f;
+            if (state_.highwayStyle == 2) state_.scrollSpeed = std::clamp(state_.scrollSpeed * f, 0.4f, 3.0f);
+            else state_.highwayAhead = std::clamp(state_.highwayAhead / f, 0.8f, 6.0f);
         } else {
             double beat = std::max(0.05, seq_.BeatSecAt(score_, player_.Position()));
             player_.Seek(std::clamp(player_.Position() - double(io.MouseWheel) * beat, 0.0, seq_.length));

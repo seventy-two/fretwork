@@ -37,8 +37,10 @@ The screenshots show `tools/demo.cpp`'s made-up song.
   narrower and wired to the note before, a note or chord struck again is
   left plain so the changes stand out, each move of the fretting hand is
   marked, and thick runs are spread out. A loop comes round again at its
-  end; the wheel moves a beat, Ctrl+wheel shows more or less of what's
-  coming.
+  end; the wheel moves a beat. View (top right) sets how far ahead it
+  shows (Ctrl+wheel), the scroll's speed, the perspective and which way
+  round the strings go; an eight-string split over two seven-string
+  tracks, as Guitar Pro 5 files have to, is joined into one.
 - **Playing**: follows repeats, endings and jumps; per-track volume, pan,
   mute and solo; speed (with an optional ramp that speeds up each time
   round a loop), transposition, metronome and count-in. Drag across the
