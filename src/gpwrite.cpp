@@ -217,6 +217,10 @@ private:
     // and bars per master bar as the score has staves.
     bool sourceMatches() {
         xml_node gpif = doc_.child("GPIF");
+        // Guitar Pro 6's (.gpx) score.gpif differs from 7's in places, so
+        // those are written afresh rather than patched into a .gp.
+        std::string version = gpif.child_value("GPVersion");
+        if (version.empty() || (version[0] != '7' && version[0] != '8')) return false;
         size_t staves = 0;
         for (const auto& t : s_.tracks) staves += t.staves.size();
         size_t n = 0;
@@ -242,9 +246,11 @@ private:
                     for (const auto& b : st.bars)
                         for (const auto& v : b.voices)
                             for (const auto& beat : v.beats) {
-                                if (!beat.srcId.empty()) origBeats_[beat.srcId] = beatKey(beat);
+                                // Guitar Pro shares a beat or note between bars that
+                                // repeat it, so an id can stand for several.
+                                if (!beat.srcId.empty()) origBeats_[beat.srcId].insert(beatKey(beat));
                                 for (const auto& n : beat.notes)
-                                    if (!n.srcId.empty()) origNotes_[n.srcId] = noteKey(n);
+                                    if (!n.srcId.empty()) origNotes_[n.srcId].insert(noteKey(n));
                             }
         }
         // Drum tracks' articulations, to write drum notes added here.
@@ -260,11 +266,12 @@ private:
     // --- a new document, for GP3–5 scores ---
     void skeleton() {
         xml_node gpif = doc_.append_child("GPIF");
-        add(gpif, "GPVersion", "8.1.3");
-        xml_node rev = add(gpif, "GPRevision", "13007");
-        rev.append_attribute("required") = "12024";
-        rev.append_attribute("recommended") = "13000";
-        add(add(gpif, "Encoding"), "EncodingDescription", "GP8");
+        // As Guitar Pro 7.6 writes it, so 7 opens it as well as 8.
+        add(gpif, "GPVersion", "7.6.0");
+        xml_node rev = add(gpif, "GPRevision", "12025");
+        rev.append_attribute("required") = "12021";
+        rev.append_attribute("recommended") = "12023";
+        add(add(gpif, "Encoding"), "EncodingDescription", "GP7");
         xml_node sc = add(gpif, "Score");
         addCData(sc, "Title", s_.title);
         addCData(sc, "SubTitle", s_.subtitle);
@@ -548,7 +555,7 @@ private:
         auto src = srcBeats_.find(b.srcId);
         bool have = src != srcBeats_.end();
         auto orig = origBeats_.find(b.srcId);
-        bool unchanged = have && orig != origBeats_.end() && orig->second == beatKey(b);
+        bool unchanged = have && orig != origBeats_.end() && orig->second.count(beatKey(b));
         xml_node n;
         if (have) {
             n = beats_.append_copy(src->second);
@@ -622,7 +629,7 @@ private:
         auto src = srcNotes_.find(note.srcId);
         bool have = src != srcNotes_.end();
         auto orig = origNotes_.find(note.srcId);
-        bool unchanged = have && orig != origNotes_.end() && orig->second == noteKey(note);
+        bool unchanged = have && orig != origNotes_.end() && orig->second.count(noteKey(note));
         xml_node n;
         if (have) {
             n = notes_.append_copy(src->second);
@@ -745,7 +752,7 @@ private:
     pugi::xml_document doc_, srcDoc_;
     xml_node root_, bars_, voices_, beats_, notes_, rhythms_;
     std::map<std::string, xml_node> srcBars_, srcBeats_, srcNotes_;
-    std::map<std::string, std::string> origBeats_, origNotes_;
+    std::map<std::string, std::set<std::string>> origBeats_, origNotes_;
     std::map<std::string, std::vector<std::pair<int, int>>> drumArts_;
     std::vector<std::pair<int, int>> kitArts_;
     std::map<std::string, int> rhythmIds_;
