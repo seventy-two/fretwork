@@ -1390,15 +1390,28 @@ void App::toolbar() {
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * k, 6 * k));
             ImGui::TextDisabled("Transpose playback");
             {
-                float f = float(transpose_);
-                if (slider("##trs", &f, -12, 12, 180 * k, IM_COL32(0, 0, 0, 0))) {
-                    transpose_ = int(std::lround(f));
+                // A semitone at a time either side of the slider.
+                auto stepTo = [&](int to) {
+                    transpose_ = std::clamp(to, -12, 12);
                     player_.SetTranspose(transpose_);
-                }
+                };
+                const ImVec2 bs(26 * k, 0);
+                ImGui::BeginDisabled(transpose_ <= -12);
+                if (ImGui::Button("-##trdown", bs)) stepTo(transpose_ - 1);
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) tooltip("A semitone down");
+                ImGui::SameLine();
+                float f = float(transpose_);
+                if (slider("##trs", &f, -12, 12, 180 * k, IM_COL32(0, 0, 0, 0))) stepTo(int(std::lround(f)));
+                ImGui::SameLine();
+                ImGui::BeginDisabled(transpose_ >= 12);
+                if (ImGui::Button("+##trup", bs)) stepTo(transpose_ + 1);
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) tooltip("A semitone up");
                 ImGui::SameLine(0, 10 * k);
                 ImGui::AlignTextToFramePadding();
                 ImGui::Text(transpose_ == 0 ? "no change" : std::abs(transpose_) == 1 ? "%+d semitone" : "%+d semitones", transpose_);
-                ImGui::Dummy(ImVec2(190 * k + ImGui::CalcTextSize("+12 semitones").x, 0));
+                ImGui::Dummy(ImVec2(254 * k + ImGui::CalcTextSize("+12 semitones").x, 0));
             }
             if (ImGui::Button("Reset")) {
                 transpose_ = 0;
