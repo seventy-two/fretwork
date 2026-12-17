@@ -142,8 +142,9 @@ struct Rhythm {
 
 std::vector<int> tuningOf(pugi::xml_node prop) {
     auto parts = split(text(prop.child("Pitches")));
+    if (parts.size() > 12) parts.resize(12);
     std::vector<int> t(parts.size());
-    for (size_t i = 0; i < parts.size(); i++) t[parts.size() - 1 - i] = toInt(parts[i].c_str());
+    for (size_t i = 0; i < parts.size(); i++) t[parts.size() - 1 - i] = std::clamp(toInt(parts[i].c_str()), 0, 127);
     return t;
 }
 
@@ -348,7 +349,7 @@ private:
             if (trackLevel)
                 for (auto& s : info.track.staves) s.tuning = st.tuning;
         } else if (name == "CapoFret") {
-            st.capo = toInt(text(p.child("Fret")));
+            st.capo = std::clamp(toInt(text(p.child("Fret"))), 0, 24);
         } else if (name == "DiagramCollection" || name == "ChordCollection") {
             for (auto item : p.child("Items").children("Item")) {
                 Chord ch;
@@ -596,7 +597,7 @@ private:
             r.num = toInt(t.attribute("num").value(), 1);
             r.den = toInt(t.attribute("den").value(), 1);
         }
-        if (auto d = node.child("AugmentationDot")) r.dots = toInt(d.attribute("count").value());
+        if (auto d = node.child("AugmentationDot")) r.dots = std::clamp(toInt(d.attribute("count").value()), 0, 2);
         rhythmById_[node.attribute("id").value()] = r;
     }
 
@@ -866,6 +867,12 @@ std::string gp7Xml(const std::vector<uint8_t>& data) {
         mz_zip_reader_get_filename(&zip, i, name, sizeof(name));
         std::string s = name;
         if (s == "score.gpif" || (s.size() > 11 && s.compare(s.size() - 11, 11, "/score.gpif") == 0)) {
+            // A real score.gpif is a few MB; refuse a zip bomb.
+            mz_zip_archive_file_stat stat{};
+            if (mz_zip_reader_file_stat(&zip, i, &stat) && stat.m_uncomp_size > (64u << 20)) {
+                mz_zip_reader_end(&zip);
+                throw FormatError("score too large");
+            }
             size_t size = 0;
             void* p = mz_zip_reader_extract_to_heap(&zip, i, &size, 0);
             if (p) {

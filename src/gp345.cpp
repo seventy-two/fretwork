@@ -249,7 +249,7 @@ private:
         int strings = r_.I32();
         for (int i = 0; i < 7; i++) {
             int tuning = r_.I32();
-            if (strings > i) st.tuning.push_back(tuning);
+            if (strings > i) st.tuning.push_back(std::clamp(tuning, 0, 127));
         }
         t.port = r_.I32() - 1;
         t.channel = r_.I32() - 1;
@@ -263,7 +263,7 @@ private:
         }
         t.solo = flags & 16;
         t.mute = flags & 32;
-        st.capo = r_.I32();
+        st.capo = std::clamp(r_.I32(), 0, 24);
         int r = r_.U8(), g = r_.U8(), b = r_.U8();
         r_.U8();
         t.color = uint32_t(r) << 16 | uint32_t(g) << 8 | uint32_t(b);

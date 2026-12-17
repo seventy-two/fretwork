@@ -399,6 +399,11 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_ENDSESSION:
         if (wParam) platform.savePlace();
         return 0;
+    case WM_SYSCOMMAND:
+        // Alt on its own would open the window menu and eat the next key
+        // (Alt+Up/Down moves notes).
+        if ((wParam & 0xfff0) == SC_KEYMENU) return 0;
+        break;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, msg, wParam, lParam);
