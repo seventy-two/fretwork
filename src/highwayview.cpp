@@ -137,6 +137,21 @@ ImVec2 inQ(const Quad& q, float u, float v) {
 // A part of a quad, from (u0, v0) to (u1, v1).
 Quad partQ(const Quad& q, float u0, float v0, float u1, float v1) { return Quad{{inQ(q, u0, v0), inQ(q, u1, v0), inQ(q, u1, v1), inQ(q, u0, v1)}}; }
 
+// textOnQ writes text centred in the upright box from a to b, then bends
+// it onto q (the box's place in perspective), so it lies on the face as
+// the face lies on the highway: tilted with the strings, nearer side
+// bigger.
+void textOnQ(ImDrawList* dl, ImFont* f, float fs, ImVec2 a, ImVec2 b, const Quad& q, ImU32 col, const char* s) {
+    ImVec2 ts = f->CalcTextSizeA(fs, 1e9f, 0, s);
+    const int from = dl->VtxBuffer.Size;
+    dl->AddText(f, fs, ImVec2((a.x + b.x) / 2 - ts.x / 2, (a.y + b.y) / 2 - ts.y / 2), col, s);
+    const float w = std::max(1e-3f, b.x - a.x), h = std::max(1e-3f, b.y - a.y);
+    for (int i = from; i < dl->VtxBuffer.Size; i++) {
+        ImVec2& v = dl->VtxBuffer[i].pos;
+        v = inQ(q, (v.x - a.x) / w, (v.y - a.y) / h);
+    }
+}
+
 void fillQ(ImDrawList* dl, const Quad& q, ImU32 col) { dl->AddQuadFilled(q.p[0], q.p[1], q.p[2], q.p[3], col); }
 void lineQ(ImDrawList* dl, const Quad& q, ImU32 col, float th) { dl->AddPolyline(q.p, 4, col, ImDrawFlags_Closed, th); }
 
@@ -1685,7 +1700,7 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
         if (fs >= 9 * k && !plain) {
             ImVec2 ts = ff->CalcTextSizeA(fs, 1e9f, 0, label(g, d).c_str());
             if (ts.x > textW * 0.92f) fs *= textW * 0.92f / ts.x;
-            centred(digits(fs), fs, ImVec2(x, y), open ? U32(c, alpha) : U32(dark, alpha), label(g, d).c_str());
+            textOnQ(dl, digits(fs), fs, a, b, body, open ? U32(c, alpha) : U32(dark, alpha), label(g, d).c_str());
         }
         ImU32 lc = U32(mix(c, pal.text, 0.45f), alpha);
         // How it's reached, to its left, or on the side its wire doesn't

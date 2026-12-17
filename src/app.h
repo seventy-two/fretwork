@@ -241,6 +241,7 @@ private:
     ImFont* scoreFont_ = nullptr;
     ImFont* scoreBold_ = nullptr;
     ImFont* highwayFont_ = nullptr;  // bold, large, digits and signs only: the highway's near notes
+    ImFont* highwaySmall_ = nullptr;  // the same face, small
     ImFont* music_ = nullptr;
     Theme appliedTheme_ = Theme::Dark;
     float appliedScale_ = 0;

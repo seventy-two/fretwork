@@ -219,9 +219,14 @@ void App::ReloadFonts() {
         std::string f = bold.empty() ? regular : bold;
         float size = std::round(72 * std::max(1.0f, scale_));
         const auto& face = plat_->HighwayFont();
+        highwaySmall_ = nullptr;
         if (!face.empty()) {
             hc.FontDataOwnedByAtlas = false;
             highwayFont_ = io.Fonts->AddFontFromMemoryTTF(const_cast<uint8_t*>(face.data()), int(face.size()), size, &hc, digits);
+            // The same face small, for gems far off and the fret numbers,
+            // so the numbers don't change typeface as they come near.
+            highwaySmall_ = io.Fonts->AddFontFromMemoryTTF(const_cast<uint8_t*>(face.data()), int(face.size()),
+                                                           kScoreFontBake * std::max(1.0f, scale_), &hc, digits);
         } else
             highwayFont_ = !f.empty() && fs::exists(fs::u8path(f)) ? io.Fonts->AddFontFromFileTTF(f.c_str(), size, &hc, digits) : nullptr;
     }
@@ -2158,7 +2163,7 @@ void App::highwayView(ImVec2 size) {
         hwFirstBar_ = seq_.plays[size_t(std::max(0, seq_.PlayAt(pos)))].bar;
         hwLastBar_ = seq_.plays[size_t(std::max(0, seq_.PlayAt(std::min(seq_.length, pos + d.ahead))))].bar;
     }
-    d.fret = scoreBold_;
+    d.fret = highwaySmall_ ? highwaySmall_ : scoreBold_;
     d.fretLarge = highwayFont_;
     d.label = ui_;
     d.k = scale_;
