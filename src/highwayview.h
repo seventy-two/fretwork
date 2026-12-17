@@ -19,8 +19,9 @@ struct HighwayDraw {
     double selA = 0, selB = 0;
     std::string title;  // the track's name, top left
     // Fretboard style, as in Rocksmith, in place of a lane per string:
-    // notes at their fret across the highway and their string's height
-    // above it. The frets shown, between these fret wires (0 the nut).
+    // the strings across the front, the lowest at the top, and notes
+    // coming down their fret's lane at their string's height. The frets
+    // shown, between these fret wires (0 the nut).
     bool fretboard = false;
     // Scroll style, as in a classic rhythm game: a flat tab staff, the
     // notes coming in from the right to a still play line on the left.

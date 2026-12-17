@@ -350,6 +350,37 @@ void testHighway() {
     CHECK(LaneAcross(1, 6) < LaneAcross(6, 6) && std::fabs(LaneAcross(1, 6) + LaneAcross(6, 6)) < 1e-6);
 }
 
+void testHighwayCamera() {
+    auto near = [](float a, float b) { return std::fabs(a - b) < 0.05f; };
+    // Looking straight down the highway it's the lanes' perspective: the
+    // origin where it's put, the floor shrinking towards the horizon.
+    Camera c = MakeCamera(800, 0, 0, 500, 600, 100);
+    Camera::Point o = c.Project(0, 0, 0);
+    CHECK(near(o.x, 500) && near(o.y, 600) && near(o.scale, 1));
+    Camera::Point p = c.Project(100, 50, 0);
+    CHECK(near(p.x, 600) && near(p.y, 550) && near(p.scale, 1));
+    p = c.Project(0, 0, c.Away(3));
+    CHECK(near(p.x, 500) && near(p.y, 100 + 500 * 0.25f) && near(p.scale, 0.25f));
+    p = c.Project(100, 40, c.Away(1));
+    CHECK(near(p.x, 550) && near(p.y, 350 - 20));
+    CHECK(c.Project(0, 0, -2000).scale == 0);  // behind it
+    // Turned and tilted: the origin and the horizon stay put…
+    Camera t = MakeCamera(800, 0.12f, 0.14f, 500, 600, 100);
+    o = t.Project(0, 0, 0);
+    CHECK(near(o.x, 500) && near(o.y, 600) && near(o.scale, 1));
+    CHECK(std::fabs(t.Project(0, 0, t.Away(5)).scale - 1 / 6.0f) < 1e-4);
+    CHECK(std::fabs(t.Project(0, 0, 1e7f).y - 100) < 0.5f && std::fabs(t.Project(-3000, 0, 1e7f).y - 100) < 0.5f);
+    CHECK(std::fabs(t.Project(0, 0, t.Away(1)).y - 350) < 0.05f);
+    // …the right of the neck is nearer, so bigger and lower; the highway
+    // runs off to the right…
+    CHECK(t.Project(300, 0, 0).scale > 1 && t.Project(-300, 0, 0).scale < 1);
+    CHECK(t.Project(300, 0, 0).y > 600 && t.Project(-300, 0, 0).y < 600);
+    CHECK(t.Project(0, 0, 1e7f).x > 550);
+    // …and looking down, things standing up lean away from the middle.
+    CHECK(t.Project(300, 200, 0).x > t.Project(300, 0, 0).x && t.Project(-300, 200, 0).x < t.Project(-300, 0, 0).x);
+    CHECK(t.Project(0, 200, 0).y < 600 - 185 && t.Project(0, 200, 0).y > 600 - 200 && t.Project(0, 200, 0).scale > 1);
+}
+
 void testHighwayRuns() {
     // Tremolo picking, palm muted at first: only the changes of fret are
     // numbered, and each bar starts afresh.
@@ -507,6 +538,7 @@ int main() {
     testText();
     testCursorPath();
     testHighway();
+    testHighwayCamera();
     testHighwayRuns();
     testHighwayHand();
     testHighwayLookAhead();

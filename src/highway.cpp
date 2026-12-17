@@ -206,6 +206,38 @@ Perspective MakePerspective(float left, float top, float width, float height, fl
     return p;
 }
 
+Camera::Point Camera::Project(float x, float y, float z) const {
+    float dx = x - eye[0], dy = y - eye[1], dz = z - eye[2];
+    float depth = dx * fwd[0] + dy * fwd[1] + dz * fwd[2];
+    Point p;
+    if (depth < focal * 0.02f) return p;
+    p.scale = focal / depth;
+    p.x = cx + (dx * right[0] + dy * right[1] + dz * right[2]) * p.scale;
+    p.y = cy - (dx * up[0] + dy * up[1] + dz * up[2]) * p.scale;
+    return p;
+}
+
+Camera MakeCamera(float focal, float yaw, float pitch, float ax, float ay, float horizonY) {
+    Camera c;
+    c.focal = focal;
+    float sy = std::sin(-yaw), cw = std::cos(-yaw), sp = std::sin(pitch), cp = std::cos(pitch);
+    float right[3] = {cw, 0, -sy}, up[3] = {sy * sp, cp, cw * sp}, fwd[3] = {sy * cp, -sp, cw * cp};
+    // It looks straight at the point above the origin that the tilt puts
+    // the horizon where it's wanted.
+    c.cx = ax;
+    c.cy = horizonY + focal * std::tan(pitch);
+    // The origin is `focal` in front of it, for a scale of one, and as far
+    // below what it looks at as it's drawn.
+    float below = c.cy - ay;
+    for (int i = 0; i < 3; i++) {
+        c.right[i] = right[i];
+        c.up[i] = up[i];
+        c.fwd[i] = fwd[i];
+        c.eye[i] = -(up[i] * below + fwd[i] * focal);
+    }
+    return c;
+}
+
 bool FretWindow(const Highway& h, double from, double to, float& lo, float& hi, double loopA, double loopB) {
     const int most = 12;  // frets shown at once, at most
     int a = 1 << 20, b = -1;

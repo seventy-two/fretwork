@@ -28,9 +28,11 @@ The screenshots show `tools/demo.cpp`'s made-up song.
 - **Highway** (H): a track's notes coming towards you, with the fret on
   each note, sustains, chords, techniques and bar lines. Three styles
   (Shift+H): a lane per string, as in Guitar Hero; the fretboard, as in
-  Rocksmith, with each note at its fret and string and the neck
-  following your hand; or a tab staff scrolling in from the right to a
-  still play line, as in a classic rhythm game. Made for fast playing:
+  Rocksmith, seen from above the neck: the strings across the front (the
+  lowest at the top) with the fret numbers under them, each note coming
+  down its fret's lane to land on its string, and the neck following
+  your hand; or a tab staff scrolling in from the right to a still play
+  line, as in a classic rhythm game. Made for fast playing:
   notes that aren't picked (hammer-ons, pull-offs, slides, taps) are
   narrower and wired to the note before, a note or chord struck again is
   left plain so the changes stand out, each move of the fretting hand is

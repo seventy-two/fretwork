@@ -96,6 +96,33 @@ struct Perspective {
 // above its foot, the far end at its top.
 Perspective MakePerspective(float left, float top, float width, float height, float bottom, double ahead);
 
+// Camera is the fretboard highway's view, as Rocksmith's: from above the
+// neck and a little to one side, looking along the highway and down at
+// it. The world it sees is measured in pixels as drawn at its origin:
+// x along the neck, y up from the highway's floor, z away into the
+// distance.
+struct Camera {
+    float eye[3] = {0, 0, -1};  // where it is
+    float right[3] = {1, 0, 0}, up[3] = {0, 1, 0}, fwd[3] = {0, 0, 1};  // which way it faces
+    float focal = 1;       // the lens, in pixels
+    float cx = 0, cy = 0;  // the point on screen it looks straight at
+
+    struct Point {
+        float x = 0, y = 0;
+        float scale = 0;  // pixels to a unit there; 0 for a point beside or behind the camera
+    };
+    Point Project(float x, float y, float z) const;
+    // Away is how far along the highway things over the origin are drawn
+    // 1 / (1 + shrink) as big.
+    float Away(float shrink) const { return shrink * focal / fwd[2]; }
+};
+
+// MakeCamera sets a camera turned `yaw` radians to the left of the
+// highway (which brings the right of the neck nearer) and tilted `pitch`
+// down, so that the origin is drawn at (ax, ay) at a scale of one and the
+// floor runs away to a horizon at horizonY.
+Camera MakeCamera(float focal, float yaw, float pitch, float ax, float ay, float horizonY);
+
 // FretWindow is the frets a fretboard highway needs for the notes between
 // two times, as fret wires (fret 5 lies between wires 4 and 5): as far
 // ahead as fits in a dozen frets, with a little room either side. False
