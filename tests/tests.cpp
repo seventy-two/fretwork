@@ -206,6 +206,12 @@ void testLyrics() {
     for (size_t i = 0; i < v.size() && i < 7; i++) CHECK(v[i] == want[i]);
 }
 
+void testText() {
+    // Windows-1251 beside ASCII, and Windows-1252 accents.
+    CHECK(ToUtf8("\xD1\xEF\xE5\xF6\xE8\xE0\xEB\xFC\xED\xEE vk.com/angelvivaldi") == "\xD0\xA1\xD0\xBF\xD0\xB5\xD1\x86\xD0\xB8\xD0\xB0\xD0\xBB\xD1\x8C\xD0\xBD\xD0\xBE vk.com/angelvivaldi");
+    CHECK(ToUtf8("H\xE9l\xE8ne Gr\xF6\xDF" "e") == "H\xC3\xA9l\xC3\xA8ne Gr\xC3\xB6\xC3\x9F" "e");
+}
+
 void testHarmonics() {
     CHECK_EQ(HarmonicInterval(HarmonicValueOfFrets(12)), 12);
     CHECK_EQ(HarmonicInterval(HarmonicValueOfFrets(7)), 19);
@@ -229,6 +235,7 @@ int main() {
     testSwing();
     testLyrics();
     testHarmonics();
+    testText();
     RunEditTests();
     RunWriterTests();
     std::printf("%d checks, %d failed\n", checks, failures);

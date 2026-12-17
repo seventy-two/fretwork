@@ -1,5 +1,7 @@
 #include "gp.h"
 
+#include <algorithm>
+
 #include <cstring>
 
 namespace fw {
@@ -55,12 +57,16 @@ std::string ToUtf8(const std::string& bytes) {
     // Text that's mostly letters from 0xC0 up and hardly any ASCII ones is
     // Russian in Windows-1251 (А–я there), which tabs from Russian sites
     // use; anything else is read as Windows-1252.
-    int high = 0, ascii = 0;
+    // So is text with a run of three such letters: Western European words
+    // have their accented letters among ASCII ones.
+    int high = 0, ascii = 0, run = 0, longest = 0;
     for (unsigned char c : in) {
         high += c >= 0xC0;
         ascii += (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+        run = c >= 0xC0 ? run + 1 : 0;
+        longest = std::max(longest, run);
     }
-    const bool cyrillic = high >= 3 && high > ascii * 2;
+    const bool cyrillic = (high >= 3 && high > ascii * 2) || longest >= 3;
     std::string out;
     for (unsigned char c : in) {
         unsigned cp = c >= 0x80 && c < 0xA0 ? kCp1252[c - 0x80] : c;
