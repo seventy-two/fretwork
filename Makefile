@@ -10,8 +10,8 @@ CFLAGS ?= -O2
 LDLIBS := -lpthread -ldl -lm
 
 CORE := src/model.cpp src/gp.cpp src/gp345.cpp src/gpif.cpp src/gpwrite.cpp src/drumkit_data.cpp src/notation.cpp \
-	src/playorder.cpp src/sequence.cpp src/player.cpp src/edit.cpp src/layout.cpp src/highway.cpp
-CORE_C := third_party/miniz/miniz.c src/miniaudio.c
+	src/playorder.cpp src/sequence.cpp src/player.cpp src/edit.cpp src/layout.cpp src/highway.cpp src/wem.cpp
+CORE_C := third_party/miniz/miniz.c src/miniaudio.c src/stb_vorbis.c
 CORE_X := third_party/pugixml/pugixml.cpp
 IMGUI := third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp \
 	third_party/imgui/imgui_widgets.cpp
@@ -21,18 +21,18 @@ APP := src/app.cpp src/scoreview.cpp src/highwayview.cpp src/theme.cpp src/libra
 obj = $(patsubst %.c,$(OUT)/%.o,$(patsubst %.cpp,$(OUT)/%.o,$(1)))
 CORE_O := $(call obj,$(CORE) $(CORE_X) $(CORE_C))
 
-all: build/shredline build/tests tools build/fonts/ChakraPetch-Bold.ttf
+all: build/shredline build/tests tools build/fonts/ChakraPetch-Bold.ttf build/wwise/packed_codebooks_aoTuV_603.bin
 
 build/shredline: $(CORE_O) $(call obj,$(IMGUI) $(APP))
 	$(CXX) $(LDFLAGS) -o $@ $^ $(shell pkg-config --libs sdl3) $(LDLIBS)
 
-build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp src/scoreview.cpp $(IMGUI))
+build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp tests/wem_tests.cpp src/scoreview.cpp $(IMGUI))
 	$(CXX) -o $@ $^ $(LDLIBS)
 
 test: build/tests
 	./build/tests
 
-tools: build/dump build/resave build/render build/demo
+tools: build/dump build/resave build/render build/demo build/wem2wav
 
 build/dump: $(CORE_O) $(call obj,tools/dump.cpp)
 	$(CXX) -o $@ $^ $(LDLIBS)
@@ -43,6 +43,8 @@ build/resave: $(CORE_O) $(call obj,tools/resave.cpp)
 	$(CXX) -o $@ $^ $(LDLIBS)
 build/render: $(CORE_O) $(call obj,tools/render.cpp)
 	$(CXX) -o $@ $^ $(LDLIBS)
+build/wem2wav: $(call obj,tools/wem2wav.cpp src/wem.cpp src/stb_vorbis.c)
+	$(CXX) -o $@ $^ -lm
 
 $(OUT)/linux/%.o: linux/%.cpp
 	@mkdir -p $(dir $@)
@@ -70,9 +72,23 @@ $(HWFONT):
 	mv $@.part $@
 fonts: $(HWFONT)
 
+# The codebooks Wwise Vorbis audio (a Rocksmith song's recording) leaves
+# out of its files: ww2ogg's copy of the library (BSD 3-clause, licence in
+# res/ww2ogg-COPYING), fetched from a fixed commit and checked like the font.
+WEMBOOKS := build/wwise/packed_codebooks_aoTuV_603.bin
+WEMBOOKS_URL := https://raw.githubusercontent.com/hcs64/ww2ogg/14ed9b0dd62e815a38702b5f03c57006cbe2501b/packed_codebooks_aoTuV_603.bin
+WEMBOOKS_SHA256 := 00a93eab267d281401b1efd54e888a2e183299b9e6c446c48d09f701a89d9d27
+$(WEMBOOKS):
+	@mkdir -p $(dir $@)
+	curl -sfL -o $@.part $(WEMBOOKS_URL)
+	echo "$(WEMBOOKS_SHA256)  $@.part" | sha256sum -c --quiet
+	mv $@.part $@
+wembooks: $(WEMBOOKS)
+
 # The browser build (Emscripten: source emsdk_env.sh first): build/web holds
-# index.html, shredline.js, .wasm and .data (soundfont, fonts, demo song),
-# ready to serve as they are. The fonts come from the system, not the repo.
+# index.html, shredline.js, .wasm and .data (soundfont, fonts, Wwise
+# codebooks, demo song), ready to serve as they are. The fonts come from
+# the system, not the repo.
 EMXX ?= em++
 EMCC ?= emcc
 WEB_OUT := build/webobj
@@ -91,10 +107,11 @@ WEB_LDFLAGS := $(EMFLAGS) -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_ME
 	--preload-file $(FONTS)/DejaVuSans.ttf@/fonts/DejaVuSans.ttf \
 	--preload-file $(FONTS)/DejaVuSans-Bold.ttf@/fonts/DejaVuSans-Bold.ttf \
 	--preload-file $(HWFONT)@/fonts/ChakraPetch-Bold.ttf \
+	--preload-file $(WEMBOOKS)@/res/packed_codebooks_aoTuV_603.bin \
 	--preload-file "build/demo.gp@/demo/Shredline Demo.gp"
 
 web: build/web/index.html
-build/web/index.html: $(call webobj,$(WEB_SRC) $(CORE_C)) web/shell.html build/demo.gp $(HWFONT)
+build/web/index.html: $(call webobj,$(WEB_SRC) $(CORE_C)) web/shell.html build/demo.gp $(HWFONT) $(WEMBOOKS)
 	@mkdir -p build/web
 	$(EMXX) $(call webobj,$(WEB_SRC) $(CORE_C)) $(WEB_LDFLAGS) -o $@
 build/demo.gp: build/demo
@@ -107,7 +124,7 @@ $(WEB_OUT)/%.o: %.c
 	$(EMCC) $(EMFLAGS) -Ithird_party -c $< -o $@
 
 clean:
-	rm -rf $(OUT) $(WEB_OUT) build/web build/shredline build/tests build/dump build/resave build/render build/demo build/demo.gp
+	rm -rf $(OUT) $(WEB_OUT) build/web build/shredline build/tests build/dump build/resave build/render build/demo build/wem2wav build/demo.gp
 
-.PHONY: all test tools clean web
+.PHONY: all test tools clean web fonts wembooks
 -include $(shell find $(OUT) $(WEB_OUT) -name '*.d' 2>/dev/null)

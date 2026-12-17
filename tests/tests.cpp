@@ -252,6 +252,7 @@ void testOutBy() {
 
 void RunEditTests();
 void RunWriterTests();
+void RunWemTests();
 
 void testCursorPath() {
     // The cursor runs on from a bar's last note to the next bar's first note,
@@ -688,6 +689,7 @@ int main() {
     testHighwayLookAhead();
     RunEditTests();
     RunWriterTests();
+    RunWemTests();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }
