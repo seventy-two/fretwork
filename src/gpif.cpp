@@ -514,7 +514,7 @@ private:
                 if (f & 8) n.accent = Accent::Normal;
             } else if (name == "AntiAccent") n.ghost = true;
             else if (name == "Trill") {
-                n.trillFret = toInt(text(c), -1);
+                trillPitch_[id] = toInt(text(c), -1);  // a pitch; made a fret once the string's known
                 n.trillSpeed = 16;
             } else if (name == "LeftFingering") n.leftFinger = finger(text(c));
             else if (name == "RightFingering") n.rightFinger = finger(text(c));
@@ -548,7 +548,22 @@ private:
                     else if (pn == "BendDestinationValue") bend.destValue = bendValue(p);
                     else if (pn == "BendDestinationOffset") bend.destOffset = bendOffset(p);
                     else if (pn == "HopoOrigin" && p.child("Enable")) n.hammerPullOrigin = true;
-                    else if (pn == "TransposedPitch" || (pn == "ConcertPitch" && n.spell == 0)) {
+                    else if (pn == "Midi") pitch_[id] = toInt(text(p.child("Number")), -1);
+                    else if (pn == "Octave") octave_[id] = toInt(text(p.child("Number")));
+                    else if (pn == "Tone") tone_[id] = toInt(text(p.child("Step")));
+                    if (pn == "ConcertPitch" && !pitch_.count(id)) {
+                        // A pitch without string or fret (keyboards, voices):
+                        // step, accidental and octave.
+                        auto pt = p.child("Pitch");
+                        std::string step = text(pt.child("Step")), acc = text(pt.child("Accidental"));
+                        static const int steps[7] = {9, 11, 0, 2, 4, 5, 7};  // A B C D E F G
+                        if (!step.empty() && step[0] >= 'A' && step[0] <= 'G') {
+                            int semis = steps[step[0] - 'A'] + (acc == "#" ? 1 : acc == "x" ? 2 : acc == "b" ? -1 : acc == "bb" ? -2 : 0);
+                            int oct = toInt(text(pt.child("Octave")), -100);
+                            if (oct > -100) concert_[id] = oct * 12 + semis;
+                        }
+                    }
+                    if (pn == "TransposedPitch" || (pn == "ConcertPitch" && n.spell == 0)) {
                         std::string a = text(p.child("Pitch").child("Accidental"));
                         n.spell = a == "#" || a == "x" ? 1 : a == "b" || a == "bb" ? -1 : 0;
                     } else if (pn == "Slide") {
@@ -652,6 +667,19 @@ private:
         }
         for (auto& t : s_.tracks)
             for (size_t si = 0; si < t.staves.size(); si++) fingerPitched(t.staves[si], si);
+        // Trills name the pitch trilled to: as a fret on the note's string.
+        if (!trillPitch_.empty())
+            for (auto& t : s_.tracks)
+                for (auto& st : t.staves)
+                    for (auto& b : st.bars)
+                        for (auto& v : b.voices)
+                            for (auto& beat : v.beats)
+                                for (auto& n : beat.notes) {
+                                    auto tp = trillPitch_.find(n.srcId);
+                                    if (tp == trillPitch_.end() || tp->second < 0 || st.percussion || n.string < 1) continue;
+                                    int fret = tp->second - st.capo - st.StringPitch(n.string);
+                                    n.trillFret = fret >= 0 && fret <= 40 ? fret : -1;
+                                }
         for (auto& [bar, list] : tempos_)
             if (bar >= 0 && bar < int(s_.masterBars.size()))
                 for (auto& tc : list) s_.masterBars[size_t(bar)].tempos.push_back(tc);
@@ -702,6 +730,7 @@ private:
         auto o = octave_.find(noteId);
         auto t = tone_.find(noteId);
         if (o != octave_.end() && t != tone_.end()) return o->second * 12 + t->second;
+        if (auto c = concert_.find(noteId); c != concert_.end()) return c->second;
         return -1;
     }
 
@@ -797,7 +826,7 @@ private:
     std::unordered_map<std::string, Rhythm> rhythmById_;
     std::unordered_map<std::string, Note> noteById_;
     std::unordered_map<std::string, bool> tapped_;
-    std::unordered_map<std::string, int> pitch_, octave_, tone_;
+    std::unordered_map<std::string, int> pitch_, octave_, tone_, concert_, trillPitch_;
     std::map<int, std::vector<TempoChange>> tempos_;
 };
 
