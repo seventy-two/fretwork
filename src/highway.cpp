@@ -44,7 +44,8 @@ void add(std::string& s, const std::string& part) {
 
 // markReached links each note that's hammered, pulled or slid to with the
 // one it comes from on its string, and says so on it; palm mutes and
-// tremolo picking are named where they start, not on every note.
+// tremolo picking are named where they start, not on every note. A palm
+// mute also runs on from each muted note to the next on its string.
 void markReached(Highway& h) {
     std::vector<int> last(size_t(h.strings + 1), -1);
     for (size_t i = 0; i < h.gems.size(); i++) {
@@ -63,7 +64,15 @@ void markReached(Highway& h) {
         if (g.tap) g.mark = "T";
         bool carriesOn = prev && g.sec - prev->sec < 0.6;
         if (g.tremolo && !(carriesOn && prev->tremolo)) add(g.detail, "trem");
-        if (g.palmMute && !(carriesOn && prev->palmMute)) add(g.detail, "PM");
+        if (g.palmMute) {
+            g.muteEnd = g.endSec;
+            if (carriesOn && prev->palmMute) {
+                h.gems[size_t(pi)].muteEnd = g.sec;
+                h.gems[size_t(pi)].muteJoins = true;
+            } else {
+                add(g.detail, "P.M.");
+            }
+        }
         last[size_t(g.string)] = int(i);
     }
 }
@@ -406,6 +415,7 @@ Highway collect(const Score& score, const Sequence& seq, int track) {
                         gem.bar = play.bar;
                         gem.grace = true;
                         gem.dead = n.dead;
+                        gem.palmMute = n.palmMute;
                         gem.text = textOf(n);
                         last[n.string] = h.gems.size();
                         h.gems.push_back(gem);

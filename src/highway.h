@@ -28,11 +28,16 @@ struct Gem {
     // number and its changes stand out.
     bool repeat = false;
     int slideTo = 0;  // it slides on to the next note on its string: 1 picked again there, 2 not
+    // Palm muted: when the mute lets go of its string. That's the next
+    // note on the string if it's muted too and soon enough (muteJoins),
+    // so a muted run is one stretch; otherwise this note's own end.
+    double muteEnd = 0;
+    bool muteJoins = false;
     int from = -1;    // the gem on its string it's hammered, pulled or slid from (an index into gems)
     std::string text;    // what's written on it: 5, x, <12>, (5)
     std::string note;    // the same with the note's name for the fret: A, x, <E>, (F#)
     std::string mark;    // how it's reached, beside it: h, p, /, \, T
-    std::string detail;  // what's done with it, above it: ↑½, ~, PM, P.H., tr 7
+    std::string detail;  // what's done with it, above it: ↑½, ~, P.M., P.H., tr 7
 };
 
 // A line across the highway: a bar's start (with its number and any

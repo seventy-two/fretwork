@@ -414,9 +414,14 @@ void testHighwayRuns() {
     if (h.gems.size() == 13) {
         bool rep[13] = {false, true, true, true, false, true, false, true, false, true, false, false, false};
         for (int i = 0; i < 13; i++) CHECK_EQ(h.gems[size_t(i)].repeat, rep[i]);
-        CHECK_EQ(h.gems[0].detail, std::string("PM"));  // said once, where it starts
+        CHECK_EQ(h.gems[0].detail, std::string("P.M."));  // said once, where it starts
         CHECK(h.gems[1].detail.empty() && h.gems[1].palmMute);
         CHECK(h.gems[4].detail.empty() && !h.gems[4].palmMute);
+        // The mute is one stretch: each muted note runs on to the next, and
+        // the last lets go at its own end, where the open notes start.
+        for (size_t i = 0; i < 3; i++) CHECK(h.gems[i].muteJoins && h.gems[i].muteEnd == h.gems[i + 1].sec);
+        CHECK(!h.gems[3].muteJoins && h.gems[3].muteEnd == h.gems[3].endSec && h.gems[3].muteEnd <= h.gems[4].sec + 1e-9);
+        CHECK(!h.gems[4].muteJoins && h.gems[4].muteEnd == 0);
         // The slide is marked on the note it arrives at, which is picked again.
         CHECK(h.gems[9].mark.empty() && h.gems[9].slideTo == 1);
         CHECK_EQ(h.gems[10].mark, std::string("/"));
@@ -454,6 +459,44 @@ void testHighwayRuns() {
         CHECK_EQ(g.gems[2].mark, std::string("\\"));
         CHECK_EQ(g.gems[3].mark, std::string("p"));
         CHECK(g.gems[3].legato && g.gems[3].from == 2);
+    }
+
+    // A chugged riff at 120: the low string muted, an open chord between
+    // the chugs, then a rest. The mute holds its own string through the
+    // chord (which isn't muted), lets go at the rest, and is named again
+    // when it comes back.
+    std::vector<Beat> chug;
+    for (int i = 0; i < 4; i++) {
+        chug.push_back(hwBeat(1, 0, 8));
+        chug.back().notes[0].palmMute = i != 2;
+    }
+    Note fifth;  // the chord: the low string open and a fifth over it, ringing
+    fifth.string = 2;
+    fifth.fret = 2;
+    chug[2].notes.push_back(fifth);
+    Beat rest;
+    rest.duration = 2;
+    chug.push_back(rest);
+    std::vector<Beat> back{hwBeat(1, 0, 8), hwBeat(2, 2, 8), hwBeat(1, 3, 8), hwBeat(1, 3, 8)};
+    back[0].notes[0].palmMute = back[1].notes[0].palmMute = back[2].notes[0].palmMute = true;
+    Highway m = highwayOf({chug, back}, 120);
+    CHECK_EQ(m.gems.size(), size_t(9));
+    if (m.gems.size() == 9) {
+        // 0 1 | 2 3 (the chord) | 4 | rest | 5 6 7 8
+        CHECK(m.gems[0].palmMute && m.gems[0].muteJoins && m.gems[0].muteEnd == m.gems[1].sec);
+        CHECK(m.gems[1].palmMute && !m.gems[1].muteJoins && m.gems[1].muteEnd == m.gems[1].endSec);
+        CHECK(!m.gems[2].palmMute && !m.gems[3].palmMute && m.gems[2].muteEnd == 0 && m.gems[3].muteEnd == 0);
+        CHECK_EQ(m.gems[0].detail, std::string("P.M."));
+        CHECK_EQ(m.gems[4].detail, std::string("P.M."));  // muted again after the chord
+        CHECK(m.gems[4].palmMute && !m.gems[4].muteJoins);  // nothing for a second: it lets go
+        CHECK_EQ(m.gems[5].detail, std::string("P.M."));
+        // Each string has its own: the fifth's string is muted for one note,
+        // while the low string's mute runs under it to the next low note.
+        CHECK(m.gems[6].palmMute && !m.gems[6].muteJoins && m.gems[6].detail == "P.M.");
+        CHECK(m.gems[5].muteJoins && m.gems[5].muteEnd == m.gems[7].sec);
+        CHECK(!m.gems[7].muteJoins && !m.gems[8].palmMute);
+        // A muted note is never taken for the open one before it again.
+        CHECK(!m.gems[8].repeat);
     }
     CHECK_EQ(g.positions.size(), size_t(1));
     if (!g.positions.empty()) CHECK(g.positions[0].fret == 5 && g.positions[0].span == 4);
