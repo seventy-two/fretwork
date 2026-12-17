@@ -701,6 +701,94 @@ private:
             // Ties back to the note before.
             ties(placed, b, st, v, g, headW);
             if (!st.percussion) lyrics(r, t, b, placed, v);
+            if (!st.percussion && !tabRowFor(r)) techniques(r, b, placed, g, headW, v);
+        }
+    }
+
+    // tabRowFor says whether this staff's tab is shown under its notation.
+    bool tabRowFor(const Row& r) const {
+        for (const auto& o : sys_.rows)
+            if (o.track == r.track && o.staff == r.staff && o.kind == RowKind::Tab) return true;
+        return false;
+    }
+
+    // techniques draws what the tab would show, for notation on its own:
+    // slurs for hammer-ons, slide lines, bends, and a lane above the staff
+    // for vibrato, palm muting, let ring, harmonics and the like.
+    void techniques(const Row& r, const BarBox& b, const std::vector<Placed>& placed, float g, float headW, size_t v) {
+        const float k = k_;
+        const float effectsY = r.y + size::kEffectLane * k * 0.5f;
+        for (size_t i = 0; i < placed.size(); i++) {
+            const Placed& p = placed[i];
+            const Beat& beat = *p.beat;
+            if (beat.IsRest()) continue;
+            const bool playing = playingBeat(b.bar, beat);
+            const ImU32 col = playing ? st_.accent : st_.text;
+            for (const auto& h : p.heads) {
+                if (!h.note) continue;
+                const Note& n = *h.note;
+                // The next note on this string in the bar, for slurs and slides.
+                const Head* to = nullptr;
+                float tx = 0;
+                if (i + 1 < placed.size())
+                    for (const auto& h2 : placed[i + 1].heads)
+                        if (h2.note && h2.note->string == n.string) {
+                            to = &h2;
+                            tx = placed[i + 1].x;
+                        }
+                if (to && n.hammerPullOrigin) {
+                    float y = std::min(h.y, to->y) - g * 0.9f, x0 = p.x + 1 * k, x1 = tx - 1 * k;
+                    dl_->AddBezierCubic(at(x0, h.y - g * 0.6f), at(x0 + (x1 - x0) * 0.25f, y - g * 0.6f),
+                                        at(x1 - (x1 - x0) * 0.25f, y - g * 0.6f), at(x1, to->y - g * 0.6f), col, 1.1f * k, 16);
+                }
+                if (to && (n.slideOut == Slide::Shift || n.slideOut == Slide::Legato))
+                    dl_->AddLine(at(p.x + headW * 0.7f, h.y), at(tx - headW * 0.7f, to->y), col, 1.2f * k);
+                if (n.HasBend() && !n.tieDestination) {
+                    int peak = 0;
+                    for (const auto& bp : n.bend) peak = std::max(peak, bp.value);
+                    if (peak > 0) {
+                        std::string label = peak == 4 ? "full" : peak == 2 ? "\xC2\xBD" : peak == 1 ? "\xC2\xBC" : peak % 4 == 0 ? std::to_string(peak / 4) :
+                                            peak % 4 == 2 ? std::to_string(peak / 4) + "\xC2\xBD" : std::to_string(peak) + "/4";
+                        float ax = p.x + headW, ay = h.y - g * 0.4f;
+                        dl_->AddLine(at(ax, ay), at(ax + 5 * k, ay - g * 1.6f), col, 1.1f * k);
+                        text(st_.label, st_.labelSize * 0.9f, ax + 6 * k, ay - g * 2.3f, col, label);
+                    }
+                }
+            }
+            if (v != 0) continue;
+            // The lane above.
+            bool vib = beat.whammyVibrato, pm = false, lr = false, trill = false;
+            Harmonic harm = Harmonic::None;
+            for (const auto& n : beat.notes) {
+                vib |= n.vibrato;
+                pm |= n.palmMute;
+                lr |= n.letRing;
+                trill |= n.trillFret >= 0;
+                if (n.harmonic != Harmonic::None) harm = n.harmonic;
+            }
+            float bx = p.x, ex = bx;
+            if (vib) {
+                int on = b.OnsetAt(beat.start);
+                float w = std::max(14 * k, (on >= 0 ? b.onsetW[size_t(on)] : 20 * k) * 0.8f);
+                std::vector<ImVec2> pts;
+                for (float tt = 0; tt <= w; tt += 1.5f * k)
+                    pts.push_back(at(bx - 4 * k + tt, effectsY + 2.2f * k * std::sin(tt / (5 * k) * 2 * kPi)));
+                dl_->AddPolyline(pts.data(), int(pts.size()), col, 0, 1.3f * k);
+            }
+            auto mark = [&](const char* s) {
+                text(st_.label, st_.labelSize, ex, effectsY, col, s);
+                ex += 14 * k;
+            };
+            if (beat.tap) mark("T");
+            if (trill) glyphAt(glyph::Trill, bx, effectsY + 2 * k, 5 * k, col, 1, true);
+            if (harm == Harmonic::Natural) mark("N.H.");
+            else if (harm == Harmonic::Artificial) mark("A.H.");
+            else if (harm == Harmonic::Pinch) mark("P.H.");
+            else if (harm == Harmonic::Tap) mark("T.H.");
+            else if (harm == Harmonic::Semi) mark("S.H.");
+            if (pm) mark("P.M.");
+            else if (lr) mark("l.r.");
+            if (!beat.whammy.empty()) mark("w/bar");
         }
     }
 
@@ -1014,6 +1102,19 @@ private:
                     dl_->AddTriangleFilled(at(ax, tip), at(ax - 3 * k, tip + d), at(ax + 3 * k, tip + d), st_.muted);
                 }
                 if (!beat.whammy.empty()) mark("w/bar");
+                // With no notation above, its articulations go here.
+                if (!standardAbove && !beat.IsRest()) {
+                    Accent acc = Accent::None;
+                    bool stacc = false;
+                    for (const auto& n : beat.notes) {
+                        if (n.accent > acc) acc = n.accent;
+                        stacc |= n.staccato;
+                    }
+                    if (acc == Accent::Normal) glyphAt(glyph::AccentAbove, ex + 3 * k, effectsY + 2 * k, 6 * k, col, 1, true), ex += 12 * k;
+                    if (acc == Accent::Heavy) glyphAt(glyph::MarcatoAbove, ex + 3 * k, effectsY + 2 * k, 6 * k, col, 1, true), ex += 12 * k;
+                    if (stacc) glyphAt(glyph::StaccatoAbove, ex + 2 * k, effectsY + 2 * k, 6 * k, col, 1, true), ex += 10 * k;
+                    if (beat.tremoloPicking) mark("tr.p.");
+                }
                 // Palm muting and let ring run on as dashes.
                 auto span = [&](bool on, float& start, bool nextOn, const char* label) {
                     if (on && start < 0) start = bx;
