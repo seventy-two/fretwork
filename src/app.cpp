@@ -738,6 +738,7 @@ void App::Frame() {
         savePromptRequested_ = false;
     }
     savePrompt();
+    goToBar();
     if (helpRequested_) {
         ImGui::OpenPopup("Keyboard");
         helpRequested_ = false;
@@ -1449,6 +1450,19 @@ void App::scoreView(ImVec2 size) {
     if (wantScrollY_ >= 0) {
         ImGui::SetScrollY(wantScrollY_);
         wantScrollY_ = -1;
+        glideY_ = -1;
+    }
+    // Following the playing line glides to the next line over a moment,
+    // so the eye can follow it; a jump of more than a screen or two snaps.
+    if (glideY_ >= 0) {
+        float cur = ImGui::GetScrollY(), target = std::min(glideY_, ImGui::GetScrollMaxY());
+        float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
+        if (std::fabs(target - cur) < 1 || std::fabs(target - cur) > 2.5f * ImGui::GetWindowHeight()) {
+            ImGui::SetScrollY(target);
+            glideY_ = -1;
+        } else {
+            ImGui::SetScrollY(cur + (target - cur) * std::min(1.0f, dt * 14));
+        }
     }
     if (wantScrollX_ >= 0) {
         ImGui::SetScrollX(wantScrollX_);
@@ -1557,11 +1571,25 @@ void App::scoreView(ImVec2 size) {
                 nextVisible = header + n.y + n.height <= scoreScrollY_ + scoreViewH_;
             }
             if (outOfView || (moved && (bottom > scoreScrollY_ + scoreViewH_ || !nextVisible)))
-                ImGui::SetScrollY(std::max(0.0f, top - std::min(scoreViewH_ * 0.12f, 40 * k)));
+                glideY_ = std::max(0.0f, top - std::min(scoreViewH_ * 0.12f, 40 * k));
+            // A line wider than the window (a dense bar zoomed in) scrolls
+            // along with the playing note.
+            if (layout_.width > scoreViewW_) {
+                const BarBox* bb = layout_.Box(bar);
+                if (bb) {
+                    const auto& mb = score_.masterBars[size_t(bar)];
+                    float x = bb->XAt(int(vs_.cursorTick) - mb.start, mb.Duration());
+                    if (x < scoreScrollX_ + 20 * k || x > scoreScrollX_ + scoreViewW_ - 60 * k)
+                        ImGui::SetScrollX(std::clamp(x - scoreViewW_ * 0.3f, 0.0f, ImGui::GetScrollMaxX()));
+                }
+            } else if (scoreScrollX_ > 0) {
+                ImGui::SetScrollX(0);
+            }
         }
     }
     if (ImGui::IsWindowHovered() && ImGui::GetIO().MouseWheel != 0 && !ImGui::GetIO().KeyCtrl) {
         lastUserScroll_ = now_;
+        glideY_ = -1;
         // One long line: the wheel scrolls along it.
         if (view_.horizontal && !ImGui::GetIO().KeyShift)
             ImGui::SetScrollX(std::clamp(ImGui::GetScrollX() - ImGui::GetIO().MouseWheel * 120 * k, 0.0f, ImGui::GetScrollMaxX()));
@@ -1791,6 +1819,40 @@ void App::mixer(ImVec2 size) {
 }
 
 // --- status bar ---
+
+void App::goToBar() {
+    if (goToRequested_) {
+        ImGui::OpenPopup("Go to bar");
+        goToRequested_ = false;
+        int now = std::clamp(loaded_ && !seq_.plays.empty() ? seq_.plays[size_t(std::max(0, seq_.PlayAt(player_.Position())))].bar + 1 : 1, 1,
+                                std::max(1, score_.Bars()));
+        std::snprintf(goToText_, sizeof goToText_, "%d", now);
+        goToFocus_ = true;
+    }
+    const float k = scale_;
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16 * k, 14 * k));
+    if (ImGui::BeginPopupModal("Go to bar", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
+        ImGui::TextDisabled("Go to bar (1\xE2\x80\x93%d)", score_.Bars());
+        ImGui::SetNextItemWidth(160 * k);
+        if (goToFocus_) {
+            ImGui::SetKeyboardFocusHere();
+            goToFocus_ = false;
+        }
+        bool enter = ImGui::InputText("##bar", goToText_, sizeof goToText_,
+                                      ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+        if (enter && loaded_ && goToText_[0]) {
+            int bar = std::clamp(std::atoi(goToText_), 1, score_.Bars()) - 1;
+            seekTick(score_.masterBars[size_t(bar)].start);
+            ensureVisible(bar, true);
+            lastUserScroll_ = -10;
+            ImGui::CloseCurrentPopup();
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar();
+}
 
 void App::overview() {
     const Palette& p = PaletteOf(state_.theme);
@@ -2146,7 +2208,10 @@ void App::helpSheet() {
                              {"Ctrl+L, F9", "loop on / off"},
                              {"Esc", "drop the selection"},
                              {"M, C", "metronome, count in"},
-                             {"\xE2\x86\x90 \xE2\x86\x92", "a bar back / on"}}},
+                             {"\xE2\x86\x90 \xE2\x86\x92", "a bar back / on"},
+                             {"Alt+\xE2\x86\x90 \xE2\x86\x92", "move the loop back / on by its length"},
+                             {"[ ]", "slower / faster (5%)"},
+                             {"Ctrl+G", "go to a bar"}}},
                 {"View", {{"Tab, Shift+Tab", "next / previous track"},
                           {"F3", "all tracks / one track"},
                           {"V", "pages / one long line"},
@@ -2251,6 +2316,28 @@ void App::keys() {
         applyRange();
     }
     if (pressed(ImGuiKey_Space)) togglePlay();
+    if (ctrl && pressed(ImGuiKey_G)) goToRequested_ = true;
+    // Speed in steps of 5%.
+    if (!ctrl && !alt && (pressed(ImGuiKey_LeftBracket, true) || pressed(ImGuiKey_RightBracket, true))) {
+        double d = pressed(ImGuiKey_RightBracket, true) ? 0.05 : -0.05;
+        speed_ = std::clamp(std::round((speed_ + d) * 20) / 20, 0.25, 1.5);
+        player_.SetSpeed(speed_);
+        message("Speed " + std::to_string(int(std::lround(speed_ * 100))) + "%");
+    }
+    // The loop moves on or back by its own length, for practising a run a
+    // few bars at a time.
+    if (!ctrl && alt && !editMode_ && vs_.hasSelection && (pressed(ImGuiKey_LeftArrow, true) || pressed(ImGuiKey_RightArrow, true))) {
+        int dir = pressed(ImGuiKey_RightArrow, true) ? 1 : -1;
+        int a = barOfTick(vs_.selFrom), z = barOfTick(std::max(vs_.selFrom, vs_.selTo - 1));
+        int n = z - a + 1;
+        int na = std::clamp(a + dir * n, 0, std::max(0, score_.Bars() - n));
+        const auto& mbs = score_.masterBars;
+        setSelection(mbs[size_t(na)].start, mbs[size_t(na + n - 1)].start + mbs[size_t(na + n - 1)].Duration());
+        player_.Seek(selectionStart());
+        ensureVisible(na, false);
+        lastUserScroll_ = -10;
+        return;
+    }
     if (pressed(ImGuiKey_Home) && !ctrl) {
         player_.Seek(selectionStart());
         if (!vs_.hasSelection) wantScrollY_ = 0;

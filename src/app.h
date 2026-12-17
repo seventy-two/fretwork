@@ -88,6 +88,8 @@ private:
     // its sections named, what's on screen and what's playing marked; a
     // click or drag there jumps to that bar.
     void overview();
+    // goToBar is the Ctrl+G box: a bar number, Enter jumps there.
+    void goToBar();
     double smoothPosition();
     void scoreView(ImVec2 size);
     void scoreHeader(ImDrawList* dl, ImVec2 origin, float width);
@@ -200,7 +202,8 @@ private:
     // The cursor's position, run on smoothly between the audio thread's
     // updates (which come a buffer at a time).
     double shownPos_ = 0, shownAt_ = 0;
-    int overviewBar_ = -1;  // the bar a drag along the overview last jumped to
+    int overviewBar_ = -1;
+    float glideY_ = -1;  // where following is gliding the view to, or −1  // the bar a drag along the overview last jumped to
     bool dragging_ = false;
     int dragAnchor_ = 0;
     ImVec2 dragStart_{0, 0};
@@ -224,6 +227,8 @@ private:
     std::string afterPath_;
     bool savePromptRequested_ = false;
     bool helpRequested_ = false;
+    bool goToRequested_ = false, goToFocus_ = false;
+    char goToText_[8] = "1";
     int helpOpenedFrame_ = -1;
     int pageKey_ = 0;  // a screen on (1) or back (−1), to the end (2) or start (−2)
     std::string toast_;
