@@ -84,6 +84,10 @@ private:
     // --- the window's parts ---
     void titleBar();
     void toolbar();
+    // overview is the strip under the toolbar: the whole song bar by bar,
+    // its sections named, what's on screen and what's playing marked; a
+    // click or drag there jumps to that bar.
+    void overview();
     double smoothPosition();
     void scoreView(ImVec2 size);
     void scoreHeader(ImDrawList* dl, ImVec2 origin, float width);
@@ -196,6 +200,7 @@ private:
     // The cursor's position, run on smoothly between the audio thread's
     // updates (which come a buffer at a time).
     double shownPos_ = 0, shownAt_ = 0;
+    int overviewBar_ = -1;  // the bar a drag along the overview last jumped to
     bool dragging_ = false;
     int dragAnchor_ = 0;
     ImVec2 dragStart_{0, 0};

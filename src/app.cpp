@@ -700,6 +700,7 @@ void App::Frame() {
     ImGui::PopStyleVar(2);
     titleBar();
     toolbar();
+    if (loaded_ && score_.Bars() > 1) overview();
     float bodyH = ImGui::GetContentRegionAvail().y - kStatusH * scale_;
     float mixerW = state_.mixerOpen && loaded_ ? kMixerW * scale_ : 0;
     float avail = ImGui::GetContentRegionAvail().x;
@@ -1530,7 +1531,10 @@ void App::scoreView(ImVec2 size) {
     scoreMouse(scoreOrigin_, ImGui::IsWindowHovered());
 
     // Follow the cursor while playing.
-    if (player_.Playing() && vs_.cursorTick >= 0 && now_ - lastUserScroll_ > 2.5) {
+    // While playing, the playing bar stays in view: scrolled away from, it's
+    // brought back as soon as the wheel or scroll bar stops.
+    const bool userScrolling = now_ - lastUserScroll_ < 0.8 || ImGui::IsMouseDragging(ImGuiMouseButton_Left);
+    if (player_.Playing() && vs_.cursorTick >= 0 && !userScrolling) {
         int bar = barOfTick(int(vs_.cursorTick));
         int si = layout_.SystemOf(bar);
         if (view_.horizontal) {
@@ -1541,16 +1545,18 @@ void App::scoreView(ImVec2 size) {
                 if (x < scoreScrollX_ + scoreViewW_ * 0.1f || x > scoreScrollX_ + scoreViewW_ * 0.7f)
                     ImGui::SetScrollX(std::max(0.0f, x - scoreViewW_ * 0.25f));
             }
-        } else if (si >= 0 && si != followSystem_) {
-            followSystem_ = si;
+        } else if (si >= 0) {
             const System& sys = layout_.systems[size_t(si)];
             float top = header + sys.y, bottom = top + sys.height;
+            bool outOfView = top < scoreScrollY_ - 1 || std::min(bottom, top + scoreViewH_ * 0.8f) > scoreScrollY_ + scoreViewH_ + 1;
+            const bool moved = si != followSystem_;
+            followSystem_ = si;
             bool nextVisible = true;
             if (si + 1 < int(layout_.systems.size())) {
                 const System& n = layout_.systems[size_t(si + 1)];
                 nextVisible = header + n.y + n.height <= scoreScrollY_ + scoreViewH_;
             }
-            if (top < scoreScrollY_ || bottom > scoreScrollY_ + scoreViewH_ || !nextVisible)
+            if (outOfView || (moved && (bottom > scoreScrollY_ + scoreViewH_ || !nextVisible)))
                 ImGui::SetScrollY(std::max(0.0f, top - std::min(scoreViewH_ * 0.12f, 40 * k)));
         }
     }
@@ -1785,6 +1791,113 @@ void App::mixer(ImVec2 size) {
 }
 
 // --- status bar ---
+
+void App::overview() {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_, h = 30 * k;
+    ImVec2 o = ImGui::GetCursorScreenPos();
+    const float w = ImGui::GetContentRegionAvail().x;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(o, ImVec2(o.x + w, o.y + h), U32(p.bg));
+    const int bars = score_.Bars();
+    const float x0 = o.x + 12 * k, x1 = o.x + w - 12 * k, bw = (x1 - x0) / float(bars);
+    const float top = o.y + 3 * k, bottom = o.y + h - 4 * k;
+    auto xOf = [&](double bar) { return x0 + float(bar) * bw; };
+
+    // Sections: alternate bands, a tick and the name where each starts.
+    std::vector<int> starts;
+    for (int b = 0; b < bars; b++)
+        if (score_.masterBars[size_t(b)].hasSection) starts.push_back(b);
+    for (size_t i = 0; i < starts.size(); i++) {
+        int a = starts[i], z = i + 1 < starts.size() ? starts[i + 1] : bars;
+        if (i % 2 == 1) dl->AddRectFilled(ImVec2(xOf(a), top), ImVec2(xOf(z), bottom), U32(p.frame, 0.7f));
+    }
+
+    // How busy each bar is in the shown track: a quiet sketch of the song.
+    const Track& t = score_.tracks[size_t(view_.tracks.empty() ? 0 : view_.tracks[0].track)];
+    std::vector<float> busy(size_t(bars), 0);
+    float most = 1e-6f;
+    for (int b = 0; b < bars && b < int(t.Main().bars.size()); b++) {
+        int notes = 0;
+        for (const auto& v : t.Main().bars[size_t(b)].voices)
+            for (const auto& bt : v.beats) notes += bt.IsRest() ? 0 : 1;
+        busy[size_t(b)] = float(notes) / std::max(1.0f, float(score_.masterBars[size_t(b)].Duration()) / kTicksPerQuarter);
+        most = std::max(most, busy[size_t(b)]);
+    }
+    const float barTop = top + 13 * k;
+    for (int b = 0; b < bars; b++) {
+        if (busy[size_t(b)] <= 0) continue;
+        float f = std::sqrt(busy[size_t(b)] / most);
+        float y = bottom - (bottom - barTop) * std::max(0.12f, f);
+        dl->AddRectFilled(ImVec2(xOf(b) + (bw > 3 * k ? 0.5f * k : 0), y), ImVec2(xOf(b + 1) - (bw > 3 * k ? 0.5f * k : 0), bottom), U32(p.muted, 0.45f));
+    }
+
+    // The selection, what's on screen, and what's playing.
+    if (vs_.hasSelection) {
+        double a = barOfTick(vs_.selFrom), z = barOfTick(std::max(vs_.selFrom, vs_.selTo - 1)) + 1;
+        dl->AddRectFilled(ImVec2(xOf(a), top), ImVec2(xOf(z), bottom), U32(p.accent, 0.22f));
+    }
+    if (!layout_.systems.empty()) {
+        int first = -1, last = -1;
+        float hh = headerHeight();
+        for (const auto& sys : layout_.systems) {
+            for (const auto& bb : sys.bars) {
+                bool on = view_.horizontal ? bb.x + bb.w > scoreScrollX_ && bb.x < scoreScrollX_ + scoreViewW_
+                                           : hh + sys.y + sys.height > scoreScrollY_ && hh + sys.y < scoreScrollY_ + scoreViewH_;
+                if (!on) continue;
+                if (first < 0) first = bb.bar;
+                last = bb.bar;
+            }
+        }
+        if (first >= 0) dl->AddRect(ImVec2(xOf(first), top), ImVec2(xOf(last + 1), bottom), U32(p.text, 0.45f), 0, 0, 1);
+    }
+    if (vs_.cursorTick >= 0) {
+        int b = barOfTick(int(vs_.cursorTick));
+        const auto& mb = score_.masterBars[size_t(b)];
+        float x = std::round(xOf(b + (vs_.cursorTick - mb.start) / std::max(1, mb.Duration())));
+        dl->AddRectFilled(ImVec2(x - 1, top - 1 * k), ImVec2(x + 1, bottom + 1 * k), U32(p.accent));
+    }
+    ImFont* f = ui_;
+    const float fs = 12 * k;
+    for (size_t i = 0; i < starts.size(); i++) {
+        int a = starts[i], z = i + 1 < starts.size() ? starts[i + 1] : bars;
+        const auto& mb = score_.masterBars[size_t(a)];
+        std::string name = mb.section.empty() ? mb.sectionLetter : mb.section;
+        dl->AddLine(ImVec2(xOf(a), top), ImVec2(xOf(a), bottom), U32(p.muted, 0.8f), 1);
+        float room = xOf(z) - xOf(a) - 5 * k;
+        if (room < 14 * k || name.empty()) continue;
+        ImVec4 clip(xOf(a) + 3 * k, top, xOf(a) + 3 * k + room, bottom);
+        dl->AddText(f, fs, ImVec2(xOf(a) + 4 * k, top), U32(p.text, 0.8f), name.c_str(), nullptr, 0, &clip);
+    }
+
+    // A click or drag jumps there; hovering names the bar and its section.
+    ImGui::SetCursorScreenPos(o);
+    ImGui::InvisibleButton("##overview", ImVec2(w, h));
+    if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
+        float mx = ImGui::GetIO().MousePos.x;
+        int bar = std::clamp(int((mx - x0) / bw), 0, bars - 1);
+        if (ImGui::IsItemActive() && (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::GetIO().MouseDelta.x != 0)) {
+            if (bar != overviewBar_ || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                overviewBar_ = bar;
+                seekTick(score_.masterBars[size_t(bar)].start);
+                ensureVisible(bar, true);
+                followSystem_ = -1;
+            }
+        }
+        std::string sec;
+        for (int a : starts)
+            if (a <= bar) {
+                const auto& mb = score_.masterBars[size_t(a)];
+                sec = mb.section.empty() ? mb.sectionLetter : mb.section;
+            }
+        dl->AddLine(ImVec2(xOf(bar + 0.5), top), ImVec2(xOf(bar + 0.5), bottom), U32(p.text, 0.6f), 1);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8 * k, 6 * k));
+        ImGui::SetTooltip("Bar %d%s%s", bar + 1, sec.empty() ? "" : "  \xC2\xB7  ", sec.c_str());
+        ImGui::PopStyleVar();
+    }
+    if (!ImGui::IsItemActive()) overviewBar_ = -1;
+    dl->AddLine(ImVec2(o.x, o.y + h - 1), ImVec2(o.x + w, o.y + h - 1), U32(p.border), 1);
+}
 
 void App::statusBar() {
     const Palette& p = PaletteOf(state_.theme);
