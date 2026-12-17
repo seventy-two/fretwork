@@ -255,6 +255,11 @@ private:
         t.channel = r_.I32() - 1;
         r_.I32();  // effect channel
         r_.Skip(4);
+        // A drum track without the flag: on MIDI's drum channel with no
+        // tuning to speak of.
+        if (t.channel == 9 && !st.percussion &&
+            std::all_of(st.tuning.begin(), st.tuning.end(), [](int p) { return p == 0; }))
+            st.percussion = true;
         if (t.port >= 0 && t.port < 4 && t.channel >= 0 && t.channel < 16) {
             const auto& c = channels_[t.port * 16 + t.channel];
             t.program = c.program;
