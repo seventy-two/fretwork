@@ -107,6 +107,12 @@ private:
     // highwayView draws the highway (H) in place of the score, for the
     // first stringed track shown.
     void highwayView(ImVec2 size);
+    // stringedTracks are the tracks the highway can show (not drums).
+    std::vector<int> stringedTracks() const;
+    // highwayTrack is the one it shows: the one picked on it, else the
+    // first stringed track shown in the score; -1 if none.
+    int highwayTrack() const;
+    void highwayTrackPicker(ImVec2 at, float right, int track);
     void setHighway(bool on);
     void scoreHeader(ImDrawList* dl, ImVec2 origin, float width);
     float headerHeight() const;
@@ -216,6 +222,7 @@ private:
     int seqStamp_ = 0;  // counts sequence rebuilds, for the highway
     Highway hw_;
     int hwTrack_ = -2, hwStamp_ = -1;
+    float hwStyleW_ = 0;  // the highway's style buttons' width, top right
     float hwLo_ = 0, hwHi_ = 7;  // the fretboard highway's frets, easing to…
     float hwWantLo_ = 0, hwWantHi_ = 0;  // …the ones the coming notes need
     double hwAhead_ = 0;  // how far ahead the highway shows, easing as notes thicken and thin

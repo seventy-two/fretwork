@@ -1433,14 +1433,18 @@ void App::toolbar() {
             label = std::to_string(view_.tracks.size()) + " tracks";
         }
         label += "##trk";
-        float w = ImGui::CalcTextSize(label.c_str(), nullptr, true).x + 28 * k;
+        // The highway picks its track on itself, top left.
+        bool trackMenu = !(loaded_ && view_.highway);
+        float w = trackMenu ? ImGui::CalcTextSize(label.c_str(), nullptr, true).x + 28 * k : 0;
         float views = 6;
         for (const char* nm : {"Tab", "Both", "Notation", "Highway"}) views += ImGui::CalcTextSize(nm).x / k + 20;
         group(w / k + views);
-        if (pill(label.c_str(), false, "Tracks shown (Tab / Shift+Tab: next / previous, F3: all)") && loaded_) ImGui::OpenPopup("tracks");
-        tracksPopup();
-        // Tab, both, or standard notation, for the stringed tracks shown.
-        ImGui::SameLine(0, 5 * k);
+        if (trackMenu) {
+            if (pill(label.c_str(), false, "Tracks shown (Tab / Shift+Tab: next / previous, F3: all)") && loaded_) ImGui::OpenPopup("tracks");
+            tracksPopup();
+            // Tab, both, or standard notation, for the stringed tracks shown.
+            ImGui::SameLine(0, 5 * k);
+        }
         int mode = -1;
         if (loaded_)
             for (const auto& v : view_.tracks) {
@@ -1934,21 +1938,93 @@ void App::setHighway(bool on) {
     }
 }
 
+std::vector<int> App::stringedTracks() const {
+    std::vector<int> out;
+    for (int t = 0; t < int(score_.tracks.size()); t++) {
+        const Track& tr = score_.tracks[size_t(t)];
+        if (!tr.Percussion() && !tr.staves.empty() && !tr.Main().tuning.empty()) out.push_back(t);
+    }
+    return out;
+}
+
+int App::highwayTrack() const {
+    auto st = stringedTracks();
+    if (std::find(st.begin(), st.end(), view_.highwayTrack) != st.end()) return view_.highwayTrack;
+    for (const auto& v : view_.tracks)
+        if (std::find(st.begin(), st.end(), v.track) != st.end()) return v.track;
+    return st.empty() ? -1 : st.front();
+}
+
+// highwayTrackPicker puts the highway's tracks top left, one button each
+// as the styles are top right; a list instead when they don't fit before
+// right. Picking one changes only the highway, not the score's tracks.
+void App::highwayTrackPicker(ImVec2 at, float right, int track) {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_;
+    auto st = stringedTracks();
+    if (st.empty() || track < 0) return;
+    auto nameOf = [&](int t) {
+        const Track& tr = score_.tracks[size_t(t)];
+        std::string n = tr.name.empty() ? "Track " + std::to_string(t + 1) : tr.name;
+        if (n.size() > 32) n = n.substr(0, 30) + "\xE2\x80\xA6";
+        return n;
+    };
+    std::vector<std::string> labels;
+    float tw = 0;
+    for (int t : st) {
+        labels.push_back(nameOf(t) + "##hwt" + std::to_string(t));
+        tw += ImGui::CalcTextSize(labels.back().c_str(), nullptr, true).x + 20 * k;
+    }
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    auto frame = [&](float w) {
+        ImVec2 a(at.x - 1, at.y - 1), b(at.x + w + 1, at.y + ImGui::GetFontSize() + 14 * k + 1);
+        dl->AddRectFilled(a, b, U32(p.paper, 0.75f));
+        dl->AddRectFilled(a, b, U32(p.frame, state_.theme == Theme::Light ? 0.7f : 0.45f));
+        dl->AddRect(a, b, U32(p.border, 0.8f), 0, 0, 1);
+    };
+    const char* tip = "The track on the highway (Tab / Shift+Tab: next / previous)";
+    if (st.size() == 1 || at.x + tw <= right) {
+        frame(tw);
+        ImGui::SetCursorScreenPos(at);
+        for (size_t i = 0; i < st.size(); i++) {
+            if (i) ImGui::SameLine(0, 0);
+            if (pill(labels[i].c_str(), st[i] == track, st.size() > 1 ? tip : nullptr)) view_.highwayTrack = st[i];
+        }
+        return;
+    }
+    // Too many to fit: the one shown, and a list.
+    std::string label = nameOf(track) + "      ##hwtl";
+    float w = ImGui::CalcTextSize(label.c_str(), nullptr, true).x + 20 * k;
+    frame(w);
+    ImGui::SetCursorScreenPos(at);
+    if (pill(label.c_str(), true, tip)) ImGui::OpenPopup("hwtracks");
+    ImVec2 c(at.x + w - 14 * k, at.y + (ImGui::GetFontSize() + 14 * k) / 2);
+    dl->AddTriangleFilled(ImVec2(c.x - 4 * k, c.y - 2 * k), ImVec2(c.x + 4 * k, c.y - 2 * k), ImVec2(c.x, c.y + 3 * k), U32(p.text, 0.8f));
+    ImGui::SetNextWindowPos(ImVec2(at.x - 1, at.y + ImGui::GetFontSize() + 18 * k), ImGuiCond_Appearing);
+    popupFade("hwtracks");
+    if (!ImGui::BeginPopup("hwtracks")) {
+        popupClosed("hwtracks");
+        return;
+    }
+    popupBegun("hwtracks");
+    for (int t : st) {
+        const Track& tr = score_.tracks[size_t(t)];
+        std::string row = nameOf(t) + "##hwr" + std::to_string(t);
+        if (ImGui::Selectable(row.c_str(), t == track, 0, ImVec2(220 * k, 0))) view_.highwayTrack = t;
+        ImGui::SameLine(230 * k);
+        ImGui::TextColored(p.muted, "%s", instrumentName(tr.program));
+    }
+    ImGui::EndPopup();
+    ImGui::PopStyleVar();
+}
+
 void App::highwayView(ImVec2 size) {
     const Palette& p = PaletteOf(state_.theme);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, U32(p.paper));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::BeginChild("highway", size, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoMove);
     ImGui::PopStyleVar();
-    // The first stringed track shown.
-    int track = -1;
-    for (const auto& v : view_.tracks) {
-        const Track& t = score_.tracks[size_t(v.track)];
-        if (!t.Percussion() && !t.staves.empty() && !t.Main().tuning.empty()) {
-            track = v.track;
-            break;
-        }
-    }
+    int track = highwayTrack();
     // A split eight-string's other half, joined on if wanted.
     bool named = false;
     int partner = PairTrack(score_, track, &named);
@@ -1985,10 +2061,6 @@ void App::highwayView(ImVec2 size) {
     if (!seq_.plays.empty()) {
         hwFirstBar_ = seq_.plays[size_t(std::max(0, seq_.PlayAt(pos)))].bar;
         hwLastBar_ = seq_.plays[size_t(std::max(0, seq_.PlayAt(std::min(seq_.length, pos + d.ahead))))].bar;
-    }
-    if (track >= 0) {
-        const Track& t = score_.tracks[size_t(track)];
-        d.title = t.name.empty() ? "Track " + std::to_string(track + 1) : t.name;
     }
     d.fret = scoreBold_;
     d.fretLarge = highwayFont_;
@@ -2037,6 +2109,7 @@ void App::highwayView(ImVec2 size) {
         float sw = 0;
         for (const char* nm : names) sw += ImGui::CalcTextSize(nm, nullptr, true).x + 20 * k;
         float w = sw + 8 * k + ImGui::CalcTextSize("View").x + 20 * k;
+        hwStyleW_ = w;
         ImVec2 pa(std::round(at.x + size.x - w - 14 * k), std::round(at.y + 10 * k));
         {
             // The three styles are one control, as the views on the toolbar are.
@@ -2109,6 +2182,8 @@ void App::highwayView(ImVec2 size) {
         }
     }
     chromeShadow(ImGui::GetWindowDrawList(), at, size);
+    highwayTrackPicker(ImVec2(std::round(at.x + 14 * scale_), std::round(at.y + 10 * scale_)),
+                       at.x + size.x - hwStyleW_ - 28 * scale_, track);
     ImGui::EndChild();
     ImGui::PopStyleColor();
 }
@@ -3204,7 +3279,18 @@ void App::keys() {
     }
     if (loaded_ && !ctrl && !alt && pressed(ImGuiKey_Tab)) {
         int n = int(score_.tracks.size());
-        if (view_.tracks.size() == 1) showOnly((view_.tracks[0].track + (shift ? n - 1 : 1)) % n);
+        if (view_.highway) {
+            // On the highway: the next track it can show.
+            auto st = stringedTracks();
+            auto it = std::find(st.begin(), st.end(), highwayTrack());
+            if (it != st.end() && st.size() > 1) {
+                int i = int(it - st.begin()), m = int(st.size());
+                view_.highwayTrack = st[size_t((i + (shift ? m - 1 : 1)) % m)];
+                message(score_.tracks[size_t(view_.highwayTrack)].name);
+            }
+        } else if (view_.tracks.size() == 1) {
+            showOnly((view_.tracks[0].track + (shift ? n - 1 : 1)) % n);
+        }
     }
     if (ctrl && (pressed(ImGuiKey_Equal, true) || pressed(ImGuiKey_KeypadAdd, true))) {
         state_.zoom = std::min(2.5f, state_.zoom * 1.1f);

@@ -18,6 +18,7 @@ struct FileState {
     bool horizontal = false;
     bool highway = false;  // the highway in place of the score
     int highwayPair = 0;   // joining a split eight-string's two tracks: 0 if they're named so, 1 yes, 2 no
+    int highwayTrack = -1; // the track on the highway; -1 for the first stringed track shown
     std::map<int, Mix> mix;  // by track
     double speed = 1;
     bool hasLoop = false;
