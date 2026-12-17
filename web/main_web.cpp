@@ -55,6 +55,13 @@ public:
     std::string ConfigDir() override { return "/data"; }
     std::vector<std::string> LibraryDirs() override { return {kTabs}; }
     std::string FontFile(bool bold) override { return bold ? "/fonts/DejaVuSans-Bold.ttf" : "/fonts/DejaVuSans.ttf"; }
+    const std::vector<uint8_t>& HighwayFont() override {
+        if (hf_.empty()) {
+            std::ifstream in("/fonts/ChakraPetch-Bold.ttf", std::ios::binary);
+            hf_.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        return hf_;
+    }
     const std::vector<uint8_t>& SoundFont() override {
         if (sf_.empty()) {
             std::ifstream in("/res/sonivox.sf2", std::ios::binary);
@@ -89,6 +96,7 @@ public:
     }
 
 private:
+    std::vector<uint8_t> hf_;
     std::vector<uint8_t> sf_;
 };
 

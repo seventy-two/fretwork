@@ -98,6 +98,9 @@ Section "Shredline"
   SetOutPath "$INSTDIR"
   ; A running Shredline holds its exe: File asks to retry until it's closed.
   File "/oname=shredline.exe" "${EXE}"
+  ; The licences of the fonts built into it.
+  File "/oname=bravura-OFL.txt" "..\res\bravura-OFL.txt"
+  File "/oname=chakrapetch-OFL.txt" "..\res\chakrapetch-OFL.txt"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateShortcut "$SMPROGRAMS\Shredline.lnk" "$INSTDIR\shredline.exe" "" "$INSTDIR\shredline.exe" 0 SW_SHOWNORMAL "" "Guitar Pro tab player"
@@ -130,6 +133,8 @@ Section "Uninstall"
   Delete "$INSTDIR\shredline.exe"
   Delete "$INSTDIR\shredline.exe.old"
   Delete "$INSTDIR\uninstall.exe"
+  Delete "$INSTDIR\bravura-OFL.txt"
+  Delete "$INSTDIR\chakrapetch-OFL.txt"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Shredline.lnk"
   !insertmacro Unassociate ".gp"

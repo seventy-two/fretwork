@@ -27,6 +27,14 @@ echo Building tests...
 cl %CXXFLAGS% /Fobuild\tests\ /Fe:build\tests.exe tests\tests.cpp tests\edit_tests.cpp tests\writer_tests.cpp src\scoreview.cpp %CORE% %LIBS% third_party\imgui\imgui*.cpp ole32.lib > build\tests.log 2>&1 || (type build\tests.log & exit /b 1)
 build\tests.exe || exit /b 1
 
+rem The highway's font (Chakra Petch Bold, SIL OFL 1.1), fetched, not kept in the repo.
+if not exist build\fonts mkdir build\fonts
+if not exist build\fonts\ChakraPetch-Bold.ttf (
+    curl.exe -sfL -o build\fonts\ChakraPetch-Bold.ttf.part https://raw.githubusercontent.com/google/fonts/ff5f6bca9517e1875f133deba6cc680c1212a936/ofl/chakrapetch/ChakraPetch-Bold.ttf || (echo Could not fetch the highway font. & exit /b 1)
+    certutil -hashfile build\fonts\ChakraPetch-Bold.ttf.part SHA256 | findstr /i /x "65fbf76d95651697275e19db4d717c0e95a789ddd3476478b05292104db278a0" >nul || (echo The highway font's checksum is wrong. & del build\fonts\ChakraPetch-Bold.ttf.part & exit /b 1)
+    move /y build\fonts\ChakraPetch-Bold.ttf.part build\fonts\ChakraPetch-Bold.ttf >nul
+)
+
 echo Building shredline.exe...
 rc /nologo /fo build\app.res src\app.rc || exit /b 1
 cl %CXXFLAGS% /Fobuild\obj\ /Fe:build\shredline.exe src\main_win.cpp src\app.cpp src\scoreview.cpp src\highwayview.cpp src\theme.cpp src\library.cpp src\state.cpp src\bravura_data.cpp %CORE% %LIBS% third_party\imgui\imgui*.cpp third_party\imgui\backends\imgui_impl_win32.cpp third_party\imgui\backends\imgui_impl_dx11.cpp build\app.res ^

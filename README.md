@@ -158,4 +158,8 @@ writes the demo song. `tools/icon.py` (Python with Pillow) draws the icon,
   see `third_party`).
 - [Bravura](https://github.com/steinbergmedia/bravura) music font (SIL OFL 1.1,
   `res/bravura-OFL.txt`).
+- [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) Bold for the
+  highway's fret numbers (SIL OFL 1.1, `res/chakrapetch-OFL.txt`). It isn't
+  in the repo: `make` and `build.bat` fetch it from a fixed Google Fonts
+  commit into `build/fonts` and check its checksum.
 - Sonivox General MIDI soundfont (Apache 2.0, `res/sonivox-LICENSE`).

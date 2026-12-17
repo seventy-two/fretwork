@@ -52,6 +52,7 @@ std::string exeDir() {
 
 class LinuxPlatform : public fw::Platform {
 public:
+    std::vector<uint8_t> hf_;
     bool mute = false;
 
     std::string ConfigDir() override {
@@ -75,9 +76,19 @@ public:
         }
         return {home() + "/Documents/guitar", home() + "/Downloads"};
     }
-    std::string HighwayFontFile() override {
-        const char* f = std::getenv("SHREDLINE_HWFONT");
-        return f ? f : "";
+    const std::vector<uint8_t>& HighwayFont() override {
+        if (hf_.empty()) {
+            std::vector<std::string> paths{exeDir() + "/fonts/ChakraPetch-Bold.ttf", exeDir() + "/../build/fonts/ChakraPetch-Bold.ttf",
+                                           exeDir() + "/build/fonts/ChakraPetch-Bold.ttf"};
+            if (const char* f = std::getenv("SHREDLINE_HWFONT")) paths.insert(paths.begin(), f);
+            for (const auto& p : paths) {
+                std::ifstream in(p, std::ios::binary);
+                if (!in) continue;
+                hf_.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+                if (!hf_.empty()) break;
+            }
+        }
+        return hf_;
     }
     std::string FontFile(bool bold) override {
         const char* f = bold ? "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" : "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";

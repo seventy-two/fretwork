@@ -21,7 +21,7 @@ APP := src/app.cpp src/scoreview.cpp src/highwayview.cpp src/theme.cpp src/libra
 obj = $(patsubst %.c,$(OUT)/%.o,$(patsubst %.cpp,$(OUT)/%.o,$(1)))
 CORE_O := $(call obj,$(CORE) $(CORE_X) $(CORE_C))
 
-all: build/shredline build/tests tools
+all: build/shredline build/tests tools build/fonts/ChakraPetch-Bold.ttf
 
 build/shredline: $(CORE_O) $(call obj,$(IMGUI) $(APP))
 	$(CXX) $(LDFLAGS) -o $@ $^ $(shell pkg-config --libs sdl3) $(LDLIBS)
@@ -57,6 +57,19 @@ $(OUT)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -Ithird_party -c $< -o $@
 
+# The highway's fret numbers: Chakra Petch Bold (SIL OFL 1.1, licence in
+# res/chakrapetch-OFL.txt), fetched rather than kept in the repo, from a
+# fixed Google Fonts commit and checked.
+HWFONT := build/fonts/ChakraPetch-Bold.ttf
+HWFONT_URL := https://raw.githubusercontent.com/google/fonts/ff5f6bca9517e1875f133deba6cc680c1212a936/ofl/chakrapetch/ChakraPetch-Bold.ttf
+HWFONT_SHA256 := 65fbf76d95651697275e19db4d717c0e95a789ddd3476478b05292104db278a0
+$(HWFONT):
+	@mkdir -p $(dir $@)
+	curl -sfL -o $@.part $(HWFONT_URL)
+	echo "$(HWFONT_SHA256)  $@.part" | sha256sum -c --quiet
+	mv $@.part $@
+fonts: $(HWFONT)
+
 # The browser build (Emscripten: source emsdk_env.sh first): build/web holds
 # index.html, shredline.js, .wasm and .data (soundfont, fonts, demo song),
 # ready to serve as they are. The fonts come from the system, not the repo.
@@ -77,10 +90,11 @@ WEB_LDFLAGS := $(EMFLAGS) -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_ME
 	--preload-file res/sonivox.sf2@/res/sonivox.sf2 \
 	--preload-file $(FONTS)/DejaVuSans.ttf@/fonts/DejaVuSans.ttf \
 	--preload-file $(FONTS)/DejaVuSans-Bold.ttf@/fonts/DejaVuSans-Bold.ttf \
+	--preload-file $(HWFONT)@/fonts/ChakraPetch-Bold.ttf \
 	--preload-file "build/demo.gp@/demo/Shredline Demo.gp"
 
 web: build/web/index.html
-build/web/index.html: $(call webobj,$(WEB_SRC) $(CORE_C)) web/shell.html build/demo.gp
+build/web/index.html: $(call webobj,$(WEB_SRC) $(CORE_C)) web/shell.html build/demo.gp $(HWFONT)
 	@mkdir -p build/web
 	$(EMXX) $(call webobj,$(WEB_SRC) $(CORE_C)) $(WEB_LDFLAGS) -o $@
 build/demo.gp: build/demo

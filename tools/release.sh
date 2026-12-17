@@ -15,7 +15,8 @@ rm -rf dist && mkdir -p dist
 # Windows.
 cp "$EXE" dist/shredline.exe
 makensis -V2 -DVERSION="$VERSION" -DEXE="$(pwd)/dist/shredline.exe" -DOUT="$(pwd)/dist/shredline-$VERSION-setup.exe" installer/shredline.nsi
-(cd dist && zip -q -9 "shredline-$VERSION-windows.zip" shredline.exe && rm shredline.exe)
+cp res/bravura-OFL.txt res/chakrapetch-OFL.txt dist/
+(cd dist && zip -q -9 "shredline-$VERSION-windows.zip" shredline.exe bravura-OFL.txt chakrapetch-OFL.txt && rm shredline.exe bravura-OFL.txt chakrapetch-OFL.txt)
 
 # Linux: linked to look beside itself for libSDL3.
 rm -f build/shredline
@@ -24,7 +25,8 @@ L=dist/shredline-$VERSION-linux-x86_64
 mkdir -p "$L"
 cp build/shredline "$L/" && strip "$L/shredline"
 cp -L "$(ldconfig -p | awk '/libSDL3\.so\.0 / {print $NF; exit}')" "$L/libSDL3.so.0"
-cp README.md "$L/"
+cp README.md res/bravura-OFL.txt res/chakrapetch-OFL.txt "$L/"
+mkdir -p "$L/fonts" && cp build/fonts/ChakraPetch-Bold.ttf "$L/fonts/"
 tar -C dist -czf "$L.tar.gz" "$(basename "$L")" && rm -rf "$L"
 rm -f build/shredline  # the next make relinks the ordinary build
 ls -la dist
