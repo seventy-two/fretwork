@@ -291,9 +291,18 @@ private:
                 dl_->AddLine(at(x0, y0), at(x1, y0), st_.text, 1.2f * k);
                 if (startsHere) {
                     dl_->AddLine(at(x0, y0), at(x0, y + lane / 2), st_.text, 1.2f * k);
+                    // "1.", "1. 2.", or a run as "1.–7.".
                     std::string label;
-                    for (int e = 0; e < 31; e++)
-                        if (mb.alternateEndings & (1 << e)) label += std::to_string(e + 1) + ".";
+                    for (int e = 0; e < 31; e++) {
+                        if (!(mb.alternateEndings & (1 << e))) continue;
+                        int f = e;
+                        while (f + 1 < 31 && (mb.alternateEndings & (1 << (f + 1)))) f++;
+                        if (!label.empty()) label += " ";
+                        label += std::to_string(e + 1) + ".";
+                        if (f >= e + 2) label += "\xE2\x80\x93" + std::to_string(f + 1) + ".";
+                        else if (f == e + 1) label += " " + std::to_string(f + 1) + ".";
+                        e = f;
+                    }
                     text(st_.label, st_.labelSize, x0 + 4 * k, y + 1 * k, st_.text, label, -1);
                 }
                 if (endsHere && mb.repeatCount > 0) dl_->AddLine(at(x1, y0), at(x1, y + lane / 2), st_.text, 1.2f * k);

@@ -63,16 +63,23 @@ std::string lowerExt(const std::string& path) {
     return e;
 }
 
-const char* noteName(int pitch) {
-    static const char* names[] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
-    return names[((pitch % 12) + 12) % 12];
-}
-
 std::string tuningText(const Staff& st) {
+    // One kind of accidental for the lot: sharps when the lowest string is
+    // a C#, F# or G# (drop tunings), else flats (Eb standard and the like).
+    static const char* sharps[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    static const char* flats[] = {"C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"};
+    bool sharp = false;
+    if (!st.tuning.empty()) {
+        int low = ((*std::min_element(st.tuning.begin(), st.tuning.end()) % 12) + 12) % 12;
+        sharp = low == 1 || low == 6 || low == 8;
+    }
     std::string out;
-    for (auto it = st.tuning.rbegin(); it != st.tuning.rend(); ++it) out += std::string(out.empty() ? "" : " ") + noteName(*it);
+    for (auto it = st.tuning.rbegin(); it != st.tuning.rend(); ++it)
+        out += std::string(out.empty() ? "" : " ") + (sharp ? sharps : flats)[((*it % 12) + 12) % 12];
     return out;
 }
+
+
 
 const char* instrumentName(int program) {
     static const char* names[] = {
@@ -630,6 +637,12 @@ float App::headerHeight() const {
     if (!score_.subtitle.empty()) h += 20 * k;
     if (!score_.artist.empty() || !score_.album.empty()) h += 22 * k;
     h += 26 * k;  // credits and tuning
+    if (loaded_ && !view_.tracks.empty()) {
+        std::string c, t;
+        bool two = false;
+        headerText(scoreViewW_, c, t, two);
+        if (two) h += 18 * k;
+    }
     return h + 10 * k;
 }
 
@@ -1368,22 +1381,35 @@ void App::scoreHeader(ImDrawList* dl, ImVec2 o, float width) {
     std::string by = score_.artist;
     if (!score_.album.empty()) by += (by.empty() ? "" : "  \xC2\xB7  ") + score_.album;
     centred(scoreFont_, 17 * k, by, U32(p.muted));
-    // Credits on the right, tuning on the left.
+    // Credits on the right, tuning on the left (credits under it when
+    // they'd meet).
     float ly = y + 4 * k;
-    std::string credits;
+    bool two = false;
+    std::string credits, tun;
+    headerText(width, credits, tun, two);
+    if (!tun.empty()) dl->AddText(scoreFont_, 13 * k, ImVec2(o.x + 16 * k, ly), U32(p.muted), tun.c_str());
+    if (!credits.empty()) {
+        ImVec2 ts = scoreFont_->CalcTextSizeA(13 * k, 1e9f, 0, credits.c_str());
+        float cy = two && !tun.empty() ? ly + 18 * k : ly;
+        dl->AddText(scoreFont_, 13 * k, ImVec2(std::max(o.x + 16 * k, o.x + width - ts.x - 16 * k), cy), U32(p.muted), credits.c_str());
+    }
+}
+
+void App::headerText(float width, std::string& credits, std::string& tun, bool& twoLines) const {
+    const float k = state_.zoom * scale_;
+    credits.clear();
+    tun.clear();
     if (!score_.music.empty()) credits = "Music by " + score_.music;
     if (!score_.words.empty() && score_.words != score_.music) credits += (credits.empty() ? "" : "   ") + std::string("Words by ") + score_.words;
     if (!score_.tab.empty()) credits += (credits.empty() ? "" : "   ") + std::string("Tab by ") + score_.tab;
-    if (!credits.empty()) {
-        ImVec2 ts = scoreFont_->CalcTextSizeA(13 * k, 1e9f, 0, credits.c_str());
-        dl->AddText(scoreFont_, 13 * k, ImVec2(o.x + width - ts.x - 16 * k, ly), U32(p.muted), credits.c_str());
-    }
     const Track& t = score_.tracks[size_t(view_.tracks[0].track)];
     if (!t.Percussion() && !t.Main().tuning.empty()) {
-        std::string tun = "Tuning: " + tuningText(t.Main());
+        tun = "Tuning: " + tuningText(t.Main());
         if (t.Main().capo > 0) tun += "    Capo fret " + std::to_string(t.Main().capo);
-        dl->AddText(scoreFont_, 13 * k, ImVec2(o.x + 16 * k, ly), U32(p.muted), tun.c_str());
     }
+    float cw = credits.empty() ? 0 : scoreFont_->CalcTextSizeA(13 * k, 1e9f, 0, credits.c_str()).x;
+    float tw = tun.empty() ? 0 : scoreFont_->CalcTextSizeA(13 * k, 1e9f, 0, tun.c_str()).x;
+    twoLines = cw > 0 && tw > 0 && cw + tw + 56 * k > width;
 }
 
 void App::scoreView(ImVec2 size) {
@@ -1897,11 +1923,16 @@ void App::savePrompt() {
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x / 2, vp->Pos.y + vp->Size.y / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18 * k, 16 * k));
-    if (!ImGui::BeginPopupModal("Save changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+    if (!ImGui::BeginPopupModal("Save changes?", nullptr,
+                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar)) {
         ImGui::PopStyleVar();
         return;
     }
     ImGui::PopStyleVar();
+    const Palette& pal = PaletteOf(state_.theme);
+    ImGui::PushFont(bold_);
+    ImGui::TextColored(pal.accent, "Save changes?");
+    ImGui::PopFont();
     ImGui::TextUnformatted("This tab has changes that aren't saved.");
     ImGui::TextDisabled("They'd be saved to %s", u8(fs::u8path(savePath()).filename()).c_str());
     ImGui::Spacing();
@@ -1916,7 +1947,13 @@ void App::savePrompt() {
             Open(afterPath_);
         }
     };
-    if (ImGui::Button("Save", ImVec2(110 * k, 0))) {
+    ImGui::PushStyleColor(ImGuiCol_Button, U32(pal.accent, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, U32(pal.accent));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, U32(pal.accent));
+    ImGui::PushStyleColor(ImGuiCol_Text, pal.accentText);
+    bool saveClicked = ImGui::Button("Save", ImVec2(110 * k, 0)) || ImGui::IsKeyPressed(ImGuiKey_Enter);
+    ImGui::PopStyleColor(4);
+    if (saveClicked) {
         ImGui::CloseCurrentPopup();
         if (save()) proceed();
     }
