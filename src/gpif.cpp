@@ -12,6 +12,7 @@
 
 #include "gp.h"
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
+#define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include "miniz/miniz.h"
 #include "pugixml/pugixml.hpp"
 
@@ -725,7 +726,11 @@ private:
         if (vit == voicesOfBar_.end()) return;
         const auto& chordNames = tracksById_[trackId].chordNames;
         for (auto& voiceId : vit->second) {
-            if (voiceId == "-1") continue;
+            // An empty slot keeps the voices after it in their places.
+            if (voiceId == "-1") {
+                bar.voices.emplace_back();
+                continue;
+            }
             Voice voice;
             auto bit = beatsOfVoice_.find(voiceId);
             if (bit != beatsOfVoice_.end()) {
@@ -763,6 +768,7 @@ private:
             }
             bar.voices.push_back(std::move(voice));
         }
+        while (!bar.voices.empty() && bar.voices.back().beats.empty()) bar.voices.pop_back();
     }
 
     Score s_;
