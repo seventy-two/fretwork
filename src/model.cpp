@@ -148,7 +148,7 @@ void Finish(Score& score) {
                         beat.start = at;
                         beat.ticks = beat.grace == Grace::None ? beat.NominalTicks() : 0;
                         at += beat.ticks;
-                        if (beat.tempo > 0 && t == 0 && si == 0) {
+                        if (beat.tempo > 0) {  // from any track, as alphaTab
                             auto& mb = score.masterBars[b];
                             double ratio = double(beat.start) / mb.Duration();
                             bool dup = false;
