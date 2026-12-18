@@ -434,6 +434,35 @@ void testSlideChain() {
     CHECK(lowest < -4);
 }
 
+void testSlideOffBeforeGrace() {
+    // At 60 bpm: a 12 tied on and slid off down, then a grace 10 before
+    // an 18 (Almost Easy, bar 8). The slide stops when the grace starts,
+    // so the grace and the 18 are played at their own pitch, not bent.
+    std::vector<MasterBar> mb{bar()};
+    mb[0].tempos.push_back({0, 60, {}});
+    Score s = scoreOf(mb);
+    std::vector<Beat> beats{hwBeat(1, 12, 4), hwBeat(1, 12, 4), hwBeat(1, 10, 32), hwBeat(1, 18, 2)};
+    beats[1].notes[0].tieDestination = true;
+    beats[1].notes[0].slideOut = Slide::OutDown;
+    beats[2].grace = Grace::BeforeBeat;
+    s.tracks[0].staves[0].bars[0].voices[0].beats = beats;
+    Finish(s);
+    Sequence q = BuildSequence(s);
+    double grace = -1, offTwelve = 0, bentAfter = 0;
+    int bent = 0;
+    for (const auto& e : q.events)
+        if (e.type == Event::On && grace < 0 && e.time > 1) grace = e.time;
+    for (const auto& e : q.events) {
+        if (e.type == Event::Wheel && e.wheel < 8192 - 100) bent++;
+        if (e.type == Event::Wheel && e.time >= grace) bentAfter = std::max(bentAfter, std::fabs(e.wheel - 8192.0));
+        if (e.type == Event::Off && e.time < grace + 1e-6) offTwelve = std::max(offTwelve, e.time);
+    }
+    CHECK(grace > 1.9 && grace < 2);
+    CHECK(bent > 3);  // it does slide off
+    CHECK(bentAfter < 1);
+    CHECK(offTwelve <= grace);
+}
+
 void testHighway() {
     // A repeated bar at 60 bpm: 5 hammered to 7, the 7 tied over a half.
     auto b = std::vector<MasterBar>{bar()};
@@ -983,6 +1012,7 @@ int main() {
     testTiedVibrato();
     testSlideIntoTie();
     testSlideChain();
+    testSlideOffBeforeGrace();
     testHighwayHand();
     testHighwayLookAhead();
     testPiano();

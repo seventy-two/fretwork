@@ -166,6 +166,26 @@ private:
         }
     }
 
+    // graceOn is when a grace note on `string` just before the beat at p
+    // sounds, in played ticks (the note before on that string must have
+    // let go by then), or -1 if there's none.
+    int graceOn(const Staff& st, size_t v, Pos p, int string) const {
+        const auto& bar = st.bars[size_t(q_.plays[size_t(p.play)].bar)];
+        if (v >= bar.voices.size()) return -1;
+        const auto& beats = bar.voices[v].beats;
+        int graces = 0;
+        for (size_t k = p.beat; k-- > 0 && beats[k].grace != Grace::None;) graces++;
+        const Beat& b = beats[p.beat];
+        const int on = tickOf(p.play, b.start, b.tupletNumerator != b.tupletDenominator);
+        for (int g = 0; g < graces; g++) {
+            const Beat& gb = beats[p.beat - size_t(graces - g)];
+            if (gb.grace != Grace::BeforeBeat) continue;
+            for (const auto& n : gb.notes)
+                if (n.string == string) return std::max(0, on - (graces - g) * kGraceTicks);
+        }
+        return -1;
+    }
+
     // tickOf is a written tick within a play's bar in played ticks,
     // swung if the bar asks.
     int tickOf(int play, int rel, bool straight) const {
@@ -347,6 +367,8 @@ private:
         const int key = st.percussion ? DrumKey(n.fret) : PitchOf(st, n);
         if (!st.percussion) centre(c, tOn);
         double extendTo = tOff;  // a legato slide carries the note on
+        Pos held = p;            // the last beat it sounds through
+        double cap = 1e18;       // when the next note on the string starts, if before the beat
         // Bends, whammy, slides and vibrato move this channel's pitch wheel:
         // each is a curve over time, summed and sent as one stream, so a
         // whammy dive with vibrato wobbles around the dive, not around zero.
@@ -469,6 +491,7 @@ private:
                     extendTo = std::max(extendTo, to);
                     if (vib && to - arrive > 0.15) wobbles.push_back({arrive + (own - arrive) * 0.2, to - 0.02, 0.3});
                     legatoTargets_.insert(target);
+                    held = lp;
                     // Does it slide on?
                     const Note* next = last->slideOut != Slide::None ? last : target;
                     g0 = next == last ? lastFrom : arrive, g1 = to;
@@ -485,6 +508,17 @@ private:
             }
             if (n.slideIn == Slide::IntoFromBelow || n.slideIn == Slide::IntoFromAbove)
                 curves.push_back({{tOn, n.slideIn == Slide::IntoFromBelow ? -3.0 : 3.0}, {tOn + std::min(0.08, len * 0.2), 0}});
+            // A grace note on this string before the next beat starts
+            // early: what's bent or slid here stops for it, or it (and the
+            // note after) would be played bent.
+            {
+                Pos r = held;
+                if (next(st, v, r)) {
+                    int g = graceOn(st, v, r, n.string);
+                    if (g >= 0) cap = std::max(tOn + 0.01, sec(g));
+                }
+                extendTo = std::min(extendTo, cap);
+            }
             // Too short a note for vibrato (but not one it slides on to).
             if (len <= 0.15)
                 wobbles.erase(std::remove_if(wobbles.begin(), wobbles.end(), [&](const Wobble& w) { return w.from < tOff; }),
@@ -501,7 +535,7 @@ private:
                         }
                     return ks.back().v;
                 };
-                const double end = std::max(tOn, extendTo - 0.005);
+                const double end = std::max(tOn, std::min(extendTo, cap) - 0.005);
                 double last = 1e9;
                 for (double t = tOn;; t = std::min(end, t + 0.012)) {
                     double val = 0;
@@ -524,7 +558,7 @@ private:
             int step = kTicksPerQuarter * 4 / n.trillSpeed;
             bool alt = false;
             for (int t = onTick; t < offTick; t += step, alt = !alt)
-                note(c, alt ? otherKey : key, vel, sec(t), sec(std::min(t + step, offTick)) - 0.002);
+                note(c, alt ? otherKey : key, vel, sec(t), std::min(sec(std::min(t + step, offTick)), cap) - 0.002);
             return;
         }
         if (extendTo > tOff && !beat.tremoloPicking) {
@@ -534,7 +568,7 @@ private:
         int step = beat.tremoloPicking ? kTicksPerQuarter * 4 / beat.tremoloPicking : dur;
         if (step <= 0) step = std::max(1, dur);
         for (int t = onTick; t < onTick + dur && t < endTick_; t += step)
-            note(c, key, vel, sec(t), std::min(sec(std::min(t + step, offTick)), tOff) - 0.002);
+            note(c, key, vel, sec(t), std::min({sec(std::min(t + step, offTick)), tOff, cap}) - 0.002);
     }
 
     // The metronome: a click a beat, the first of each bar higher.
