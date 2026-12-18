@@ -22,6 +22,15 @@ void App::setHighway(bool on) {
         editMode_ = false;
         pendingDigit_ = -1;
     } else if (loaded_ && !seq_.plays.empty()) {
+        // Back on the score on the highway's instrument: as well as the
+        // tracks shown before if it was one of them, or alone if not.
+        const int track = highwayTrack();
+        bool shown = false;
+        for (const auto& v : view_.tracks) shown |= v.track == track;
+        if (track >= 0 && !shown) {
+            defaultTracks(track);
+            layoutDirty_ = true;
+        }
         // Back on the score where the highway had got to.
         int play = std::max(0, seq_.PlayAt(player_.Position()));
         ensureVisible(seq_.plays[size_t(play)].bar, true);
