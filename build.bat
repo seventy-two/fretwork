@@ -23,6 +23,8 @@ if not exist build\lib\stb_vorbis.obj cl %CFLAGS% /c /Fobuild\lib\ third_party\m
 set LIBS=build\lib\miniz.obj build\lib\miniaudio.obj build\lib\stb_vorbis.obj build\lib\pugixml.obj
 
 set CORE=src\model.cpp src\gp.cpp src\gp345.cpp src\gpif.cpp src\gpwrite.cpp src\drumkit_data.cpp src\notation.cpp src\playorder.cpp src\sequence.cpp src\player.cpp src\backing.cpp src\edit.cpp src\layout.cpp src\highway.cpp src\piano.cpp src\drums.cpp src\psarc.cpp src\rocksmith.cpp src\wem.cpp src\midi.cpp src\fingering.cpp
+rem The app's own files: the Makefile's APP, less the Linux ones.
+set APP=src\app.cpp src\app_chrome.cpp src\app_dialogs.cpp src\app_highway.cpp src\app_keys.cpp src\app_mixer.cpp src\app_play.cpp src\app_score.cpp src\app_widgets.cpp src\scoreview.cpp src\highwayview.cpp src\pianoview.cpp src\drumview.cpp src\theme.cpp src\library.cpp src\state.cpp src\bravura_data.cpp
 
 echo Building tests...
 cl %CXXFLAGS% /Fobuild\tests\ /Fe:build\tests.exe tests\tests.cpp tests\edit_tests.cpp tests\writer_tests.cpp tests\rocksmith_tests.cpp tests\wem_tests.cpp tests\midi_tests.cpp tests\drum_tests.cpp tests\state_tests.cpp src\scoreview.cpp src\state.cpp src\theme.cpp %CORE% %LIBS% third_party\imgui\imgui*.cpp ole32.lib > build\tests.log 2>&1 || (type build\tests.log & exit /b 1)
@@ -46,7 +48,7 @@ if not exist build\wwise\packed_codebooks_aoTuV_603.bin (
 
 echo Building shredline.exe...
 rc /nologo /fo build\app.res src\app.rc || exit /b 1
-cl %CXXFLAGS% /Fobuild\obj\ /Fe:build\shredline.exe src\main_win.cpp src\app.cpp src\scoreview.cpp src\highwayview.cpp src\pianoview.cpp src\drumview.cpp src\theme.cpp src\library.cpp src\state.cpp src\bravura_data.cpp %CORE% %LIBS% third_party\imgui\imgui*.cpp third_party\imgui\backends\imgui_impl_win32.cpp third_party\imgui\backends\imgui_impl_dx11.cpp build\app.res ^
+cl %CXXFLAGS% /Fobuild\obj\ /Fe:build\shredline.exe src\main_win.cpp %APP% %CORE% %LIBS% third_party\imgui\imgui*.cpp third_party\imgui\backends\imgui_impl_win32.cpp third_party\imgui\backends\imgui_impl_dx11.cpp build\app.res ^
     /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib d3dcompiler.lib dwmapi.lib shell32.lib ole32.lib user32.lib gdi32.lib advapi32.lib comdlg32.lib > build\build.log 2>&1 || (type build\build.log & exit /b 1)
 findstr /i /c:"warning" build\build.log
 echo Built build\shredline.exe

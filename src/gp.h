@@ -25,8 +25,6 @@ Score ReadGp3To5(const std::vector<uint8_t>& data);
 Score ReadGpx(const std::vector<uint8_t>& data);
 Score ReadGp7(const std::vector<uint8_t>& data);
 Score ReadGpif(const std::string& xml);
-// GpifXml is the score.gpif inside a .gpx or .gp file.
-std::string GpifXml(const std::vector<uint8_t>& data);
 
 // ToUtf8 turns text from a file into UTF-8: kept if it's valid UTF-8
 // already, else read as Windows-1252 (or Windows-1251 for text that's

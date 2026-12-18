@@ -78,6 +78,12 @@ struct Highway {
 // NoteName is a pitch's name, sharp or flat as asked: C, F#, Bb.
 std::string NoteName(int pitch, bool flat);
 
+// FlatTuning says how a tuning's strings are named wherever they're named
+// (the toolbar, the highway, its View list), with one kind of accidental
+// for the lot: sharps (false) when the lowest string is a C#, F# or G#,
+// as in drop tunings, else flats (Eb standard and the like).
+bool FlatTuning(const std::vector<int>& tuning);
+
 // BuildHighway makes the gems of a track's first staff over a sequence's
 // plays. An empty highway for drum tracks. With a pair (from PairTrack),
 // the two tracks are one instrument with a string more.
@@ -163,6 +169,27 @@ bool FollowFrets(float needLo, float needHi, float& lo, float& hi);
 // so it holds steady through a run and its short gaps; in a loop
 // (loopB > loopA), no further than the loop.
 double LookAhead(const Highway& h, double now, double base, double loopA = 0, double loopB = 0);
+
+// Rounds is the times a highway view draws its notes at. In a loop, what
+// comes after the loop's end is its start again, so the notes in it are
+// drawn once for each time round that's in view: at their own time, and a
+// loop's length later for each round after (offsets; the first is 0).
+// With no loop there's the one round, of everything.
+struct Rounds {
+    std::vector<double> offsets{0};
+    bool loop = false;
+    double a = 0, b = 0;  // the loop, in song seconds
+    // Has says whether a time is in what's played: any is, with no loop.
+    bool Has(double sec) const { return !loop || (sec >= a - 1e-6 && sec < b - 1e-6); }
+};
+
+// kMaxRounds is the most times a loop is drawn in one view, however
+// short it is.
+constexpr int kMaxRounds = 16;
+
+// LoopRounds is the rounds for a view that shows `ahead` song seconds,
+// with the loop from a to b if `loop`.
+Rounds LoopRounds(bool loop, double a, double b, double ahead);
 
 // PositionAt is the hand position at a time (an index into positions),
 // -1 before the first.

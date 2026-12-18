@@ -3,7 +3,7 @@
 
 The mark is an S cut like a bolt: a bar running in from the right, a
 stroke down across, a bar running out to the left, both bars tapering to a
-point. The same outline is in App::drawMark (src/app.cpp) and in the
+point. The same outline is in App::drawMark (src/app_chrome.cpp) and in the
 favicon of web/shell.html; change all three together. Needs Pillow.
 """
 import io

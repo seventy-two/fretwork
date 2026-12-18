@@ -12,11 +12,6 @@ namespace fw {
 
 namespace {
 
-ImVec4 hexc(unsigned v) { return ImVec4(float((v >> 16) & 255) / 255, float((v >> 8) & 255) / 255, float(v & 255) / 255, 1); }
-ImVec4 mixc(ImVec4 a, ImVec4 b, float t) {
-    return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
-}
-const ImVec4 kWhiteC(1, 1, 1, 1), kBlackC(0, 0, 0, 1);
 
 // fadeRect fills a rectangle (rounded as asked) with one colour whose
 // strength runs from a0 at its top to a1 at its bottom.
@@ -52,31 +47,31 @@ struct BarLook {
 void noteBar(ImDrawList* dl, ImVec2 a, ImVec2 b, const BarLook& l, float k) {
     const float w = b.x - a.x, h = b.y - a.y;
     const float rad = std::min({std::clamp(w * 0.12f, 4 * k, 7 * k), w * 0.3f, h * 0.5f});
-    const ImVec4 fill = mixc(l.fill, kWhiteC, 0.2f * l.glow);
+    const ImVec4 fill = Mixed(l.fill, kWhite, 0.2f * l.glow);
     // A deeper, richer shade of its colour for the side away from the
     // light (as the highway's gems have at their feet).
     const float lum = 0.3f * fill.x + 0.59f * fill.y + 0.11f * fill.z;
-    ImVec4 deep = mixc(fill, ImVec4(fill.x * 1.25f - lum * 0.25f, fill.y * 1.25f - lum * 0.25f, fill.z * 1.25f - lum * 0.25f, 1), 0.6f);
-    deep = mixc(deep, kBlackC, 0.3f);
+    ImVec4 deep = Mixed(fill, ImVec4(fill.x * 1.25f - lum * 0.25f, fill.y * 1.25f - lum * 0.25f, fill.z * 1.25f - lum * 0.25f, 1), 0.6f);
+    deep = Mixed(deep, kBlack, 0.3f);
     if (h >= 5 * k) fx::Shadow(dl, ImVec2(a.x + 1, a.y + rad), ImVec2(b.x - 1, b.y - 1), 7 * k, l.light ? 0.12f : 0.36f);
     // Its light starts inside its rounded corners, so none are left dark.
     if (l.glow > 0 && !l.light) fx::Halo(dl, ImVec2(a.x + rad, a.y + rad), ImVec2(b.x - rad, b.y - rad), 10 * k + rad, U32(l.fill, 0.5f * l.glow));
     {
         const int from = dl->VtxBuffer.Size;
         dl->AddRectFilled(a, b, IM_COL32_WHITE, rad);
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, from, dl->VtxBuffer.Size, ImVec2(a.x, 0), ImVec2(b.x, 0), U32(mixc(fill, kWhiteC, 0.08f)),
-                                                      U32(mixc(fill, deep, l.light ? 0.3f : 0.4f)));
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, from, dl->VtxBuffer.Size, ImVec2(a.x, 0), ImVec2(b.x, 0), U32(Mixed(fill, kWhite, 0.08f)),
+                                                      U32(Mixed(fill, deep, l.light ? 0.3f : 0.4f)));
     }
     if (h < 6 * k) return;
     // Brighter towards the end that lands first.
     const float lead = std::min(h, 44 * k);
-    fadeRect(dl, ImVec2(a.x, b.y - lead), b, kWhiteC, 0, l.light ? 0.2f : 0.26f, rad, lead < h ? ImDrawFlags_RoundCornersBottom : 0);
+    fadeRect(dl, ImVec2(a.x, b.y - lead), b, kWhite, 0, l.light ? 0.2f : 0.26f, rad, lead < h ? ImDrawFlags_RoundCornersBottom : 0);
     // Its rim: a line of light on dark grounds, a firmer edge on a pale one.
-    const ImVec4 rim = l.light ? mixc(fill, kBlackC, 0.22f) : mixc(fill, kWhiteC, 0.45f);
+    const ImVec4 rim = l.light ? Mixed(fill, kBlack, 0.22f) : Mixed(fill, kWhite, 0.45f);
     dl->AddRect(ImVec2(a.x + 0.5f, a.y + 0.5f), ImVec2(b.x - 0.5f, b.y - 0.5f), U32(rim, l.light ? 0.7f : 0.6f), rad, 0, 1);
     // A bright lip along the leading edge, on all but the shortest.
     if (h >= 16 * k && w >= 7 * k)
-        dl->AddRectFilled(ImVec2(a.x + rad, b.y - 3.5f * k), ImVec2(b.x - rad, b.y - 2 * k), U32(mixc(fill, kWhiteC, 0.75f), 0.85f), 0.75f * k);
+        dl->AddRectFilled(ImVec2(a.x + rad, b.y - 3.5f * k), ImVec2(b.x - rad, b.y - 2 * k), U32(Mixed(fill, kWhite, 0.75f), 0.85f), 0.75f * k);
 }
 
 // What a key is made of: ivory or ebony, as a natural (a wide key with
@@ -88,10 +83,10 @@ struct KeyStuff {
     float edge = 0;      // how bright the light along the face's front edge is
     float bevel = 0;     // and down its left edge
 };
-const KeyStuff kIvory{hexc(0xF8F5EF), hexc(0xDFDAD0), hexc(0xB4AEA3), hexc(0x6A665F), 0.75f, 0.55f};
-const KeyStuff kEbony{hexc(0x393941), hexc(0x24242A), hexc(0x101013), hexc(0x9A9AA6), 0.13f, 0.07f};
-const KeyStuff kEbonySharp{hexc(0x24242A), hexc(0x3E3E47), hexc(0x0B0B0E), hexc(0x9A9AA6), 0.2f, 0.0f};
-const KeyStuff kIvorySharp{hexc(0xFBF8F2), hexc(0xE6E1D7), hexc(0xA39D92), hexc(0x6A665F), 0.9f, 0.0f};
+const KeyStuff kIvory{ColourOf(0xF8F5EF), ColourOf(0xDFDAD0), ColourOf(0xB4AEA3), ColourOf(0x6A665F), 0.75f, 0.55f};
+const KeyStuff kEbony{ColourOf(0x393941), ColourOf(0x24242A), ColourOf(0x101013), ColourOf(0x9A9AA6), 0.13f, 0.07f};
+const KeyStuff kEbonySharp{ColourOf(0x24242A), ColourOf(0x3E3E47), ColourOf(0x0B0B0E), ColourOf(0x9A9AA6), 0.2f, 0.0f};
+const KeyStuff kIvorySharp{ColourOf(0xFBF8F2), ColourOf(0xE6E1D7), ColourOf(0xA39D92), ColourOf(0x6A665F), 0.9f, 0.0f};
 
 // What a key is doing now.
 struct KeyLit {
@@ -104,8 +99,8 @@ struct KeyLit {
 
 ImVec4 HandColour(int hand, Theme theme) {
     if (int c = Chosen().hands[hand & 1]; c >= 0) return ColourOf(c);
-    if (theme == Theme::Light) return hand == 0 ? hexc(0x2FA35A) : hexc(0x2F78D6);
-    return hand == 0 ? hexc(0x4FD27D) : hexc(0x4A9BF0);
+    if (theme == Theme::Light) return hand == 0 ? ColourOf(0x2FA35A) : ColourOf(0x2F78D6);
+    return hand == 0 ? ColourOf(0x4FD27D) : ColourOf(0x4A9BF0);
 }
 
 namespace {
@@ -114,7 +109,7 @@ namespace {
 // ivory and ebony in every theme, so on the light theme they're lit
 // brighter than its notes, which are darkened to show on white.
 ImVec4 keyColour(int hand, Theme theme) {
-    return theme == Theme::Light ? mixc(HandColour(hand, Theme::Light), HandColour(hand, Theme::Dark), 0.7f) : HandColour(hand, theme);
+    return theme == Theme::Light ? Mixed(HandColour(hand, Theme::Light), HandColour(hand, Theme::Dark), 0.7f) : HandColour(hand, theme);
 }
 
 }  // namespace
@@ -145,23 +140,20 @@ void DrawPiano(ImDrawList* dl, ImVec2 pos, ImVec2 size, const PianoDraw& d) {
     auto yOf = [&](double t) { return hitY - float(t) * pps; };
 
     // Times to draw: a loop comes round again, as on the highway.
-    std::vector<double> offsets{0};
-    const bool loop = d.looping && d.selection && d.selB > d.selA + 0.05;
-    if (loop) {
-        double len = d.selB - d.selA;
-        for (int i = 1; i < 16 && i * len < d.ahead + len; i++) offsets.push_back(i * len);
-    }
-    auto inLoop = [&](double sec) { return !loop || (sec >= d.selA - 1e-6 && sec < d.selB - 1e-6); };
+    const Rounds rounds = RoundsOf(d);
+    const std::vector<double>& offsets = rounds.offsets;
+    const bool loop = rounds.loop;
+    auto inLoop = [&](double sec) { return rounds.Has(sec); };
 
     // The ground: a column for each key's notes to fall down, the sharps'
     // a shade apart (darker under black keys, paler under pale ones), a
     // line at each C and a fainter one at each F.
-    const ImVec4 ground = light ? mixc(pal.card, kBlackC, 0.03f) : mixc(pal.paper, kWhiteC, oled ? 0.035f : 0.03f);
+    const ImVec4 ground = light ? Mixed(pal.card, kBlack, 0.03f) : Mixed(pal.paper, kWhite, oled ? 0.035f : 0.03f);
     {
         fx::VGradient(dl, ImVec2(fx0, topY), ImVec2(fx1, hitY), U32(ground, 0), U32(ground));
         if (!oled) fx::Glow(dl, ImVec2((fx0 + fx1) / 2, hitY), (fx1 - fx0) * 0.45f, (hitY - topY) * 0.6f, U32(pal.accent, light ? 0.05f : 0.08f));
         const bool pale = d.inverse && !light;
-        const ImU32 lane = pale ? U32(kWhiteC, oled ? 0.04f : 0.03f) : U32(kBlackC, light ? 0.04f : 0.16f);
+        const ImU32 lane = pale ? U32(kWhite, oled ? 0.04f : 0.03f) : U32(kBlack, light ? 0.04f : 0.16f);
         for (int p = r.lo; p <= r.hi; p++) {
             const KeySpan& ks = keys.At(p);
             if (IsBlackKey(p)) {
@@ -205,7 +197,7 @@ void DrawPiano(ImDrawList* dl, ImVec2 pos, ImVec2 size, const PianoDraw& d) {
         }
 
     // The keyboard's shade on the ground just above it.
-    if (!oled) fx::VGradient(dl, ImVec2(fx0, hitY - 16 * k), ImVec2(fx1, hitY), U32(kBlackC, 0), U32(kBlackC, light ? 0.05f : 0.22f));
+    if (!oled) fx::VGradient(dl, ImVec2(fx0, hitY - 16 * k), ImVec2(fx1, hitY), U32(kBlack, 0), U32(kBlack, light ? 0.05f : 0.22f));
 
     // The notes on screen, and from them what each key is doing.
     std::vector<KeyLit> lit(128);
@@ -274,10 +266,10 @@ void DrawPiano(ImDrawList* dl, ImVec2 pos, ImVec2 size, const PianoDraw& d) {
             look.light = light;
             look.fill = HandColour(n.hand, d.theme);
             // Sharps a shade towards their keys' colour.
-            if (sharp) look.fill = d.inverse ? mixc(look.fill, kWhiteC, light ? 0.3f : 0.26f) : mixc(look.fill, kBlackC, light ? 0.18f : 0.28f);
+            if (sharp) look.fill = d.inverse ? Mixed(look.fill, kWhite, light ? 0.3f : 0.26f) : Mixed(look.fill, kBlack, light ? 0.18f : 0.28f);
             // Soft notes a little dimmer, loud ones a little brighter (mezzo-forte as it is).
             const float loud = std::clamp((n.velocity - 0.62f) / 0.38f, -1.0f, 1.0f);
-            look.fill = loud < 0 ? mixc(look.fill, ground, -loud * 0.3f) : mixc(look.fill, kWhiteC, loud * 0.1f);
+            look.fill = loud < 0 ? Mixed(look.fill, ground, -loud * 0.3f) : Mixed(look.fill, kWhite, loud * 0.1f);
             if (sounding) look.glow = 0.3f + 0.7f * std::exp(float(s.t0) * 6);
             noteBar(dl, a, b, look, k);
             // Its name at its leading edge, if asked for and it fits; it
@@ -288,7 +280,7 @@ void DrawPiano(ImDrawList* dl, ImVec2 pos, ImVec2 size, const PianoDraw& d) {
                 ImVec2 ts = nf->CalcTextSizeA(fs, 1e9f, 0, nm.c_str());
                 const float foot = std::min(b.y, hitY);
                 if (fs >= 10 * k && foot - a.y >= ts.y + 6 * k)
-                    dl->AddText(nf, fs, ImVec2(std::round((a.x + b.x - ts.x) / 2), std::round(foot - ts.y - 4 * k)), U32(hexc(0x0E1013), 0.88f), nm.c_str());
+                    dl->AddText(nf, fs, ImVec2(std::round((a.x + b.x - ts.x) / 2), std::round(foot - ts.y - 4 * k)), U32(ColourOf(0x0E1013), 0.88f), nm.c_str());
             }
         }
     // Sections named on their bar lines, over the notes so they can be read.
@@ -299,7 +291,7 @@ void DrawPiano(ImDrawList* dl, ImVec2 pos, ImVec2 size, const PianoDraw& d) {
             const float y = std::round(yOf(t)), fs = std::round(14 * k);
             ImVec2 at(std::round(fx0 + 10 * k), std::round(y - fs - 6 * k));
             ImVec2 ts = lf->CalcTextSizeA(fs, 1e9f, 0, l.section.c_str());
-            fx::HGradient(dl, ImVec2(fx0, at.y - 2 * k), ImVec2(at.x + ts.x + 26 * k, y), U32(mixc(ground, pal.accent, 0.22f), 0.92f), U32(mixc(ground, pal.accent, 0.22f), 0));
+            fx::HGradient(dl, ImVec2(fx0, at.y - 2 * k), ImVec2(at.x + ts.x + 26 * k, y), U32(Mixed(ground, pal.accent, 0.22f), 0.92f), U32(Mixed(ground, pal.accent, 0.22f), 0));
             dl->AddText(lf, fs, at, U32(pal.accent), l.section.c_str());
         }
     dl->PopClipRect();
@@ -317,14 +309,14 @@ void DrawPiano(ImDrawList* dl, ImVec2 pos, ImVec2 size, const PianoDraw& d) {
     {
         const ImVec2 a(fx0 - std::round(5 * k), hitY), b(fx1 + std::round(5 * k), kbBottom + std::round(5 * k));
         if (light) fx::Shadow(dl, a, b, 12 * k, ShadowOf(d.theme));
-        shadeRect(dl, a, b, light ? hexc(0x34343B) : hexc(0x17171B), light ? hexc(0x202025) : hexc(0x08080A), 3 * k, ImDrawFlags_RoundCornersBottom);
+        shadeRect(dl, a, b, light ? ColourOf(0x34343B) : ColourOf(0x17171B), light ? ColourOf(0x202025) : ColourOf(0x08080A), 3 * k, ImDrawFlags_RoundCornersBottom);
         // The felt, each sounding key's stretch of it lit in its hand's colour.
-        fx::VGradient(dl, ImVec2(fx0, hitY), ImVec2(fx1, kbTop), U32(mixc(pal.accent, kWhiteC, 0.25f)), U32(mixc(pal.accent, kBlackC, 0.3f)));
+        fx::VGradient(dl, ImVec2(fx0, hitY), ImVec2(fx1, kbTop), U32(Mixed(pal.accent, kWhite, 0.25f)), U32(Mixed(pal.accent, kBlack, 0.3f)));
         for (int p = r.lo; p <= r.hi; p++) {
             const KeyLit& kl = lit[size_t(p)];
             if (!kl.held) continue;
             const KeySpan& ks = keys.At(p);
-            dl->AddRectFilled(ImVec2(ks.x0, hitY), ImVec2(ks.x1, kbTop), U32(mixc(keyColour(kl.hand, d.theme), kWhiteC, 0.3f + 0.5f * kl.flash)));
+            dl->AddRectFilled(ImVec2(ks.x0, hitY), ImVec2(ks.x1, kbTop), U32(Mixed(keyColour(kl.hand, d.theme), kWhite, 0.3f + 0.5f * kl.flash)));
         }
     }
     // The naturals: a face, and below it the front, which a pressed key
@@ -343,23 +335,23 @@ void DrawPiano(ImDrawList* dl, ImVec2 pos, ImVec2 size, const PianoDraw& d) {
             const ImVec4 c = keyColour(kl.hand, d.theme);
             const float f = 0.74f + 0.2f * kl.flash;
             // Its colour strongest at the back, where the note comes in.
-            top = mixc(top, c, f);
-            bottom = mixc(bottom, c, f * 0.62f);
-            front = mixc(front, mixc(c, kBlackC, 0.35f), 0.8f);
+            top = Mixed(top, c, f);
+            bottom = Mixed(bottom, c, f * 0.62f);
+            front = Mixed(front, Mixed(c, kBlack, 0.35f), 0.8f);
         }
         if (gap > 0) dl->AddRectFilled(ImVec2(x1, kbTop), ImVec2(x1 + gap, kbBottom - rad), U32(nat.side, d.inverse ? 1.0f : 0.75f));
         dl->AddRectFilled(ImVec2(x0, faceB - 1), ImVec2(x1, kbBottom), U32(front), rad, ImDrawFlags_RoundCornersBottom);
         fx::VGradient(dl, ImVec2(x0, kbTop), ImVec2(x1, faceB), U32(top), U32(bottom));
         if (ww >= 9) {
             // Light along its left edge and the edge at its front.
-            dl->AddRectFilled(ImVec2(x0, kbTop), ImVec2(x0 + 1, faceB), U32(kWhiteC, nat.bevel * (kl.held ? 0.4f : 1.0f)));
-            dl->AddRectFilled(ImVec2(x0, faceB - 1), ImVec2(x1, faceB), U32(kWhiteC, nat.edge * (kl.held ? 0.5f : 1.0f)));
+            dl->AddRectFilled(ImVec2(x0, kbTop), ImVec2(x0 + 1, faceB), U32(kWhite, nat.bevel * (kl.held ? 0.4f : 1.0f)));
+            dl->AddRectFilled(ImVec2(x0, faceB - 1), ImVec2(x1, faceB), U32(kWhite, nat.edge * (kl.held ? 0.5f : 1.0f)));
         }
         if (kl.held) {
             // Sunk between its neighbours, which shade its sides.
             const float sw = std::min(4 * k, ww * 0.25f), sa = d.inverse ? 0.4f : 0.22f;
-            fx::HGradient(dl, ImVec2(x0, kbTop), ImVec2(x0 + sw, faceB), U32(kBlackC, sa), U32(kBlackC, 0));
-            fx::HGradient(dl, ImVec2(x1 - sw, kbTop), ImVec2(x1, faceB), U32(kBlackC, 0), U32(kBlackC, sa));
+            fx::HGradient(dl, ImVec2(x0, kbTop), ImVec2(x0 + sw, faceB), U32(kBlack, sa), U32(kBlack, 0));
+            fx::HGradient(dl, ImVec2(x1 - sw, kbTop), ImVec2(x1, faceB), U32(kBlack, 0), U32(kBlack, sa));
         }
         // Each C named, so you can find your place.
         if (p % 12 == 0 && ww >= 13 * k) {
@@ -367,7 +359,7 @@ void DrawPiano(ImDrawList* dl, ImVec2 pos, ImVec2 size, const PianoDraw& d) {
             std::snprintf(buf, sizeof buf, "C%d", p / 12 - 1);
             const float fs = std::round(std::min(12 * k, ww * 0.6f));
             ImVec2 ts = lf->CalcTextSizeA(fs, 1e9f, 0, buf);
-            ImVec4 tc = kl.held ? mixc(nat.text, d.inverse ? kWhiteC : kBlackC, 0.5f) : nat.text;
+            ImVec4 tc = kl.held ? Mixed(nat.text, d.inverse ? kWhite : kBlack, 0.5f) : nat.text;
             dl->AddText(lf, fs, ImVec2(std::round(x0 + (x1 - x0 - ts.x) / 2), std::round(faceB - ts.y - 4 * k)), U32(tc, 0.9f), buf);
         }
     }
@@ -380,14 +372,14 @@ void DrawPiano(ImDrawList* dl, ImVec2 pos, ImVec2 size, const PianoDraw& d) {
         const KeyLit& kl = lit[size_t(p)];
         const float w = ks.x1 - ks.x0;
         const ImVec2 a(ks.x0, kbTop), b(ks.x1, kbTop + sharpH);
-        fx::Halo(dl, ImVec2(a.x + 1, a.y), ImVec2(b.x - 1, b.y - 1), (kl.held ? 3 : 6) * k, U32(kBlackC, d.inverse ? 0.6f : 0.42f), ImVec4(0.45f, 0, 1, 1));
+        fx::Halo(dl, ImVec2(a.x + 1, a.y), ImVec2(b.x - 1, b.y - 1), (kl.held ? 3 : 6) * k, U32(kBlack, d.inverse ? 0.6f : 0.42f), ImVec4(0.45f, 0, 1, 1));
         ImVec4 top = shp.top, bottom = shp.bottom, side = shp.side;
         if (kl.held) {
-            const ImVec4 c = d.inverse ? keyColour(kl.hand, d.theme) : mixc(keyColour(kl.hand, d.theme), kBlackC, 0.22f);
+            const ImVec4 c = d.inverse ? keyColour(kl.hand, d.theme) : Mixed(keyColour(kl.hand, d.theme), kBlack, 0.22f);
             const float f = 0.74f + 0.2f * kl.flash;
-            top = mixc(top, c, f * 0.9f);
-            bottom = mixc(bottom, c, f);
-            side = mixc(side, mixc(c, kBlackC, 0.5f), 0.75f);
+            top = Mixed(top, c, f * 0.9f);
+            bottom = Mixed(bottom, c, f);
+            side = Mixed(side, Mixed(c, kBlack, 0.5f), 0.75f);
         }
         const float rad = std::min(2.5f * k, w * 0.2f);
         dl->AddRectFilled(a, b, U32(side), rad, ImDrawFlags_RoundCornersBottom);
@@ -396,10 +388,10 @@ void DrawPiano(ImDrawList* dl, ImVec2 pos, ImVec2 size, const PianoDraw& d) {
         const float slope = std::max(2.0f, std::round(sharpH * 0.075f) - (kl.held ? std::round(1.5f * k) : 0));
         const ImVec2 fa(a.x + in, a.y), fb(b.x - in, b.y - slope);
         shadeRect(dl, fa, fb, top, bottom, rad * 0.6f, ImDrawFlags_RoundCornersBottom);
-        if (w >= 8) dl->AddRectFilled(ImVec2(fa.x + 1, fb.y - 2), ImVec2(fb.x - 1, fb.y - 1), U32(kWhiteC, shp.edge * (kl.held ? 0.5f : 1.0f)));
+        if (w >= 8) dl->AddRectFilled(ImVec2(fa.x + 1, fb.y - 2), ImVec2(fb.x - 1, fb.y - 1), U32(kWhite, shp.edge * (kl.held ? 0.5f : 1.0f)));
     }
     // The shade the case casts down onto the keys.
-    fx::VGradient(dl, ImVec2(fx0, kbTop), ImVec2(fx1, kbTop + 8 * k), U32(kBlackC, 0.4f), U32(kBlackC, 0));
+    fx::VGradient(dl, ImVec2(fx0, kbTop), ImVec2(fx1, kbTop + 8 * k), U32(kBlack, 0.4f), U32(kBlack, 0));
     // A little light where a key has just been struck, in its hand's colour.
     if (!light)
         for (int p = r.lo; p <= r.hi; p++) {

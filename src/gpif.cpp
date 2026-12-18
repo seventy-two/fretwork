@@ -876,11 +876,6 @@ std::string gp7Xml(const std::vector<uint8_t>& data) {
 
 }  // namespace
 
-std::string GpifXml(const std::vector<uint8_t>& data) {
-    if (data.size() >= 4 && std::memcmp(data.data(), "PK\x03\x04", 4) == 0) return gp7Xml(data);
-    return gpxXml(data);
-}
-
 Score ReadGpx(const std::vector<uint8_t>& data) { return ReadGpif(gpxXml(data)); }
 
 Score ReadGp7(const std::vector<uint8_t>& data) { return ReadGpif(gp7Xml(data)); }

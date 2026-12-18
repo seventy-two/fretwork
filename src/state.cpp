@@ -77,19 +77,19 @@ State readState(const json& j) {
     State s;
     s.version = val(j, "version", 0);  // 0: written before settings had a version
     s.theme = ThemeFromName(val(j, "theme", std::string("dark")).c_str());
-    s.zoom = std::clamp(val(j, "zoom", 1.0f), 0.5f, 2.5f);
+    s.zoom = std::clamp(val(j, "zoom", 1.0f), kZoomMin, kZoomMax);
     s.metronome = val(j, "metronome", false);
     s.countIn = val(j, "countIn", false);
     s.mixerOpen = val(j, "mixerOpen", false);
-    s.highwayStyle = std::clamp(val(j, "highwayStyle", val(j, "fretboard", false) ? 1 : 0), 0, 2);
-    s.highwayAhead = std::clamp(val(j, "highwayAhead", 2.0f), 0.8f, 6.0f);
-    s.scrollSpeed = std::clamp(val(j, "scrollSpeed", 1.0f), 0.4f, 3.0f);
-    s.highwayDepth = std::clamp(val(j, "highwayDepth", 4.0f), 1.5f, 10.0f);
+    s.highwayStyle = HighwayStyle(std::clamp(val(j, "highwayStyle", val(j, "fretboard", false) ? 1 : 0), 0, kHighwayStyles - 1));
+    s.highwayAhead = std::clamp(val(j, "highwayAhead", 2.0f), kAheadMin, kAheadMax);
+    s.scrollSpeed = std::clamp(val(j, "scrollSpeed", 1.0f), kScrollSpeedMin, kScrollSpeedMax);
+    s.highwayDepth = std::clamp(val(j, "highwayDepth", 4.0f), kDepthMin, kDepthMax);
     s.highwayFlip = val(j, "highwayFlip", false);
     s.highwayNotes = val(j, "highwayNotes", false);
     s.drumsLeftHanded = val(j, "drumsLeftHanded", false);
     s.drumsSplitKick = val(j, "drumsSplitKick", false);
-    s.drumsWidth = std::clamp(val(j, "drumsWidth", 1.0f), 0.6f, 1.6f);
+    s.drumsWidth = std::clamp(val(j, "drumsWidth", 1.0f), kDrumsWidthMin, kDrumsWidthMax);
     if (j.contains("colours") && j["colours"].is_object())
         for (const auto& [key, v] : j["colours"].items())
             if (v.is_string()) s.colours[key] = v.get<std::string>();
@@ -133,16 +133,16 @@ State readState(const json& j) {
                     mix.solo = val(m, "s", false);
                     fs_.mix[std::atoi(k.c_str())] = mix;
                 }
-            fs_.speed = std::clamp(val(f, "speed", 1.0), 0.25, 1.5)  /* as the speed control allows */;
+            fs_.speed = std::clamp(val(f, "speed", 1.0), kSpeedMin, kSpeedMax);
             fs_.hasLoop = val(f, "hasLoop", false);
             fs_.loopFrom = val(f, "loopFrom", 0);
             fs_.loopTo = val(f, "loopTo", 0);
             fs_.looping = val(f, "looping", false);
-            fs_.transpose = std::clamp(val(f, "transpose", 0), -12, 12);
+            fs_.transpose = std::clamp(val(f, "transpose", 0), -kTransposeMax, kTransposeMax);
             fs_.ramp = val(f, "ramp", false);
-            fs_.rampStart = std::clamp(val(f, "rampStart", 0.6), 0.25, 1.5);
-            fs_.rampStep = std::clamp(val(f, "rampStep", 0.05), 0.01, 0.2);
-            fs_.rampTarget = std::clamp(val(f, "rampTarget", 1.0), 0.25, 1.5);
+            fs_.rampStart = std::clamp(val(f, "rampStart", 0.6), kSpeedMin, kSpeedMax);
+            fs_.rampStep = std::clamp(val(f, "rampStep", 0.05), kRampStepMin, kRampStepMax);
+            fs_.rampTarget = std::clamp(val(f, "rampTarget", 1.0), kSpeedMin, kSpeedMax);
             fs_.scroll = val(f, "scroll", 0.0f);
             fs_.savedAs = val(f, "savedAs", std::string());
             fs_.used = val(f, "used", 0LL);
@@ -162,7 +162,7 @@ void SaveState(const State& s, const std::string& path) {
     j["metronome"] = s.metronome;
     j["countIn"] = s.countIn;
     j["mixerOpen"] = s.mixerOpen;
-    j["highwayStyle"] = s.highwayStyle;
+    j["highwayStyle"] = int(s.highwayStyle);
     j["highwayAhead"] = s.highwayAhead;
     j["scrollSpeed"] = s.scrollSpeed;
     j["highwayDepth"] = s.highwayDepth;

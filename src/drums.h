@@ -24,7 +24,6 @@ enum class Piece : uint8_t { Kick, Snare, HiHat, Tom1, Tom2, Tom3, Tom4, Floor1,
 inline bool IsCymbal(Piece p) {
     return p == Piece::HiHat || p == Piece::Crash1 || p == Piece::Crash2 || p == Piece::Ride || p == Piece::China || p == Piece::Splash;
 }
-inline bool IsTom(Piece p) { return p >= Piece::Tom1 && p <= Piece::Floor2; }
 
 // How a piece is struck, where there's more than one way.
 enum class Strike : uint8_t {

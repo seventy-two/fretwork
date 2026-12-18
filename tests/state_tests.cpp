@@ -53,7 +53,7 @@ void testVersions() {
     // Before versions: version 0, and its old key still understood.
     const std::string old = writeTemp("old", R"({"fretboard":true,"theme":"oled"})");
     const State s = LoadState(old);
-    CHECK(s.version == 0 && s.highwayStyle == 1 && s.theme == Theme::Oled);
+    CHECK(s.version == 0 && s.highwayStyle == HighwayStyle::Fretboard && s.theme == Theme::Oled);
     fs::remove(old);
     // Saved, it's the current version, and reads back the same.
     State a;

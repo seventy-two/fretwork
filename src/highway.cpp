@@ -572,6 +572,18 @@ int PairTrack(const Score& score, int track, bool* named) {
     return pair;
 }
 
+Rounds LoopRounds(bool loop, double a, double b, double ahead) {
+    Rounds r;
+    r.loop = loop;
+    r.a = a;
+    r.b = b;
+    if (r.loop) {
+        double len = b - a;
+        for (int i = 1; i < kMaxRounds && i * len < ahead + len; i++) r.offsets.push_back(i * len);
+    }
+    return r;
+}
+
 // NoteName is a pitch's name, sharp or flat as asked: C, F#, Bb.
 std::string NoteName(int pitch, bool flat) {
     static const char* sharps[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -579,22 +591,26 @@ std::string NoteName(int pitch, bool flat) {
     return (flat ? flats : sharps)[((pitch % 12) + 12) % 12];
 }
 
+bool FlatTuning(const std::vector<int>& tuning) {
+    if (tuning.empty()) return true;
+    int low = ((*std::min_element(tuning.begin(), tuning.end()) % 12) + 12) % 12;
+    return !(low == 1 || low == 6 || low == 8);
+}
+
 namespace {
 
 // nameNotes gives each gem its note's name, wrapped as its fret is
 // (x, <12>, (5)), sharp or flat as its bar's key signature has it. With
-// no key signature they're spelt as the tuning is on the toolbar: flats
+// no key signature they're spelt as the tuning is (FlatTuning): flats
 // for Eb standard and the like, sharps for a C#, F# or G# drop tuning,
 // and sharps when every string is a natural (E standard, drop D).
 void nameNotes(const Score& score, Highway& h) {
-    bool tuningFlat = false;
-    if (!h.tuning.empty()) {
-        auto pc = [](int p) { return ((p % 12) + 12) % 12; };
-        bool accidental = false;
-        for (int p : h.tuning) accidental |= pc(p) == 1 || pc(p) == 3 || pc(p) == 6 || pc(p) == 8 || pc(p) == 10;
-        int low = pc(*std::min_element(h.tuning.begin(), h.tuning.end()));
-        tuningFlat = accidental && !(low == 1 || low == 6 || low == 8);
+    bool accidental = false;
+    for (int p : h.tuning) {
+        int pc = ((p % 12) + 12) % 12;
+        accidental |= pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
     }
+    const bool tuningFlat = accidental && FlatTuning(h.tuning);
     for (auto& g : h.gems) {
         if (g.text == "x" || g.string < 1 || g.string > int(h.tuning.size())) {
             g.note = g.text;

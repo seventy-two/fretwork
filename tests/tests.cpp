@@ -620,11 +620,37 @@ void testHighwayLookAhead() {
     CHECK(std::fabs(LookAhead(h, 4, 2, 2, 5.9) - 2) < 1e-6);  // looping the slow bars before the run
 }
 
+void testLoopRounds() {
+    // Not looping: one round, of everything.
+    Rounds r = LoopRounds(false, 10, 12, 5);
+    CHECK_EQ(r.offsets.size(), size_t(1));
+    CHECK(!r.loop && r.Has(3) && r.Has(30));
+    // A 2 s loop with 5 s in view: it comes round again at 2, 4 and 6 s on
+    // (the last only partly in view), and only what's in it is drawn.
+    r = LoopRounds(true, 10, 12, 5);
+    CHECK_EQ(r.offsets.size(), size_t(4));
+    CHECK_EQ(r.offsets[0], 0.0);
+    CHECK_EQ(r.offsets[1], 2.0);
+    CHECK_EQ(r.offsets[3], 6.0);
+    CHECK(r.loop && r.Has(10) && r.Has(11.9) && !r.Has(12) && !r.Has(9.9));
+    // A very short loop is drawn no more than kMaxRounds times.
+    r = LoopRounds(true, 1, 1.1, 9);
+    CHECK_EQ(r.offsets.size(), size_t(kMaxRounds));
+}
+
 void testNoteNames() {
     CHECK(NoteName(40, false) == "E");
     CHECK(NoteName(42, false) == "F#");
     CHECK(NoteName(46, true) == "Bb");
     CHECK(NoteName(-1, false) == "B");
+    // A tuning's strings are named with one kind of accidental: flats,
+    // unless the lowest string is a C#, F# or G#.
+    CHECK(FlatTuning({40, 45, 50, 55, 59, 64}));  // E standard: nothing to spell
+    CHECK(FlatTuning({39, 44, 49, 54, 58, 63}));  // Eb standard
+    CHECK(!FlatTuning({37, 44, 49, 54, 58, 63}));  // drop C#
+    CHECK(!FlatTuning({30, 35, 40, 45, 50, 54, 59}));  // a seven-string from F#
+    CHECK(FlatTuning({64, 59, 55, 50, 45, 39}));  // in any order
+    CHECK(FlatTuning({}));
 }
 
 void testEightString() {
@@ -826,6 +852,7 @@ int main() {
     testHighway();
     testEightString();
     testNoteNames();
+    testLoopRounds();
     testHighwayCamera();
     testHighwayRuns();
     testHighwayHand();
