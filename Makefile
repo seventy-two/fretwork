@@ -10,7 +10,7 @@ CFLAGS ?= -O2
 LDLIBS := -lpthread -ldl -lm
 
 CORE := src/model.cpp src/gp.cpp src/gp345.cpp src/gpif.cpp src/gpwrite.cpp src/drumkit_data.cpp src/notation.cpp \
-	src/playorder.cpp src/loops.cpp src/sequence.cpp src/player.cpp src/backing.cpp src/edit.cpp src/layout.cpp src/highway.cpp src/piano.cpp src/sing.cpp src/drums.cpp src/psarc.cpp src/rocksmith.cpp src/wem.cpp src/midi.cpp src/fingering.cpp src/sync.cpp
+	src/playorder.cpp src/loops.cpp src/sequence.cpp src/player.cpp src/backing.cpp src/edit.cpp src/layout.cpp src/highway.cpp src/piano.cpp src/sing.cpp src/drums.cpp src/psarc.cpp src/rocksmith.cpp src/sng.cpp src/wem.cpp src/midi.cpp src/fingering.cpp src/sync.cpp
 CORE_C := third_party/miniz/miniz.c src/miniaudio.c src/stb_vorbis.c
 CORE_X := third_party/pugixml/pugixml.cpp
 IMGUI := third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp \
