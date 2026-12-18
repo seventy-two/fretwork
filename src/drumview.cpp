@@ -814,7 +814,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
         if (lit > 0.01f) {
             // Soft at its sides: two halves, each fading outwards.
             float w = gemW * 0.3f;
-            ImU32 none = U32(col, 0), ct = U32(col, (light ? 0.3f : 0.22f) * lit), cb = U32(col, (light ? 0.4f : 0.32f) * lit);
+            ImU32 none = U32(col, 0), ct = U32(col, (light ? 0.22f : 0.15f) * lit), cb = U32(col, (light ? 0.32f : 0.25f) * lit);
             dl->AddRectFilledMultiColor(ImVec2(x - w, stripBottom), ImVec2(x, pl.c.y), none, ct, cb, none);
             dl->AddRectFilledMultiColor(ImVec2(x, stripBottom), ImVec2(x + w, pl.c.y), ct, none, none, cb);
         }
@@ -1045,7 +1045,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
         fx::Shade(dl, v, a.y, b.y, U32(plate), U32(mixc(plate, kBlackC, light ? 0.07f : 0.28f)));
         dl->AddRect(a, b, U32(pal.border, light ? 0.9f : 0.7f), 4 * k, 0, 1);
         dl->AddLine(ImVec2(a.x + 4 * k, a.y + 1), ImVec2(b.x - 4 * k, a.y + 1), U32(kWhiteC, light ? 0.8f : 0.07f), 1);
-        const float fs = std::clamp(p * 0.15f, 13 * k, 17 * k);  // bigger where the lanes are wide
+        const float fs = std::clamp(p * 0.17f, 13 * k, 18 * k);  // bigger where the lanes are wide
         auto name = [&](float cx, const std::string& s, ImVec4 col, float lit, float room) {
             ImVec2 ts = nf->CalcTextSizeA(fs, 1e9f, 0, s.c_str());
             if (ts.x > room) return;
