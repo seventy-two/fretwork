@@ -2142,6 +2142,7 @@ void App::pianoView(ImVec2 size, int track) {
     d.selB = b;
     d.looping = loop_;
     d.names = state_.highwayNotes;
+    d.inverse = state_.pianoInverse;
     d.label = ui_;
     d.number = highwaySmall_ ? highwaySmall_ : scoreBold_;
     d.k = k;
@@ -2167,7 +2168,7 @@ void App::pianoView(ImVec2 size, int track) {
         if (pill("Notes##pn", state_.highwayNotes, "Note names on the notes (N)")) state_.highwayNotes = !state_.highwayNotes;
         ImGui::SameLine(0, gap);
         const bool viewOpen = ImGui::IsPopupOpen("pnview");
-        if (pill("View    ##pv", viewOpen, "How far ahead")) ImGui::OpenPopup("pnview");
+        if (pill("View    ##pv", viewOpen, "How far ahead, key colours")) ImGui::OpenPopup("pnview");
         ImVec2 c(std::round(pa.x + w - 13 * k), std::round(pa.y + ph / 2));
         dl->AddTriangleFilled(ImVec2(c.x - 4 * k, c.y - 2 * k), ImVec2(c.x + 4 * k, c.y - 2 * k), ImVec2(c.x, c.y + 3 * k), U32(viewOpen ? p.accent : p.muted));
         ImGui::SetNextWindowPos(ImVec2(pa.x + w + 1, pa.y + ph + 5 * k), ImGuiCond_Appearing, ImVec2(1, 0));
@@ -2182,6 +2183,7 @@ void App::pianoView(ImVec2 size, int track) {
             ImGui::SameLine(0, 10 * k);
             ImGui::AlignTextToFramePadding();
             ImGui::Text("%.1f s", state_.highwayAhead);
+            check("Inverse key colours (dark keyboard)", &state_.pianoInverse);
             ImGui::PopStyleVar();
             ImGui::EndPopup();
             ImGui::PopStyleVar();

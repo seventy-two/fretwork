@@ -44,6 +44,7 @@ struct State {
     float highwayAhead = 2, scrollSpeed = 1, highwayDepth = 4;
     bool highwayFlip = false;
     bool highwayNotes = false;  // note names on the highway in place of frets
+    bool pianoInverse = false;  // the piano view's key colours swapped: dark naturals, light sharps
     int highwayStyle = 0;  // the highway's style: 0 a lane per string (Guitar Hero), 1 the frets (Rocksmith), 2 a scrolling staff
     float masterVolume = 0.9f;
     std::vector<std::string> recent;  // newest first

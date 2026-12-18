@@ -91,7 +91,9 @@ for next time, with your settings. Saving downloads the `.gp`.
 - **Piano** (on the highway, for a piano, organ or synth part): the notes
   fall onto a keyboard, as in Synthesia, each in its key's column and as
   long as it's held; the right hand green, the left blue; keys light as
-  they sound.
+  they sound. Chords are joined along their leading edge and soft notes
+  are a little dimmer. View has "Inverse key colours" for a dark
+  keyboard: dark naturals, light sharps.
 - **Playing**: follows repeats, endings and jumps; per-track volume, pan,
   mute and solo; speed (with an optional ramp that speeds up each time
   round a loop), transposition, metronome and count-in. Drag across the

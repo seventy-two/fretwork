@@ -17,7 +17,8 @@ struct PianoDraw {
     double ahead = 2.4;  // song seconds from the keyboard up to the top
     bool selection = false, looping = false;  // as HighwayDraw
     double selA = 0, selB = 0;
-    bool names = false;  // note names on the notes
+    bool names = false;    // note names on the notes
+    bool inverse = false;  // the keys' colours swapped: dark naturals, light sharps
     ImFont* label = nullptr;
     ImFont* number = nullptr;  // for note names on the notes
     float k = 1;
