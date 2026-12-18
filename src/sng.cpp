@@ -167,7 +167,14 @@ Sng ParseSng(const std::vector<uint8_t>& plain) {
     }
     // Lyrics, and when there are any the font they're drawn in.
     const size_t lyrics = r.count(60);
-    r.skip(lyrics * 60);
+    for (size_t i = 0; i < lyrics; i++) {
+        SngVocal v;
+        v.time = r.f32();
+        v.note = r.i32();
+        v.length = r.f32();
+        v.lyric = r.str(48);
+        s.vocals.push_back(v);
+    }
     if (lyrics > 0) {
         r.skipTable(32);   // symbol headers
         r.skipTable(144);  // textures
@@ -307,7 +314,14 @@ std::vector<uint8_t> MakeSng(const Sng& s, const std::array<uint8_t, 32>& key) {
         for (int v : c.slideUnpitchTo) w.i8(v);
         for (int v : c.vibrato) w.i16(v);
     }
-    w.u32(0);  // lyrics
+    w.u32(uint32_t(s.vocals.size()));
+    for (const auto& v : s.vocals) {
+        w.f32(v.time);
+        w.u32(uint32_t(v.note));
+        w.f32(v.length);
+        w.str(v.lyric, 48);
+    }
+    if (!s.vocals.empty()) w.u32(0), w.u32(0), w.u32(0);  // the font's tables, empty
     w.u32(uint32_t(s.iterations.size()));
     for (const auto& it : s.iterations) {
         w.u32(uint32_t(it.phrase));

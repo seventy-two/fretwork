@@ -25,11 +25,16 @@ struct RsNote {
     int slideTo = -1, slideUnpitchTo = -1, leftHand = -1;
     double bend = 0;  // the most it bends, in semitones
     std::vector<std::pair<double, double>> bends;  // (time, semitones)
+    // A vocal part's: the syllable sung (its fret is the MIDI pitch), and
+    // whether a line of the lyrics starts on it.
+    std::string lyric;
+    bool lineStart = false;
 };
 
 struct Arrangement {
     std::string name;
     bool bass = false;
+    bool vocal = false;  // the vocals: sung notes on one "string", fret the pitch
     int offsets[6] = {};
     int capo = 0;
     std::vector<RsNote> notes;
@@ -218,6 +223,8 @@ struct Onset {
     std::vector<RsNote> rs;
     std::vector<Note> notes;
     bool tremolo = false, tap = false, slap = false, pop = false;
+    std::string lyric;
+    bool lineStart = false;
 };
 
 }  // namespace
@@ -300,15 +307,22 @@ Track buildTrack(const Arrangement& a, const BeatMap& m, const std::vector<int>&
     tr.shortName = a.name.size() > 5 ? a.name.substr(0, 5) + "." : a.name;
     std::string lower = a.name;
     for (auto& c : lower) c = char(std::tolower(static_cast<unsigned char>(c)));
-    tr.program = a.bass ? 33 : lower.find("lead") != std::string::npos ? 30 : 29;
+    tr.program = a.vocal ? 53 : a.bass ? 33 : lower.find("lead") != std::string::npos ? 30 : 29;
     static const uint32_t colours[] = {0xEB5E5E, 0x5E9BEB, 0x5ECB7A, 0xF2994A, 0xB58CF8};
     tr.color = colours[index % 5];
     Staff st;
-    const int strings = a.bass ? 4 : 6;
+    const int strings = a.vocal ? 1 : a.bass ? 4 : 6;
     static const int guitar[6] = {40, 45, 50, 55, 59, 64}, bass[4] = {28, 33, 38, 43};
-    for (int s = strings - 1; s >= 0; s--) st.tuning.push_back((a.bass ? bass[s] : guitar[s]) + a.offsets[s]);
-    st.capo = a.capo;
-    st.transpose = -12;
+    if (a.vocal) {
+        // Sung: notation only, each note's pitch its fret on a string of 0.
+        st.tuning = {0};
+        st.showTab = false;
+        st.showStandard = true;
+    } else {
+        for (int s = strings - 1; s >= 0; s--) st.tuning.push_back((a.bass ? bass[s] : guitar[s]) + a.offsets[s]);
+        st.capo = a.capo;
+        st.transpose = -12;
+    }
 
     // Each beat's grid, from the onsets in it.
     std::map<int, std::vector<double>> inBeat;
@@ -344,6 +358,8 @@ Track buildTrack(const Arrangement& a, const BeatMap& m, const std::vector<int>&
             ons.back().tick = tick;
         }
         Onset& o = ons.back();
+        if (o.lyric.empty()) o.lyric = n.lyric;
+        o.lineStart |= n.lineStart;
         bool taken = false;
         for (auto& x : o.rs) taken |= x.string == n.string;
         if (taken) continue;
@@ -404,9 +420,16 @@ Track buildTrack(const Arrangement& a, const BeatMap& m, const std::vector<int>&
     // into the next bar is tied over.
     const int bars = int(barTick.size()) - 1;
     st.bars.resize(size_t(bars));
+    // Low singing reads in the bass clef, as a bass part does.
+    bool low = a.bass;
+    if (a.vocal && !a.notes.empty()) {
+        double sum = 0;
+        for (const auto& n : a.notes) sum += n.fret;
+        low = sum / double(a.notes.size()) < 55;
+    }
     for (auto& b : st.bars) {
         b.voices.emplace_back();
-        if (a.bass) b.clef = Clef::Bass;
+        if (low) b.clef = Clef::Bass;
     }
     auto put = [&](int from, int to, const Onset* o, bool tied) {
         while (from < to) {
@@ -435,6 +458,8 @@ Track buildTrack(const Arrangement& a, const BeatMap& m, const std::vector<int>&
                         }
                     }
                     if (!cont) {
+                        beat.lyric = o->lyric;
+                        beat.lyricLine = o->lineStart;
                         beat.tremoloPicking = o->tremolo ? 16 : 0;
                         beat.tap = o->tap;
                         beat.slap = o->slap;
@@ -656,9 +681,50 @@ std::string jsonString(const std::string& j, const std::string& key) {
     return out;
 }
 
-}  // namespace
+// vocalArrangement is a vocal part from its sung notes (time, length,
+// MIDI pitch, syllable). A syllable ends in "-" where its word goes on
+// (kept, as Guitar Pro's lyrics have it) and "+" where its line ends
+// (taken off, the next one marked as starting a line).
+Arrangement vocalArrangement(const std::vector<SngVocal>& vocals) {
+    Arrangement a;
+    a.name = "Vocals";
+    a.vocal = true;
+    bool line = true;
+    for (const auto& v : vocals) {
+        RsNote n;
+        n.time = v.time;
+        n.sustain = v.length;
+        n.fret = v.note >= 24 && v.note <= 108 ? v.note : 60;  // some leave the pitch out
+        std::string l = v.lyric;
+        const bool ends = !l.empty() && l.back() == '+';
+        while (!l.empty() && l.back() == '+') l.pop_back();
+        n.lyric = l;
+        n.lineStart = line;
+        line = ends;
+        a.notes.push_back(n);
+    }
+    std::stable_sort(a.notes.begin(), a.notes.end(), [](const RsNote& x, const RsNote& y) { return x.time < y.time; });
+    return a;
+}
 
-Score ReadRocksmithXml(const std::vector<std::string>& xml, const std::vector<std::string>& names) {
+// vocalsXml reads a vocal part's XML: <vocals><vocal time note length lyric/>…
+std::vector<SngVocal> vocalsXml(const std::string& xml) {
+    pugi::xml_document doc;
+    std::vector<SngVocal> out;
+    if (!doc.load_string(xml.c_str())) return out;
+    for (auto v : doc.child("vocals").children("vocal")) {
+        SngVocal s;
+        s.time = v.attribute("time").as_float();
+        s.length = v.attribute("length").as_float();
+        s.note = v.attribute("note").as_int(60);
+        s.lyric = v.attribute("lyric").as_string();
+        out.push_back(s);
+    }
+    return out;
+}
+
+// scoreFromXml is ReadRocksmithXml with a vocal part, if any, added last.
+Score scoreFromXml(const std::vector<std::string>& xml, const std::vector<std::string>& names, const std::vector<SngVocal>& vocals) {
     std::vector<pugi::xml_document> docs(xml.size());
     std::vector<Arrangement> arrs;
     for (size_t i = 0; i < xml.size(); i++) {
@@ -668,9 +734,16 @@ Score ReadRocksmithXml(const std::vector<std::string>& xml, const std::vector<st
         arrs.push_back(readArrangement(song, i < names.size() ? names[i] : std::string()));
     }
     if (arrs.empty()) throw FormatError("no Rocksmith arrangements");
+    if (!vocals.empty()) arrs.push_back(vocalArrangement(vocals));
     auto song = docs[0].child("song");
     return buildScore(arrs, readBeats(song), song.child_value("title"), song.child_value("artistName"), song.child_value("albumName"),
                       song.child_value("albumYear"));
+}
+
+}  // namespace
+
+Score ReadRocksmithXml(const std::vector<std::string>& xml, const std::vector<std::string>& names) {
+    return scoreFromXml(xml, names, {});
 }
 
 Score ReadPsarc(const std::vector<uint8_t>& data) {
@@ -684,6 +757,7 @@ Score ReadPsarc(const std::vector<uint8_t>& data) {
         std::string base, name, xml, sng;
     };
     std::vector<Arr> found;
+    std::string vocalXml, vocalSng;  // the lead vocal part (not "jvocals", the Japanese)
     auto add = [&](const std::string& n, const std::string& dir, const std::string& ext) {
         if (n.rfind(dir, 0) != 0 || n.size() < dir.size() + ext.size() || n.substr(n.size() - ext.size()) != ext) return;
         std::string base = n.substr(dir.size(), n.size() - dir.size() - ext.size());
@@ -692,6 +766,10 @@ Score ReadPsarc(const std::vector<uint8_t>& data) {
         std::string part = us == std::string::npos ? base : base.substr(us + 1);
         std::string lower = part;
         for (auto& c : lower) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (lower == "vocals") {
+            (ext == ".xml" ? vocalXml : vocalSng) = n;
+            return;
+        }
         if (lower.find("vocal") != std::string::npos || lower.find("showlight") != std::string::npos) return;
         auto it = std::find_if(found.begin(), found.end(), [&](const Arr& a) { return a.base == base; });
         if (it == found.end()) {
@@ -713,6 +791,18 @@ Score ReadPsarc(const std::vector<uint8_t>& data) {
     }
     if (found.empty()) throw FormatError("this .psarc has no arrangements");
     std::stable_sort(found.begin(), found.end(), [](const Arr& a, const Arr& b) { return a.order < b.order || (a.order == b.order && a.name < b.name); });
+    // The vocals: their XML if there is, else their .sng; none if neither reads.
+    std::vector<SngVocal> vocals;
+    try {
+        if (!vocalXml.empty()) {
+            auto bytes = p.Read(vocalXml);
+            vocals = vocalsXml(std::string(bytes.begin(), bytes.end()));
+        }
+        if (vocals.empty() && !vocalSng.empty())
+            vocals = ReadSng(p.Read(vocalSng), vocalSng.rfind("songs/bin/macos/", 0) == 0 ? kSngKeyMac : kSngKeyPc).vocals;
+    } catch (const FormatError&) {
+        vocals.clear();
+    }
     Score s;
     if (std::all_of(found.begin(), found.end(), [](const Arr& a) { return !a.xml.empty(); })) {
         std::vector<std::string> xml, names;
@@ -721,7 +811,7 @@ Score ReadPsarc(const std::vector<uint8_t>& data) {
             xml.emplace_back(bytes.begin(), bytes.end());
             names.push_back(f.name);
         }
-        s = ReadRocksmithXml(xml, names);
+        s = scoreFromXml(xml, names, vocals);
     } else {
         // All from the .sng files (the XML would time them on its own beat
         // map, which may differ), named and titled by their manifests.
@@ -754,6 +844,7 @@ Score ReadPsarc(const std::vector<uint8_t>& data) {
             arrs.push_back(sngArrangement(sng, name, bass));
         }
         if (arrs.empty()) throw FormatError("this .psarc has no arrangements");
+        if (!vocals.empty()) arrs.push_back(vocalArrangement(vocals));
         s = buildScore(arrs, m, title, artist, album, year);
     }
     // The recording: the biggest .wem is the song (the other's its preview).

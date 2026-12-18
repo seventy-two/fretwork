@@ -118,6 +118,7 @@ struct Beat {
     std::string text;    // text over the beat
     std::string chord;   // the chord's name, if one is marked
     std::string lyric;   // the lyric sung on this beat
+    bool lyricLine = false;  // a line of the lyrics starts on it (Rocksmith's vocals mark their lines)
     std::string srcId;   // the beat's id in score.gpif
     // Filled in by Finish: where the beat starts in its bar and how long
     // it lasts, in ticks. Grace notes take no time here.

@@ -9,6 +9,7 @@
 #include "psarc.h"
 #include "rocksmith.h"
 #include "sequence.h"
+#include "sing.h"
 #include "sng.h"
 #include "tests.h"
 
@@ -165,6 +166,56 @@ void testFromArchive() {
     CHECK_EQ(s.tracks.size(), size_t(1));  // no vocals
     CHECK(!s.tracks.empty() && s.tracks[0].name == "Bass");
     CHECK(s.recording && s.recording->wem == wem);  // the song, not its preview
+}
+
+void testVocals() {
+    // The vocals become a sung track, last: a syllable on each note, "-"
+    // kept to join a word, "+" ending a line.
+    std::string xml = kBassXml;
+    std::string vocals = R"(<?xml version="1.0"?>
+<vocals count="4">
+  <vocal time="3.000" note="64" length="0.400" lyric="Hel-"/>
+  <vocal time="3.500" note="62" length="0.400" lyric="lo+"/>
+  <vocal time="5.000" note="60" length="0.900" lyric="world"/>
+  <vocal time="6.000" note="254" length="0.400" lyric="again+"/>
+</vocals>)";
+    auto data = MakePsarc({{"songs/arr/test_bass.xml", {xml.begin(), xml.end()}},
+                           {"songs/arr/test_vocals.xml", {vocals.begin(), vocals.end()}},
+                           {"songs/arr/test_jvocals.xml", {vocals.begin(), vocals.end()}}});
+    Score s = LoadScore(data);
+    CHECK_EQ(s.tracks.size(), size_t(2));  // the Japanese vocals left out
+    if (s.tracks.size() != 2) return;
+    const Track& v = s.tracks[1];
+    CHECK_EQ(v.name, std::string("Vocals"));
+    CHECK(IsVocal(v) && HasLyrics(v));
+    CHECK(!v.Main().showTab);
+    std::vector<std::string> lyrics;
+    std::vector<int> pitches;
+    std::vector<bool> lines;
+    for (const auto& bar : v.Main().bars)
+        for (const auto& bt : bar.voices[0].beats)
+            if (!bt.notes.empty() && !bt.notes[0].tieDestination) {
+                lyrics.push_back(bt.lyric);
+                pitches.push_back(PitchOf(v.Main(), bt.notes[0]));
+                lines.push_back(bt.lyricLine);
+            }
+    CHECK(lyrics == std::vector<std::string>({"Hel-", "lo", "world", "again"}));
+    CHECK(pitches == std::vector<int>({64, 62, 60, 60}));  // no pitch given: middle C
+    CHECK(lines == std::vector<bool>({true, false, true, false}));
+    // Sung, it's two lines: "Hello", "world again".
+    SingChart c = BuildSingChart(s, BuildSequence(s), 1);
+    CHECK_EQ(c.lines.size(), size_t(2));
+    CHECK(c.syllables.size() == 4 && c.syllables[0].joined && c.syllables[0].text == "Hel");
+
+    // The same from a .sng.
+    Sng sng;
+    sng.vocals = {{3.0f, 0.4f, 64, "Hel-"}, {3.5f, 0.4f, 62, "lo+"}};
+    Sng back;
+    try {
+        back = ReadSng(MakeSng(sng));
+    } catch (const FormatError&) {
+    }
+    CHECK(back.vocals.size() == 2 && back.vocals[1].lyric == "lo+" && back.vocals[1].note == 62 && back.vocals[0].time == 3.0f);
 }
 
 void testCtr() {
@@ -386,5 +437,6 @@ void RunRocksmithTests() {
     testCtr();
     testSng();
     testSngArchive();
+    testVocals();
     testBacking();
 }

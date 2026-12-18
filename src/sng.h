@@ -83,6 +83,14 @@ struct SngLevel {
     std::vector<SngNote> notes;
 };
 
+// A sung note of a vocal part: its MIDI pitch and syllable, which ends
+// in "-" if the word goes on into the next and "+" if the line ends.
+struct SngVocal {
+    float time = 0, length = 0;
+    int note = 60;
+    std::string lyric;
+};
+
 struct Sng {
     std::vector<SngBeat> beats;
     std::vector<SngPhrase> phrases;
@@ -91,6 +99,7 @@ struct Sng {
     std::vector<SngPhraseIteration> iterations;
     std::vector<SngSection> sections;
     std::vector<SngLevel> levels;
+    std::vector<SngVocal> vocals;  // a vocal part's only notes
     int capo = 0;
     std::vector<int> tuning;  // each string's offset from standard, in semitones
     float songLength = 0;

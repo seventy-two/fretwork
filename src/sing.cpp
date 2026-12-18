@@ -381,7 +381,7 @@ SingChart BuildSingChart(const Score& score, const Sequence& seq, int track, con
             n.bar = play.bar;
             held = int(c.notes.size());
             c.notes.push_back(n);
-            raw.push_back({beat.lyric, beat.text, false});
+            raw.push_back({beat.lyric, beat.text, beat.lyricLine});
         }
     }
     // By time, keeping what's written on each note with it.
@@ -418,8 +418,8 @@ SingChart BuildSingChart(const Score& score, const Sequence& seq, int track, con
         c.found = true;
     }
 
-    bool syllables = false;
-    for (const Raw& r : raw) syllables |= !r.lyric.empty();
+    bool syllables = false, marked = false;  // marked: the lyrics say where their lines start
+    for (const Raw& r : raw) syllables |= !r.lyric.empty(), marked |= r.lineStart;
     if (syllables) {
         // A syllable on each note it's written on, lasting through the
         // notes after it that have none, up to a breath.
@@ -466,8 +466,8 @@ SingChart BuildSingChart(const Score& score, const Sequence& seq, int track, con
             if (!fresh) {
                 const SingSyllable& prev = c.syllables[i - 1];
                 const double gap = s.sec - prev.endSec;
-                // Found lyrics come in their lines already.
-                fresh = useFound ? s.lineStart || (!prev.joined && chars >= 60)
+                // Found lyrics, and Rocksmith's, come in their lines already.
+                fresh = useFound || marked ? s.lineStart || (!prev.joined && chars >= 60)
                                  : gap >= kBreath || (!prev.joined && ((capital(s.text) && chars >= 10) || chars >= 60));
             }
             if (fresh) {
