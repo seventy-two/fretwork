@@ -20,7 +20,9 @@
 namespace fw {
 
 // ReadPsarc reads a Rocksmith 2014 .psarc into a score, its tracks the
-// arrangements found as XML. It throws FormatError if there are none.
+// arrangements: from their XML if the archive has it for every one, else
+// from the game's .sng files (sng.h), named and titled by the manifests.
+// It throws FormatError if there are none.
 Score ReadPsarc(const std::vector<uint8_t>& data);
 
 // ReadRocksmithXml reads arrangements' XML into a score (for tests and

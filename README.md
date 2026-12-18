@@ -15,9 +15,9 @@ fret, a note on the wrong string, a rhythm that doesn't add up) can be
 made in place and saved as a Guitar Pro 7 `.gp` file. For Windows and
 Linux, or in the browser at https://shredline.0x48.io.
 
-It also opens Rocksmith 2014 custom songs (`.psarc` with arrangement XML,
-as custom song tools make them; the game's own songs only have binary
-charts, which it can't read yet). Each guitar and bass part becomes a
+It also opens Rocksmith 2014 custom songs (`.psarc`, reading the
+arrangements' XML or, when a song ships without it, the game's binary
+`.sng` charts). Each guitar and bass part becomes a
 track, timed beat by beat to the song, and the song's own recording plays
 along: in the mixer it has its own strip, and the tracks start muted so
 you can unmute or solo the part you're learning. Slowed down, the

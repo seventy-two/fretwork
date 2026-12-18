@@ -9,6 +9,7 @@
 #include "gp.h"
 #include "psarc.h"
 #include "pugixml/pugixml.hpp"
+#include "sng.h"
 
 namespace fw {
 
@@ -155,14 +156,9 @@ Arrangement readArrangement(const pugi::xml_node& song, const std::string& name)
     return a;
 }
 
-BeatMap readBeats(const pugi::xml_node& song) {
-    BeatMap m;
-    for (auto b : song.child("ebeats").children("ebeat")) {
-        double t = b.attribute("time").as_double();
-        if (!m.beats.empty() && t <= m.beats.back() + 1e-6) continue;
-        if (intAttr(b, "measure", -1) >= 0 || m.beats.empty()) m.barStarts.push_back(int(m.beats.size()));
-        m.beats.push_back(t);
-    }
+// finishBeats ends a beat map read from a file: a beat after the last, and
+// bars before the first back to the recording's start.
+void finishBeats(BeatMap& m) {
     if (m.beats.size() < 2) throw FormatError("Rocksmith arrangement: no beat map");
     // One beat more, to end the last.
     m.beats.push_back(m.beats.back() + (m.beats.back() - m.beats[m.beats.size() - 2]));
@@ -179,7 +175,18 @@ BeatMap readBeats(const pugi::xml_node& song) {
         for (auto& s : m.barStarts) s += pickup * per;
         for (int i = pickup - 1; i >= 0; i--) m.barStarts.insert(m.barStarts.begin(), i * per);
     }
+}
+
+BeatMap readBeats(const pugi::xml_node& song) {
+    BeatMap m;
+    for (auto b : song.child("ebeats").children("ebeat")) {
+        double t = b.attribute("time").as_double();
+        if (!m.beats.empty() && t <= m.beats.back() + 1e-6) continue;
+        if (intAttr(b, "measure", -1) >= 0 || m.beats.empty()) m.barStarts.push_back(int(m.beats.size()));
+        m.beats.push_back(t);
+    }
     for (auto s : song.child("sections").children("section")) m.sections.push_back({s.attribute("startTime").as_double(), s.attribute("name").as_string()});
+    finishBeats(m);
     return m;
 }
 
@@ -459,26 +466,14 @@ Track buildTrack(const Arrangement& a, const BeatMap& m, const std::vector<int>&
     return tr;
 }
 
-}  // namespace
-
-Score ReadRocksmithXml(const std::vector<std::string>& xml, const std::vector<std::string>& names) {
-    std::vector<pugi::xml_document> docs(xml.size());
-    std::vector<Arrangement> arrs;
-    for (size_t i = 0; i < xml.size(); i++) {
-        if (!docs[i].load_string(xml[i].c_str())) throw FormatError("Rocksmith arrangement: not XML");
-        auto song = docs[i].child("song");
-        if (!song) throw FormatError("Rocksmith arrangement: no <song>");
-        arrs.push_back(readArrangement(song, i < names.size() ? names[i] : std::string()));
-    }
-    if (arrs.empty()) throw FormatError("no Rocksmith arrangements");
-    auto song = docs[0].child("song");
-    BeatMap m = readBeats(song);
-
+// buildScore lays arrangements out on a beat map: the bars, their tempos
+// and sections, a track for each.
+Score buildScore(const std::vector<Arrangement>& arrs, const BeatMap& m, std::string title, std::string artist, std::string album,
+                 const std::string& year) {
     Score s;
-    s.title = song.child_value("title");
-    s.artist = song.child_value("artistName");
-    s.album = song.child_value("albumName");
-    std::string year = song.child_value("albumYear");
+    s.title = std::move(title);
+    s.artist = std::move(artist);
+    s.album = std::move(album);
     if (!year.empty() && year != "0") s.album += (s.album.empty() ? "" : " (") + year + (s.album.empty() ? "" : ")");
 
     // Bars from the beat map: a beat per quarter, a tempo per beat (shown
@@ -528,40 +523,239 @@ Score ReadRocksmithXml(const std::vector<std::string>& xml, const std::vector<st
     return s;
 }
 
+// SNG: the same arrangement and beat map from the game's binary form.
+
+// sngNote is a note of a .sng as the XML would have it, techniques from a
+// mask.
+RsNote sngNote(uint32_t mask, float time, float sustain, int string, int fret) {
+    using namespace sngmask;
+    RsNote r;
+    r.time = time;
+    r.sustain = sustain;
+    r.string = string;
+    r.fret = std::clamp(fret, 0, 36);
+    r.linkNext = mask & kParent;
+    r.hammerOn = mask & kHammerOn;
+    r.pullOff = mask & kPullOff;
+    r.palmMute = mask & kPalmMute;
+    r.mute = mask & (kFretHandMute | kMute);
+    r.harmonic = mask & kHarmonic;
+    r.pinch = mask & kPinchHarmonic;
+    r.vibrato = mask & kVibrato;
+    r.tremolo = mask & kTremolo;
+    r.accent = mask & kAccent;
+    r.tap = mask & kTap;
+    r.slap = mask & kSlap;
+    r.pop = mask & kPluck;
+    return r;
+}
+
+void sngBends(RsNote& r, const std::vector<SngBend>& bends) {
+    for (const auto& b : bends) {
+        r.bends.push_back({b.time, b.step});
+        r.bend = std::max(r.bend, double(b.step));
+    }
+}
+
+// sngArrangement reads each phrase at its hardest level, as readArrangement
+// does when there's no transcription.
+Arrangement sngArrangement(const Sng& sng, const std::string& name, bool bass) {
+    Arrangement a;
+    a.name = name;
+    a.bass = bass;
+    for (size_t s = 0; s < 6 && s < sng.tuning.size(); s++) a.offsets[s] = sng.tuning[s];
+    a.capo = sng.capo;
+    std::map<int, const SngLevel*> levels;
+    for (const auto& l : sng.levels) levels[l.difficulty] = &l;
+    for (size_t i = 0; i < sng.iterations.size(); i++) {
+        const auto& it = sng.iterations[i];
+        const double t0 = it.start, t1 = i + 1 < sng.iterations.size() ? sng.iterations[i + 1].start : 1e9;
+        const int want = it.phrase >= 0 && it.phrase < int(sng.phrases.size()) ? sng.phrases[size_t(it.phrase)].maxDifficulty : 0;
+        auto lv = levels.upper_bound(want);
+        if (lv == levels.begin()) continue;
+        for (const auto& n : std::prev(lv)->second->notes) {
+            if ((n.mask & sngmask::kIgnore) || n.time < t0 - 1e-4 || n.time >= t1 - 1e-4) continue;
+            if (n.chord < 0 || n.chord >= int(sng.chords.size())) {
+                RsNote r = sngNote(n.mask, n.time, n.sustain, n.string, n.fret);
+                r.slideTo = n.slideTo;
+                r.slideUnpitchTo = n.slideUnpitchTo;
+                r.leftHand = n.leftHand;
+                r.bend = n.maxBend;
+                sngBends(r, n.bends);
+                a.notes.push_back(r);
+                continue;
+            }
+            // A chord: its shape's frets, each with its own techniques if
+            // the chord has them, else the chord's.
+            const SngChord& shape = sng.chords[size_t(n.chord)];
+            const SngChordNotes* cn = n.chordNotes >= 0 && n.chordNotes < int(sng.chordNotes.size()) ? &sng.chordNotes[size_t(n.chordNotes)] : nullptr;
+            for (int s = 0; s < 6; s++) {
+                if (shape.frets[s] < 0) continue;
+                const uint32_t chordOnly = n.mask & (sngmask::kPalmMute | sngmask::kFretHandMute | sngmask::kMute | sngmask::kAccent | sngmask::kParent);
+                RsNote r = sngNote((cn ? cn->mask[s] : 0) | chordOnly, n.time, n.sustain, s, shape.frets[s]);
+                if (cn) {
+                    r.slideTo = cn->slideTo[s];
+                    r.slideUnpitchTo = cn->slideUnpitchTo[s];
+                    sngBends(r, cn->bends[s]);
+                }
+                a.notes.push_back(r);
+            }
+        }
+    }
+    std::sort(a.notes.begin(), a.notes.end(), [](const RsNote& x, const RsNote& y) { return x.time < y.time || (x.time == y.time && x.string < y.string); });
+    return a;
+}
+
+BeatMap sngBeats(const Sng& sng) {
+    BeatMap m;
+    for (const auto& b : sng.beats) {
+        if (!m.beats.empty() && b.time <= m.beats.back() + 1e-6) continue;
+        if (b.beat == 0 || m.beats.empty()) m.barStarts.push_back(int(m.beats.size()));
+        m.beats.push_back(b.time);
+    }
+    for (const auto& s : sng.sections) m.sections.push_back({s.start, s.name});
+    finishBeats(m);
+    return m;
+}
+
+// jsonString finds "key": in a manifest and reads its value (a string,
+// unescaped, or a number as written); empty if it isn't there. Manifests
+// are simple enough not to need a real parser.
+std::string jsonString(const std::string& j, const std::string& key) {
+    auto at = j.find("\"" + key + "\"");
+    if (at == std::string::npos) return "";
+    at = j.find(':', at + key.size() + 2);
+    if (at == std::string::npos) return "";
+    at = j.find_first_not_of(" \t\r\n", at + 1);
+    if (at == std::string::npos) return "";
+    std::string out;
+    if (j[at] != '"') {
+        while (at < j.size() && j[at] != ',' && j[at] != '}' && j[at] != '\n' && j[at] != '\r') out += j[at++];
+        while (!out.empty() && out.back() == ' ') out.pop_back();
+        return out;
+    }
+    for (size_t i = at + 1; i < j.size() && j[i] != '"'; i++) {
+        if (j[i] != '\\' || i + 1 >= j.size()) {
+            out += j[i];
+            continue;
+        }
+        char c = j[++i];
+        if (c == 'n') out += '\n';
+        else if (c == 't') out += '\t';
+        else if (c == 'u' && i + 4 < j.size()) {
+            unsigned u = unsigned(std::strtoul(j.substr(i + 1, 4).c_str(), nullptr, 16));
+            i += 4;
+            // (Surrogate pairs, for characters past the first plane, are
+            // left as two; song names don't use them.)
+            if (u < 0x80) out += char(u);
+            else if (u < 0x800) out += char(0xC0 | u >> 6), out += char(0x80 | (u & 0x3F));
+            else out += char(0xE0 | u >> 12), out += char(0x80 | (u >> 6 & 0x3F)), out += char(0x80 | (u & 0x3F));
+        } else
+            out += c;
+    }
+    return out;
+}
+
+}  // namespace
+
+Score ReadRocksmithXml(const std::vector<std::string>& xml, const std::vector<std::string>& names) {
+    std::vector<pugi::xml_document> docs(xml.size());
+    std::vector<Arrangement> arrs;
+    for (size_t i = 0; i < xml.size(); i++) {
+        if (!docs[i].load_string(xml[i].c_str())) throw FormatError("Rocksmith arrangement: not XML");
+        auto song = docs[i].child("song");
+        if (!song) throw FormatError("Rocksmith arrangement: no <song>");
+        arrs.push_back(readArrangement(song, i < names.size() ? names[i] : std::string()));
+    }
+    if (arrs.empty()) throw FormatError("no Rocksmith arrangements");
+    auto song = docs[0].child("song");
+    return buildScore(arrs, readBeats(song), song.child_value("title"), song.child_value("artistName"), song.child_value("albumName"),
+                      song.child_value("albumYear"));
+}
+
 Score ReadPsarc(const std::vector<uint8_t>& data) {
     Psarc p(data);
     // The arrangements, in the order a band reads: lead, rhythm, others,
-    // bass; vocals and the light show aren't parts to play.
+    // bass; vocals and the light show aren't parts to play. Each is the
+    // XML it was made from if the archive has it, else the game's .sng
+    // (some tools ship only that).
     struct Arr {
         int order;
-        std::string file, name;
+        std::string base, name, xml, sng;
     };
     std::vector<Arr> found;
-    for (const auto& n : p.Names()) {
-        if (n.rfind("songs/arr/", 0) != 0 || n.size() < 4 || n.substr(n.size() - 4) != ".xml") continue;
-        std::string base = n.substr(10, n.size() - 14);
+    auto add = [&](const std::string& n, const std::string& dir, const std::string& ext) {
+        if (n.rfind(dir, 0) != 0 || n.size() < dir.size() + ext.size() || n.substr(n.size() - ext.size()) != ext) return;
+        std::string base = n.substr(dir.size(), n.size() - dir.size() - ext.size());
+        if (base.find('/') != std::string::npos) return;
         auto us = base.rfind('_');
         std::string part = us == std::string::npos ? base : base.substr(us + 1);
         std::string lower = part;
         for (auto& c : lower) c = char(std::tolower(static_cast<unsigned char>(c)));
-        if (lower.find("vocal") != std::string::npos || lower.find("showlight") != std::string::npos) continue;
-        // "bass2" → "Bass 2".
-        std::string word = lower, num;
-        while (!word.empty() && std::isdigit(static_cast<unsigned char>(word.back()))) num.insert(num.begin(), word.back()), word.pop_back();
-        std::string name = word.empty() ? part : std::string(1, char(std::toupper(static_cast<unsigned char>(word[0])))) + word.substr(1);
-        if (!num.empty()) name += " " + num;
-        int order = word == "lead" ? 0 : word == "rhythm" ? 1 : word == "combo" ? 2 : word == "bass" ? 4 : 3;
-        found.push_back({order, n, name});
+        if (lower.find("vocal") != std::string::npos || lower.find("showlight") != std::string::npos) return;
+        auto it = std::find_if(found.begin(), found.end(), [&](const Arr& a) { return a.base == base; });
+        if (it == found.end()) {
+            // "bass2" → "Bass 2".
+            std::string word = lower, num;
+            while (!word.empty() && std::isdigit(static_cast<unsigned char>(word.back()))) num.insert(num.begin(), word.back()), word.pop_back();
+            std::string name = word.empty() ? part : std::string(1, char(std::toupper(static_cast<unsigned char>(word[0])))) + word.substr(1);
+            if (!num.empty()) name += " " + num;
+            int order = word == "lead" ? 0 : word == "rhythm" ? 1 : word == "combo" ? 2 : word == "bass" ? 4 : 3;
+            found.push_back({order, base, name, "", ""});
+            it = found.end() - 1;
+        }
+        (ext == ".xml" ? it->xml : it->sng) = n;
+    };
+    for (const auto& n : p.Names()) {
+        add(n, "songs/arr/", ".xml");
+        add(n, "songs/bin/generic/", ".sng");
+        add(n, "songs/bin/macos/", ".sng");
     }
-    if (found.empty()) throw FormatError("this .psarc has no arrangements Shredline can read (only the game's own .sng)");
+    if (found.empty()) throw FormatError("this .psarc has no arrangements");
     std::stable_sort(found.begin(), found.end(), [](const Arr& a, const Arr& b) { return a.order < b.order || (a.order == b.order && a.name < b.name); });
-    std::vector<std::string> xml, names;
-    for (const auto& f : found) {
-        auto bytes = p.Read(f.file);
-        xml.emplace_back(bytes.begin(), bytes.end());
-        names.push_back(f.name);
+    Score s;
+    if (std::all_of(found.begin(), found.end(), [](const Arr& a) { return !a.xml.empty(); })) {
+        std::vector<std::string> xml, names;
+        for (const auto& f : found) {
+            auto bytes = p.Read(f.xml);
+            xml.emplace_back(bytes.begin(), bytes.end());
+            names.push_back(f.name);
+        }
+        s = ReadRocksmithXml(xml, names);
+    } else {
+        // All from the .sng files (the XML would time them on its own beat
+        // map, which may differ), named and titled by their manifests.
+        std::vector<Arrangement> arrs;
+        BeatMap m;
+        std::string title, artist, album, year;
+        for (const auto& f : found) {
+            if (f.sng.empty()) continue;
+            Sng sng = ReadSng(p.Read(f.sng), f.sng.rfind("songs/bin/macos/", 0) == 0 ? kSngKeyMac : kSngKeyPc);
+            std::string manifest;
+            for (const auto& n : p.Names())
+                if (n.rfind("manifests/", 0) == 0 && n.size() > f.base.size() + 6 && n.substr(n.size() - f.base.size() - 6) == "/" + f.base + ".json") {
+                    auto bytes = p.Read(n);
+                    manifest.assign(bytes.begin(), bytes.end());
+                }
+            std::string name = jsonString(manifest, "ArrangementName");
+            if (name.empty() || name == "Combo") name = f.name;
+            else if (f.name.find(' ') != std::string::npos) name += f.name.substr(f.name.find(' '));  // "Bass 2"
+            std::string lower = f.name;
+            for (auto& c : lower) c = char(std::tolower(static_cast<unsigned char>(c)));
+            const bool bass = jsonString(manifest, "pathBass") == "1" || lower.find("bass") != std::string::npos;
+            if (arrs.empty()) m = sngBeats(sng);
+            // The song's details from the first manifest that has them.
+            if (title.empty()) {
+                title = jsonString(manifest, "SongName");
+                artist = jsonString(manifest, "ArtistName");
+                album = jsonString(manifest, "AlbumName");
+                year = jsonString(manifest, "SongYear");
+            }
+            arrs.push_back(sngArrangement(sng, name, bass));
+        }
+        if (arrs.empty()) throw FormatError("this .psarc has no arrangements");
+        s = buildScore(arrs, m, title, artist, album, year);
     }
-    Score s = ReadRocksmithXml(xml, names);
     // The recording: the biggest .wem is the song (the other's its preview).
     std::string audio;
     size_t biggest = 0;
