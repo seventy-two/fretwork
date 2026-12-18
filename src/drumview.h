@@ -9,25 +9,21 @@
 #pragma once
 
 #include "drums.h"
+#include "highwayview.h"
 #include "imgui.h"
 #include "theme.h"
 
 namespace fw {
 
-struct DrumDraw {
+// DrumDraw's line is the one across the top of the kit: `now` is the song
+// there, `ahead` what shows from it up to the top.
+struct DrumDraw : ViewDraw {
     const DrumChart* chart = nullptr;
-    double now = 0;      // song seconds at the line
-    double ahead = 2.4;  // song seconds from the line up to the top
     double speed = 1;    // song seconds to a second of the clock: what a struck piece does runs by the clock, however slowly the song is played
-    bool selection = false, looping = false;  // as HighwayDraw
-    double selA = 0, selB = 0;
     bool names = false;  // each piece's name on its notes
     bool splitKick = false;  // a double kick's notes in two halves, one a foot
     float spread = 1;        // the kit wider (above 1) or narrower than it fits: see LayOutDrums
-    ImFont* label = nullptr;
     ImFont* number = nullptr;  // for the pieces' names
-    float k = 1;
-    Theme theme = Theme::Dark;
 };
 
 void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d);

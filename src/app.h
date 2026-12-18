@@ -27,6 +27,8 @@
 
 namespace fw {
 
+struct ViewDraw;  // highwayview.h
+
 // What the app needs from the system.
 class Platform {
 public:
@@ -132,8 +134,12 @@ private:
     double smoothPosition();
     void scoreView(ImVec2 size);
     // highwayView draws the highway (H) in place of the score, for the
-    // first track shown that it can show.
+    // first track shown that it can show: one of the three views below,
+    // in a child window of its own.
     void highwayView(ImVec2 size);
+    // stringsView is the highway for a stringed track: lanes, a
+    // fretboard or a scrolling staff.
+    void stringsView(ImVec2 size, int track);
     // pianoView is the highway for a keyboard part: notes falling onto a
     // keyboard, in the highway's child window.
     void pianoView(ImVec2 size, int track);
@@ -147,6 +153,24 @@ private:
     // first of those shown in the score; -1 if none.
     int highwayTrack() const;
     void highwayTrackPicker(ImVec2 at, float right, int track);
+    // What the three views share (app_highway.cpp): what each is drawn
+    // from, the bars it shows (for the overview strip), its Notes and
+    // View buttons with View's list, and how each ends (the wheel, the
+    // shadow, the track picker).
+    void highwayBasics(ViewDraw& d, double pos);
+    void highwayShown(double pos, double ahead);
+    // HighwayButtons names a view's Notes and View buttons and View's
+    // list (each view has its own, so one's list isn't another's) and
+    // gives their tooltips; styles is for the three styles beside them.
+    struct HighwayButtons {
+        const char *notes, *notesTip, *view, *viewTip, *list;
+        bool styles = false;
+    };
+    bool highwayButtons(ImVec2 at, ImVec2 size, const HighwayButtons& ids);
+    void highwayListEnd();
+    bool viewSlider(const char* title, const char* id, float* v, float lo, float hi);
+    void aheadSlider(const char* id);
+    void highwayEnd(ImVec2 at, ImVec2 size, int track, bool scroll = false);
     void setHighway(bool on);
     void scoreHeader(ImDrawList* dl, ImVec2 origin, float width);
     float headerHeight() const;

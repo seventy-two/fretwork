@@ -5,24 +5,20 @@
 
 #include <string>
 
+#include "highwayview.h"
 #include "imgui.h"
 #include "piano.h"
 #include "theme.h"
 
 namespace fw {
 
-struct PianoDraw {
+// PianoDraw's line is the keyboard: `now` is the song there, `ahead` what
+// shows from it up to the top.
+struct PianoDraw : ViewDraw {
     const PianoRoll* roll = nullptr;
-    double now = 0;      // song seconds at the keyboard
-    double ahead = 2.4;  // song seconds from the keyboard up to the top
-    bool selection = false, looping = false;  // as HighwayDraw
-    double selA = 0, selB = 0;
     bool names = false;    // note names on the notes
     bool inverse = false;  // the keys' colours swapped: dark naturals, light sharps
-    ImFont* label = nullptr;
     ImFont* number = nullptr;  // for note names on the notes
-    float k = 1;
-    Theme theme = Theme::Dark;
 };
 
 void DrawPiano(ImDrawList* dl, ImVec2 pos, ImVec2 size, const PianoDraw& d);
