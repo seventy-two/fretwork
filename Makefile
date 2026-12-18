@@ -94,14 +94,17 @@ wembooks: $(WEMBOOKS)
 # The browser build (Emscripten: source emsdk_env.sh first): build/web holds
 # index.html, shredline.js, .wasm and .data (soundfont, fonts, Wwise
 # codebooks, demo song), ready to serve as they are. The fonts come from
-# the system, not the repo. WEB_DEMO is the song a first visit opens
-# (any tab; the made-up demo by default), served as WEB_DEMO_AS.
+# the system, not the repo. WEB_DEMO is the song the start screen's Try
+# the demo opens (any tab; the made-up demo by default), served as
+# WEB_DEMO_AS; WEB_DEMO_OPEN is where it opens the first time, as
+# "track=N highway=lanes|fretboard|scroll" (either or both, or nothing).
 EMXX ?= em++
 EMCC ?= emcc
 WEB_OUT := build/webobj
 FONTS ?= /usr/share/fonts/truetype/dejavu
 WEB_DEMO ?= build/demo.gp
 WEB_DEMO_AS ?= Shredline Demo.gp
+WEB_DEMO_OPEN ?=
 EMFLAGS := -O2 -fwasm-exceptions -sUSE_SDL=3
 WEB_CXXFLAGS := $(EMFLAGS) -std=c++17 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -MMD -MP \
 	-DIMGUI_USER_CONFIG=\"imconfig_fw.h\" -Isrc -Ithird_party -Ithird_party/imgui -Ithird_party/imgui/backends_linux
@@ -115,16 +118,21 @@ WEB_LDFLAGS := $(EMFLAGS) -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_ME
 	--preload-file $(FONTS)/DejaVuSans-Bold.ttf@/fonts/DejaVuSans-Bold.ttf \
 	--preload-file $(HWFONT)@/fonts/ChakraPetch-Bold.ttf \
 	--preload-file $(WEMBOOKS)@/res/packed_codebooks_aoTuV_603.bin \
-	--preload-file "$(WEB_DEMO)@/demo/$(WEB_DEMO_AS)"
+	--preload-file "$(WEB_DEMO)@/demo/$(WEB_DEMO_AS)" \
+	--preload-file build/webdemo-open.txt@/res/demo-open.txt
 
 web: build/web/index.html
-build/web/index.html: $(call webobj,$(WEB_SRC) $(CORE_C)) web/shell.html $(WEB_DEMO) build/webdemo.txt $(HWFONT) $(WEMBOOKS)
+build/web/index.html: $(call webobj,$(WEB_SRC) $(CORE_C)) web/shell.html $(WEB_DEMO) build/webdemo.txt build/webdemo-open.txt $(HWFONT) $(WEMBOOKS)
 	@mkdir -p build/web
 	$(EMXX) $(call webobj,$(WEB_SRC) $(CORE_C)) $(WEB_LDFLAGS) -o $@
-# build/webdemo.txt changes when WEB_DEMO does, so index.data is remade.
+# build/webdemo.txt changes when WEB_DEMO does, so index.data is remade;
+# build/webdemo-open.txt holds WEB_DEMO_OPEN, read by the page.
 build/webdemo.txt: FORCE
 	@mkdir -p build
 	@echo '$(WEB_DEMO)@$(WEB_DEMO_AS)' | cmp -s - $@ || echo '$(WEB_DEMO)@$(WEB_DEMO_AS)' > $@
+build/webdemo-open.txt: FORCE
+	@mkdir -p build
+	@echo '$(WEB_DEMO_OPEN)' | cmp -s - $@ || echo '$(WEB_DEMO_OPEN)' > $@
 FORCE:
 build/demo.gp: build/demo
 	build/demo $@

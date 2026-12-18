@@ -601,7 +601,8 @@ void App::emptyState(ImVec2 size) {
                 ImVec2 bs(s2.w, bh), a(stack ? std::round(cx - s2.w / 2) : x, std::round(y)), b(a.x + bs.x, a.y + bs.y);
                 ImGui::SetCursorScreenPos(a);
                 if (ImGui::InvisibleButton(s2.id, bs)) {
-                    if (s2.icon == Icon::Play) Open(demo);
+                    // Where it starts the first time; as left after that.
+                    if (s2.icon == Icon::Play) Open(demo, state_.files.count(demo) ? StartAt() : plat_->DemoStart());
                     else plat_->StartDownload();
                 }
                 const bool held = ImGui::IsItemActive();

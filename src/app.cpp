@@ -333,6 +333,11 @@ void App::restoreFileState(const StartAt& at) {
                        view_.tracks.end());
     if (at.track > 0 && at.track <= int(score_.tracks.size())) defaultTracks(at.track - 1);
     if (view_.tracks.empty()) defaultTracks(0);
+    if (at.highway >= 0 && at.highway < kHighwayStyles) {
+        view_.highway = true;
+        state_.highwayStyle = HighwayStyle(at.highway);
+        if (at.track > 0) view_.highwayTrack = at.track - 1;
+    }
     speed_ = view_.speed;
     player_.SetSpeed(speed_);
     transpose_ = view_.transpose;

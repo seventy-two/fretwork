@@ -33,6 +33,14 @@ namespace fw {
 
 struct ViewDraw;  // highwayview.h
 
+// Where to start, from the command line.
+struct StartAt {
+    int bar = 0;                    // 1-based; 0 for none
+    int loopFrom = 0, loopTo = 0;   // 1-based bars, inclusive; 0 for none
+    int track = 0;                  // 1-based track to show alone; 0 for the usual
+    int highway = -1;               // a HighwayStyle to open on the highway in; -1 for the usual
+};
+
 // What the app needs from the system.
 class Platform {
 public:
@@ -84,6 +92,8 @@ public:
     // Demo is a song to try, offered on the start screen (the browser
     // version's); empty for none.
     virtual std::string Demo() { return {}; }
+    // DemoStart is where the demo opens the first time.
+    virtual StartAt DemoStart() { return {}; }
     // Full screen: the window over the whole of its monitor with nothing
     // round it (in a browser, the page over the whole screen). The app
     // hides its title bar then.
@@ -96,13 +106,6 @@ public:
     // The one picked is given to App::AddLibraryFolder, then or later
     // (the picker needn't hold the app up).
     virtual void PickFolder() {}
-};
-
-// Where to start, from the command line.
-struct StartAt {
-    int bar = 0;                    // 1-based; 0 for none
-    int loopFrom = 0, loopTo = 0;   // 1-based bars, inclusive; 0 for none
-    int track = 0;                  // 1-based track to show alone; 0 for the usual
 };
 
 class App {

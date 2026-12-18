@@ -13,6 +13,7 @@
 #include <emscripten/html5.h>
 
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -53,6 +54,7 @@ void persist() {
 }
 
 std::string demoSong();
+fw::StartAt demoStart();
 
 class WebPlatform : public fw::Platform {
 public:
@@ -115,6 +117,7 @@ public:
     }
     std::string Download() override { return download; }
     std::string Demo() override { return demoSong(); }
+    fw::StartAt DemoStart() override { return demoStart(); }
     void StartDownload() override {
         // Following the link starts the download and leaves the page be:
         // GitHub serves the file as an attachment.
@@ -170,6 +173,21 @@ std::string demoSong() {
         return std::string();
     }();
     return found;
+}
+
+// demoStart is where the demo opens the first time, from
+// /res/demo-open.txt: "track=N highway=lanes|fretboard|scroll".
+fw::StartAt demoStart() {
+    fw::StartAt at;
+    std::ifstream f("/res/demo-open.txt");
+    for (std::string w; f >> w;) {
+        const size_t eq = w.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = w.substr(0, eq), val = w.substr(eq + 1);
+        if (key == "track") at.track = std::atoi(val.c_str());
+        else if (key == "highway") at.highway = val == "lanes" ? 0 : val == "fretboard" ? 1 : val == "scroll" ? 2 : -1;
+    }
+    return at;
 }
 
 void frame() {
