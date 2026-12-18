@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -134,6 +135,20 @@ inline ChosenColours PresetColours(const ColourPreset& p, bool lightTheme) {
     const ImVec4 lowE = s[2], A = s[3], D = s[4], G = s[5], B = s[6], e = s[7], grey(0.68f, 0.71f, 0.77f, 1);
     c.hands[0] = pack(B);
     c.hands[1] = pack(D);
+    // Where those two are too alike to tell apart (Mono's shades of one
+    // colour), the lightest and darkest strings' instead; the lightest
+    // short of white, which would vanish against the white keys.
+    auto lum = [](ImVec4 v) { return 0.2126f * v.x + 0.7152f * v.y + 0.0722f * v.z; };
+    auto apart = [](ImVec4 a, ImVec4 b) { return std::abs(a.x - b.x) + std::abs(a.y - b.y) + std::abs(a.z - b.z); };
+    if (apart(B, D) < 0.3f) {
+        int light = 2, dark = 2;
+        for (int i = 2; i < 8; i++) {
+            if (lum(s[i]) < 0.88f && (lum(s[light]) >= 0.88f || lum(s[i]) > lum(s[light]))) light = i;
+            if (lum(s[i]) < lum(s[dark])) dark = i;
+        }
+        c.hands[0] = pack(s[light]);
+        c.hands[1] = pack(s[dark]);
+    }
     auto set = [&](Piece pc, ImVec4 v) { c.drums[int(pc)] = pack(v); };
     set(Piece::Snare, lowE);
     set(Piece::HiHat, A);

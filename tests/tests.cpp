@@ -884,6 +884,15 @@ void testColours() {
     CHECK(Chosen().strings[2] == -1);
     for (const auto& g : ColourPresets()) CHECK(!g.presets.empty() && FindPreset(g.presets[0].key) == &g.presets[0]);
     SetChosenColours({});
+    // Mono's two hands are told apart: one light, one dark.
+    {
+        const ChosenColours m = PresetColours(*FindPreset("mono"), false);
+        auto lum = [](unsigned rgb) { return 0.2126f * ((rgb >> 16) & 255) + 0.7152f * ((rgb >> 8) & 255) + 0.0722f * (rgb & 255); };
+        CHECK(std::abs(lum(unsigned(m.hands[0])) - lum(unsigned(m.hands[1]))) > 60);
+        // The default-like presets keep the B and D strings'.
+        const ChosenColours n = PresetColours(*FindPreset("neon"), false);
+        CHECK(n.hands[0] == n.strings[6] && n.hands[1] == n.strings[4]);
+    }
 }
 
 void testSing() {

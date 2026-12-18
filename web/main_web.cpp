@@ -246,6 +246,7 @@ fw::StartAt demoStart() {
         if (eq == std::string::npos) continue;
         const std::string key = w.substr(0, eq), val = w.substr(eq + 1);
         if (key == "track") at.track = std::atoi(val.c_str());
+        else if (key == "bar") at.bar = std::atoi(val.c_str());
         else if (key == "highway") at.highway = val == "lanes" ? 0 : val == "fretboard" ? 1 : val == "scroll" ? 2 : -1;
     }
     return at;

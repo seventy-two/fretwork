@@ -97,7 +97,7 @@ wembooks: $(WEMBOOKS)
 # the system, not the repo. WEB_DEMO is the song the start screen's Try
 # the demo opens (any tab; the made-up demo by default), served as
 # WEB_DEMO_AS; WEB_DEMO_OPEN is where it opens the first time, as
-# "track=N highway=lanes|fretboard|scroll" (either or both, or nothing).
+# "track=N highway=lanes|fretboard|scroll bar=N" (any of them, or nothing).
 EMXX ?= em++
 EMCC ?= emcc
 WEB_OUT := build/webobj

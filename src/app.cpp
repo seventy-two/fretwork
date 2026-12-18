@@ -286,6 +286,8 @@ bool App::Open(const std::string& path, const StartAt& at) {
     state_.Touch(path_);
     restoreFileState(at);
     loadSequence(false);
+    // Opened at a bar: playing starts there too.
+    if (at.bar > 1 && at.bar <= score_.Bars()) seekTick(score_.masterBars[size_t(at.bar - 1)].start);
     lyricsOnOpen();
     layoutDirty_ = true;
     setTitle();
