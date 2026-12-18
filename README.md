@@ -100,7 +100,7 @@ for next time, with your settings. Saving downloads the `.gp`.
   for its notes to fall down; the kick as a bar right across. Drums dip
   and cymbals rock as they're struck; open and closed hi-hat, ghost
   notes, accents, flams and rolls each look their own. A left-handed kit
-  is in View.
+  and a split double kick (each foot on its own half) are in View.
 - **Playing**: follows repeats, endings and jumps; per-track volume, pan,
   mute and solo; speed (with an optional ramp that speeds up each time
   round a loop), transposition, metronome and count-in. Drag across the

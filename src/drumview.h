@@ -22,6 +22,7 @@ struct DrumDraw {
     bool selection = false, looping = false;  // as HighwayDraw
     double selA = 0, selB = 0;
     bool names = false;  // each piece's name on its notes
+    bool splitKick = false;  // a double kick's notes in two halves, one a foot
     ImFont* label = nullptr;
     ImFont* number = nullptr;  // for the pieces' names
     float k = 1;

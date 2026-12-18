@@ -46,6 +46,7 @@ State LoadState(const std::string& path) {
     s.highwayFlip = j.value("highwayFlip", false);
     s.highwayNotes = j.value("highwayNotes", false);
     s.drumsLeftHanded = j.value("drumsLeftHanded", false);
+    s.drumsSplitKick = j.value("drumsSplitKick", false);
     s.pianoInverse = j.value("pianoInverse", false);
     s.masterVolume = std::clamp(j.value("masterVolume", 0.9f), 0.0f, 1.0f);
     if (j.contains("recent") && j["recent"].is_array())
@@ -119,6 +120,7 @@ void SaveState(const State& s, const std::string& path) {
     j["highwayFlip"] = s.highwayFlip;
     j["highwayNotes"] = s.highwayNotes;
     j["drumsLeftHanded"] = s.drumsLeftHanded;
+    j["drumsSplitKick"] = s.drumsSplitKick;
     j["pianoInverse"] = s.pianoInverse;
     j["masterVolume"] = s.masterVolume;
     j["recent"] = s.recent;

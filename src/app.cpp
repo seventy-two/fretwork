@@ -2227,6 +2227,7 @@ void App::drumView(ImVec2 size, int track) {
     d.selB = b;
     d.looping = loop_;
     d.names = state_.highwayNotes;
+    d.splitKick = state_.drumsSplitKick;
     d.label = ui_;
     d.number = highwaySmall_ ? highwaySmall_ : scoreBold_;
     d.k = k;
@@ -2268,6 +2269,8 @@ void App::drumView(ImVec2 size, int track) {
             ImGui::AlignTextToFramePadding();
             ImGui::Text("%.1f s", state_.highwayAhead);
             check("Left-handed kit", &state_.drumsLeftHanded);
+            check("Split double kick", &state_.drumsSplitKick);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("With two pedals, each foot's kicks on its own half of the lanes.");
             ImGui::PopStyleVar();
             ImGui::EndPopup();
             ImGui::PopStyleVar();

@@ -499,9 +499,11 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
             if (it->piece == kickAt) foot[it->foot & 1] = r;
         }
     }
-    // Which side a foot's end of the kick's notes is on: both for one
-    // pedal; with two, the leading foot's is the right, unless left-handed.
-    auto footSide = [&](int f) { return !kit.doubleKick ? 0 : ((f == 0) != kit.leftHanded) ? 1 : -1; };
+    // Which side a foot's kick notes are on: both for one pedal, or when
+    // a double kick isn't split; split, each foot has its own half, the
+    // leading foot's the right, unless left-handed.
+    auto pedalSide = [&](int f) { return !kit.doubleKick ? 0 : ((f == 0) != kit.leftHanded) ? 1 : -1; };
+    auto footSide = [&](int f) { return d.splitKick ? pedalSide(f) : 0; };
 
     // The notes in sight.
     const double far = d.ahead;
@@ -674,10 +676,11 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
             const float bt = std::clamp(gemH * 0.46f, 4 * k, 8 * k) * (soft ? 0.65f : accent ? 1.2f : 1);  // the bar's thickness
             const float bh = gemH * (soft ? 0.7f : accent ? 1.15f : 1);                                      // its ends' height
             // A bar across every lane, so it lines up with whatever's
-            // struck with it, and a block at its end: at both for one
-            // pedal, at the foot's own side for two.
+            // struck with it, with a block at each end; split, a foot's
+            // note runs across its own half, from the block at its side.
             const int side = footSide(h.foot);
-            const float a = side <= 0 ? capL : x0 + 3 * k, b = side >= 0 ? capR : x1 - 3 * k;
+            const float mid = (capL + capR) / 2, gap = 3 * k;
+            const float a = side <= 0 ? capL : mid + gap, b = side >= 0 ? capR : mid - gap;
             int v = dl->VtxBuffer.Size;
             dl->AddRectFilled(ImVec2(a, y - bt / 2), ImVec2(b, y + bt / 2), U32(kWhiteC, alpha), bt / 2);
             fx::Shade(dl, v, y - bt / 2, y + bt / 2, U32(mixc(kickC, kWhiteC, accent ? 0.5f : 0.34f), alpha), U32(mixc(kickC, deep, 0.75f), alpha));
@@ -925,13 +928,14 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
             float lit = r.Glow(0.13f);
             if (lit > 0.01f) dl->AddEllipseFilled(pl.c, hr, U32(col, 0.22f * lit));
             for (int f = 0; f < feet; f++) {
-                // Which side each foot's beater is on: the leading foot's to the right, unless left-handed.
-                float off = float(footSide(f)) * spread;
+                // Which side each foot's beater is on: the leading foot's to
+                // the right, unless left-handed (split or not on the lanes).
+                float off = float(pedalSide(f)) * spread;
                 float struck = foot[f].Glow(0.13f);
                 if (struck > 0.01f) fx::Glow(dl, ImVec2(pl.c.x + off, hitAt), R * 0.56f, Ry * 0.56f, U32(mixc(col, kWhiteC, 0.25f), std::min(0.75f, 0.85f * struck)));
             }
             for (int f = 0; f < feet; f++) {
-                float off = float(footSide(f)) * spread;
+                float off = float(pedalSide(f)) * spread;
                 float swing = std::clamp(1 - foot[f].age / 0.11f, 0.0f, 1.0f);  // in at the stroke, back out after
                 float bx = pl.c.x + off, by = pl.c.y + Ry * (0.4f - 0.36f * swing), board = pl.c.y + Ry * 0.8f;
                 kp.pedal(bx, board + (floorY - board) * 0.22f * swing, floorY + 0.03f * u, R * 0.095f, col, 0);
