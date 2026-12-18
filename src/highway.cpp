@@ -572,14 +572,16 @@ int PairTrack(const Score& score, int track, bool* named) {
     return pair;
 }
 
-Rounds LoopRounds(bool loop, double a, double b, double ahead) {
+Rounds LoopRounds(bool loop, double a, double b, double ahead, double gap) {
     Rounds r;
     r.loop = loop;
     r.a = a;
     r.b = b;
     if (r.loop) {
-        double len = b - a;
-        for (int i = 1; i < kMaxRounds && i * len < ahead + len; i++) r.offsets.push_back(i * len);
+        // A round and its rest; the view's time is never further back
+        // than the loop's end.
+        const double len = b - a, every = len + std::max(0.0, gap);
+        for (int i = 1; i < kMaxRounds && i * every < ahead + len; i++) r.offsets.push_back(i * every);
     }
     return r;
 }

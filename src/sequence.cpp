@@ -545,6 +545,29 @@ double Sequence::BeatSecAt(const Score& s, double sec) const {
     return TickToSec(int(tick) + kTicksPerQuarter * 4 / mb.denominator) - TickToSec(int(tick));
 }
 
+void Sequence::BarBeats(double sec, int& beats, double& beatSec) const {
+    beats = 4;
+    beatSec = 0.5;
+    int p = PlayAt(sec);
+    if (p < 0) return;
+    const Play& pl = plays[size_t(p)];
+    int n = 0;
+    for (const auto& e : clicks)
+        if (e.type == Event::On && e.time >= pl.sec - 1e-9 && e.time < pl.endSec - 1e-9) n++;
+    if (n > 0) {
+        beats = n;
+        beatSec = (pl.endSec - pl.sec) / n;
+    }
+}
+
+double Sequence::RestSec(double sec, int count, bool bars) const {
+    if (count <= 0) return 0;
+    int beats = 4;
+    double beatSec = 0.5;
+    BarBeats(sec, beats, beatSec);
+    return count * (bars ? beats : 1) * beatSec;
+}
+
 int PitchOf(const Staff& staff, const Note& n) {
     int p = staff.StringPitch(n.string) + staff.capo + n.fret;
     if (n.harmonic == Harmonic::Natural) {

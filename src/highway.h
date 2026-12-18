@@ -174,7 +174,10 @@ double LookAhead(const Highway& h, double now, double base, double loopA = 0, do
 // comes after the loop's end is its start again, so the notes in it are
 // drawn once for each time round that's in view: at their own time, and a
 // loop's length later for each round after (offsets; the first is 0).
-// With no loop there's the one round, of everything.
+// With a rest between rounds (`gap` song seconds), each round is that
+// much later again, and through the rest the view's time is short of the
+// loop's start by what's left of it. With no loop there's the one round,
+// of everything.
 struct Rounds {
     std::vector<double> offsets{0};
     bool loop = false;
@@ -188,8 +191,9 @@ struct Rounds {
 constexpr int kMaxRounds = 16;
 
 // LoopRounds is the rounds for a view that shows `ahead` song seconds,
-// with the loop from a to b if `loop`.
-Rounds LoopRounds(bool loop, double a, double b, double ahead);
+// with the loop from a to b if `loop`, and `gap` seconds' rest between
+// its rounds.
+Rounds LoopRounds(bool loop, double a, double b, double ahead, double gap = 0);
 
 // PositionAt is the hand position at a time (an index into positions),
 // -1 before the first.

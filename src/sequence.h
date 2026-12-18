@@ -75,6 +75,13 @@ struct Sequence {
     int FirstPlayOf(int bar, int from = 0) const;
     // BeatSecAt is how long a beat (the time signature's) lasts at sec.
     double BeatSecAt(const Score& s, double sec) const;
+    // BarBeats is the beats of the bar playing at sec, by the metronome's
+    // clicks, and how long each lasts: what a count-in counts. Four of
+    // half a second where there's nothing to go by.
+    void BarBeats(double sec, int& beats, double& beatSec) const;
+    // RestSec is how long a rest of `count` beats, or bars if `bars`,
+    // lasts before playing from sec: the beats and bars of the bar there.
+    double RestSec(double sec, int count, bool bars) const;
 };
 
 // BuildSequence makes the events for the whole score, in play order, or

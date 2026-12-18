@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "layout.h"
+#include "loops.h"
 #include "player.h"
 #include "theme.h"
 
@@ -21,9 +22,15 @@ struct FileState {
     int highwayTrack = -1; // the track on the highway; -1 for the first one shown that it can show
     std::map<int, Mix> mix;  // by track
     double speed = 1;
+    // The loop now: the selection, and whether it goes round.
     bool hasLoop = false;
     int loopFrom = 0, loopTo = 0;  // written ticks
     bool looping = false;
+    std::vector<SavedLoop> loops;  // the loops kept by name, to pick from
+    // A rest between a loop's rounds, to reset the hands: this many
+    // beats, or bars if restBars; 0 for none.
+    int rest = 0;
+    bool restBars = false;
     int transpose = 0;  // semitones, playback only
     // Speeding up a little every loop.
     bool ramp = false;
@@ -53,9 +60,12 @@ enum class HighwayStyle {
 };
 constexpr int kHighwayStyles = 3;
 
+constexpr int kRestMax = 16;  // beats or bars of rest between a loop's rounds
+
 // kStateVersion is the settings' version, written with them, to tell a
-// later version what it is reading: 1 is 1.2's.
-constexpr int kStateVersion = 1;
+// later version what it is reading: 1 is 1.2's; 2 has a file's loops kept
+// by name (a file's one loop from before is the first of them).
+constexpr int kStateVersion = 2;
 
 struct State {
     int version = kStateVersion;  // as read: 0 for settings from before versions

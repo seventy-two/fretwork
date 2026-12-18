@@ -138,6 +138,20 @@ State readState(const json& j) {
             fs_.loopFrom = val(f, "loopFrom", 0);
             fs_.loopTo = val(f, "loopTo", 0);
             fs_.looping = val(f, "looping", false);
+            if (f.contains("loops") && f["loops"].is_array())
+                for (const auto& l : f["loops"]) {
+                    if (!l.is_object() || int(fs_.loops.size()) >= kMaxLoops) continue;
+                    SavedLoop loop;
+                    loop.name = ClipLoopName(val(l, "name", std::string()));
+                    loop.from = val(l, "from", 0);
+                    loop.to = val(l, "to", 0);
+                    if (loop.from >= 0 && loop.to > loop.from) fs_.loops.push_back(loop);
+                }
+            // Before loops were kept by name a file had the one: it's kept.
+            if (s.version < 2 && fs_.loops.empty() && fs_.hasLoop && fs_.loopFrom >= 0 && fs_.loopTo > fs_.loopFrom)
+                fs_.loops.push_back({std::string(), fs_.loopFrom, fs_.loopTo});
+            fs_.rest = std::clamp(val(f, "rest", 0), 0, kRestMax);
+            fs_.restBars = val(f, "restBars", false);
             fs_.transpose = std::clamp(val(f, "transpose", 0), -kTransposeMax, kTransposeMax);
             fs_.ramp = val(f, "ramp", false);
             fs_.rampStart = std::clamp(val(f, "rampStart", 0.6), kSpeedMin, kSpeedMax);
@@ -194,6 +208,13 @@ void SaveState(const State& s, const std::string& path) {
         jf["loopFrom"] = f.loopFrom;
         jf["loopTo"] = f.loopTo;
         jf["looping"] = f.looping;
+        if (!f.loops.empty()) {
+            json loops = json::array();
+            for (const auto& l : f.loops) loops.push_back({{"name", l.name}, {"from", l.from}, {"to", l.to}});
+            jf["loops"] = loops;
+        }
+        if (f.rest > 0) jf["rest"] = f.rest;
+        if (f.restBars) jf["restBars"] = true;
         jf["transpose"] = f.transpose;
         jf["ramp"] = f.ramp;
         jf["rampStart"] = f.rampStart;
