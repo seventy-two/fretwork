@@ -299,9 +299,14 @@ struct KitPaint {
         dl->AddConvexPolyFilled(q, 4, IM_COL32_WHITE);
         shade(v, ImVec2(x, top), ImVec2(x, floor), mixc(chromeLo, kBlackC, 0.5f), mixc(chromeLo, chromeHi, 0.25f));
         if (lit > 0.01f) dl->AddConvexPolyFilled(q, 4, U32(col, std::min(0.85f, lit)));
-        // Its heel plate, and the light along its edge.
-        const float heel = floor - (floor - top) * 0.22f, hw = w * (0.62f + 0.38f * 0.78f);
-        dl->AddLine(ImVec2(x - hw, heel), ImVec2(x + hw, heel), U32(kBlackC, 0.4f), std::max(1.0f, 1.2f * k));
+        // Its heel plate, the grip across its board, and the light along its edge.
+        auto across = [&](float f, ImU32 col, float thick) {
+            const float y = top + (floor - top) * f, hw = w * (0.62f + 0.38f * f) - 1.5f * k;
+            if (hw > 1) dl->AddLine(ImVec2(x - hw, y), ImVec2(x + hw, y), col, thick);
+        };
+        across(0.78f, U32(kBlackC, 0.45f), std::max(1.0f, 1.2f * k));
+        if (floor - top > 14 * k)
+            for (float f : {0.2f, 0.36f, 0.52f}) across(f, U32(kWhiteC, light ? 0.22f : 0.12f), 1);
         dl->AddPolyline(q, 4, U32(chromeHi, light ? 0.8f : 0.6f), ImDrawFlags_Closed, 1);
     }
 };
@@ -511,10 +516,11 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
     std::vector<Seen> seen;
     // A note is a fifth as tall as its lane is wide, less where so much
     // is shown that fast notes would run together. It lands with its
-    // middle on the line, then slides away under the strip of names.
+    // middle on the line, in its target, and is gone by the time it
+    // would have left it.
     // In a small kit's wide lanes it's no wider than still looks a note.
     const float gemH = std::clamp(std::min(p * 0.2f, pps * 0.07f), 8 * k, 18 * k), gemW = std::min(p * 0.76f, gemH * 11);
-    const double past = double(gemH * 0.7f + (stripTop - hitY)) / std::max(1.0f, pps);
+    const double past = double(gemH) / std::max(1.0f, pps);
     for (double o : offsets) {
         double from = d.now - o - c.longestRoll - past - 0.01, to = d.now - o + far + past;
         for (size_t i = first(from); i < c.hits.size() && c.hits[i].sec <= to; i++) {
@@ -586,8 +592,25 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
         }
 
     // Bars and beats across the lanes (not the kick's columns, so a bar
-    // line is never taken for a kick), the bar's number and any section
-    // at the left.
+    // line is never taken for a kick), the bar's number at the left. A
+    // section's name goes over the number where the panel has room
+    // beside the lanes; where it hasn't, it's written on the lanes after
+    // the notes, so a kick's bar can't cover it.
+    struct Section {
+        ImVec2 at;
+        const std::string* name;
+        float fade;
+    };
+    std::vector<Section> sections;
+    const float sectionSize = 14 * k;
+    auto sectionLabel = [&](ImVec2 at, const std::string& name, float fade, bool plate) {
+        // On a soft wash of the accent, fading out to the right, as on the highway.
+        ImVec2 st = lf->CalcTextSizeA(sectionSize, 1e9f, 0, name.c_str());
+        ImVec2 a(at.x - sectionSize * 0.45f, at.y - sectionSize * 0.1f), b(at.x + st.x + sectionSize * 1.6f, at.y + st.y + sectionSize * 0.1f);
+        if (plate) fx::HGradient(dl, a, b, U32(ground, 0.85f * fade), U32(ground, 0));
+        fx::HGradient(dl, a, b, U32(pal.accent, 0.2f * fade), U32(pal.accent, 0));
+        dl->AddText(lf, sectionSize, at, U32(pal.accent, fade), name.c_str());
+    };
     for (double o : offsets)
         for (const auto& l : c.lines) {
             double t = l.sec + o - d.now;
@@ -602,12 +625,10 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
                 ImVec2 ts = lf->CalcTextSizeA(fs, 1e9f, 0, buf);
                 dl->AddText(lf, fs, ImVec2(std::round(gx0 - ts.x - 7 * k), std::round(y - ts.y / 2)), U32(pal.muted, 0.85f * fade), buf);
                 if (!l.section.empty()) {
-                    // On a soft wash of the accent, fading out to the right, as on the highway.
-                    float ss = 14 * k;
-                    ImVec2 at(x0 + 9 * k, y - ss - 5 * k);
-                    ImVec2 st = lf->CalcTextSizeA(ss, 1e9f, 0, l.section.c_str());
-                    fx::HGradient(dl, ImVec2(at.x - ss * 0.45f, at.y - ss * 0.1f), ImVec2(at.x + st.x + ss * 1.6f, at.y + st.y + ss * 0.1f), U32(pal.accent, 0.2f * fade), U32(pal.accent, 0));
-                    dl->AddText(lf, ss, at, U32(pal.accent, fade), l.section.c_str());
+                    ImVec2 st = lf->CalcTextSizeA(sectionSize, 1e9f, 0, l.section.c_str());
+                    const float outside = gx0 - 7 * k - st.x;
+                    if (outside >= pos.x + 12 * k) sectionLabel(ImVec2(std::round(outside), std::round(y - ts.y / 2 - st.y - 3 * k)), l.section, fade, false);
+                    else sections.push_back({ImVec2(x0 + 9 * k, y - sectionSize - 5 * k), &l.section, fade});
                 }
             } else {
                 dl->AddLine(ImVec2(x0, y), ImVec2(x1, y), U32(pal.staff, (light ? 0.4f : 0.32f) * fade), 1);
@@ -621,8 +642,9 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
     auto flashOf = [](const React& r) { return r.age > 0.4f ? 0.0f : r.strength * std::exp(-r.age / 0.1f); };
     {
         const float kl = kickAt >= 0 ? std::max(flashOf(foot[0]), flashOf(foot[1])) : 0;
-        if (!light) fx::GlowH(dl, hitY, gx0, gx1, 12 * k, U32(mixc(pal.accent, kickC, kl), 0.2f + 0.2f * kl));
-        dl->AddLine(ImVec2(gx0, hitY), ImVec2(gx1, hitY), U32(mixc(pal.text, kickC, light ? 0.6f * kl : 0), light ? 0.6f : 0.75f + 0.25f * kl), 2 * k);
+        // A kick lights the whole line, a little: it lands right across it.
+        if (!light) fx::GlowH(dl, hitY, gx0, gx1, 12 * k, U32(mixc(pal.accent, kickC, kl), 0.2f + 0.1f * kl));
+        dl->AddLine(ImVec2(gx0, hitY), ImVec2(gx1, hitY), U32(mixc(pal.text, kickC, light ? 0.5f * kl : 0), light ? 0.6f : 0.75f + 0.15f * kl), 2 * k);
         for (size_t i = 0; i < kit.pieces.size(); i++) {
             const KitPiece& piece = kit.pieces[i];
             if (piece.column < 0) continue;
@@ -640,7 +662,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
 
     // The notes. Kicks first, right across under the rest; then rolls'
     // tails, then each lane's notes.
-    auto fadeIn = [&](double t) { return std::clamp(float((far - t) / (far * 0.12)), 0.0f, 1.0f); };
+    auto fadeIn = [&](double t) { return std::clamp(float((far - t) / (far * 0.12)), 0.0f, 1.0f) * std::clamp(float(1 + t / past), 0.0f, 1.0f); };
     dl->PushClipRect(ImVec2(pos.x, topY - 2 * k), ImVec2(pos.x + size.x, stripTop), true);
     if (kickAt >= 0) {
         const ImVec4 deep = deepOf(kickC);
@@ -675,8 +697,8 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
         if (h.piece == kickAt || s.rollTo <= s.t) continue;
         const KitPiece& kp = kit.pieces[size_t(h.piece)];
         const ImVec4 col = colour[size_t(h.piece)];
-        float cx = centreOf(kp), w = gemW * 0.42f, alpha = fadeIn(s.t);
-        ImVec2 a(cx - w / 2, yOf(std::min(s.rollTo, far + 0.2))), b(cx + w / 2, yOf(std::max(s.t, -past)));
+        float cx = centreOf(kp), w = gemW * 0.42f, alpha = fadeIn(std::max(s.t, 0.0));
+        ImVec2 a(cx - w / 2, yOf(std::min(s.rollTo, far + 0.2))), b(cx + w / 2, yOf(std::max(s.t, 0.0)));
         dl->AddRectFilled(a, b, U32(col, 0.3f * alpha), 3 * k);
         dl->AddRect(a, b, U32(col, 0.5f * alpha), 3 * k, 0, 1);
     }
@@ -712,6 +734,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
         gem(dl, at, w, hh, col, alpha, disc, h.strike, h.accent && !h.ghost && !h.grace, named, light, k);
         if (named) dl->AddText(nf, fs, ImVec2(std::round(at.x - ts.x / 2), std::round(at.y - ts.y / 2)), hollow ? U32(mixc(col, light ? kBlackC : kWhiteC, 0.25f), alpha) : U32(hexc(0x111114), 0.85f * alpha), nm);
     }
+    for (const Section& sc : sections) sectionLabel(sc.at, *sc.name, sc.fade, true);
     dl->PopClipRect();
 
     // A target just struck fills with its colour and glows, fading.
@@ -905,7 +928,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
                 // Which side each foot's beater is on: the leading foot's to the right, unless left-handed.
                 float off = float(footSide(f)) * spread;
                 float struck = foot[f].Glow(0.13f);
-                if (struck > 0.01f) fx::Glow(dl, ImVec2(pl.c.x + off, hitAt), R * 0.56f, Ry * 0.56f, U32(mixc(col, kWhiteC, 0.25f), std::min(0.9f, struck)));
+                if (struck > 0.01f) fx::Glow(dl, ImVec2(pl.c.x + off, hitAt), R * 0.56f, Ry * 0.56f, U32(mixc(col, kWhiteC, 0.25f), std::min(0.75f, 0.85f * struck)));
             }
             for (int f = 0; f < feet; f++) {
                 float off = float(footSide(f)) * spread;
@@ -1011,9 +1034,8 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
         }
     }
 
-    // The strip of names, over the foot of the lanes: the notes slide
-    // away under it. Each piece's name is under its lane, the kick's
-    // under each end of its notes.
+    // The strip of names, at the foot of the lanes. Each piece's name is
+    // under its lane, the kick's under each end of its notes.
     {
         const ImVec2 a(gx0 - 5 * k, stripTop), b(gx1 + 5 * k, stripBottom);
         if (!oled) fx::Shadow(dl, a, b, 14 * k, light ? 0.1f : 0.3f);
