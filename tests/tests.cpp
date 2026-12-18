@@ -1,5 +1,6 @@
 // shredline's tests: everything but the window. Builds on Windows (in
 // build.bat) and Linux (make test).
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -681,6 +682,61 @@ void testPiano() {
     KeyRange(21, 108, a, b);
     CHECK(a == 21 && b == 108);
     CHECK(IsBlackKey(61) && !IsBlackKey(60) && IsBlackKey(70) && !IsBlackKey(71));
+
+    // Key layouts, at a width that divides evenly and at ones that don't.
+    for (float width : {520.0f, 1001.0f, 333.5f, 2488.0f}) {
+        const float x = 36;
+        KeyLayout l = LayoutKeys(21, 108, x, width);  // the full 88
+        CHECK_EQ(l.keys.size(), size_t(88));
+        CHECK(l.x0 == x && l.x1 == std::round(x + width));
+        CHECK(l.black < l.white && std::fmod(l.black, 2.0f) == 0);
+        bool whole = true, tiled = true, even = true, centred = true, leaning = true;
+        float edge = l.x0;
+        for (int p = 21; p <= 108; p++) {
+            const KeySpan& k = l.At(p);
+            whole = whole && k.x0 == std::round(k.x0) && k.x1 == std::round(k.x1);
+            if (!IsBlackKey(p)) {
+                // White keys meet edge to edge and are all but the same width.
+                tiled = tiled && k.x0 == edge;
+                even = even && std::fabs((k.x1 - k.x0) - l.white) < 1;
+                edge = k.x1;
+                continue;
+            }
+            // A black key sits over the join between its neighbours, never
+            // far off it, and overlaps both.
+            const float join = l.At(p - 1).x1, mid = (k.x0 + k.x1) / 2;
+            centred = centred && join == l.At(p + 1).x0 && std::fabs(mid - join) <= l.black * 0.14f + 0.5f && k.x0 < join && k.x1 > join && k.x1 - k.x0 == l.black;
+            const int c = p % 12;
+            if (c == 8) leaning = leaning && mid == join;      // G#
+            if (c == 1 || c == 6) leaning = leaning && mid <= join;  // C#, F#
+            if (c == 3 || c == 10) leaning = leaning && mid >= join; // D#, A#
+        }
+        CHECK(whole);
+        CHECK(tiled && edge == l.x1);
+        CHECK(even);
+        CHECK(centred);
+        CHECK(leaning);
+    }
+    {
+        // A keyboard is its own mirror image about any D: C2 to E6 laid out
+        // is the same read from either end.
+        const int lo = 36, hi = 88;
+        for (float width : {31 * 24.0f, 31 * 17.0f, 777.0f}) {
+            KeyLayout l = LayoutKeys(lo, hi, 10, width);
+            float worst = 0;
+            for (int p = lo; p <= hi; p++) {
+                const KeySpan &a = l.At(p), &b = l.At(lo + hi - p);
+                worst = std::max({worst, std::fabs((a.x0 - l.x0) - (l.x1 - b.x1)), std::fabs((a.x1 - l.x0) - (l.x1 - b.x0))});
+            }
+            // Exactly, where the white keys are a whole number of pixels; to
+            // the pixel otherwise.
+            CHECK(worst <= (width == 777.0f ? 1.0f : 0.0f));
+        }
+        // Pitches off the ends get the end keys.
+        KeyLayout l = LayoutKeys(48, 83, 0, 420);
+        CHECK(l.At(0).x0 == l.At(48).x0 && l.At(127).x1 == l.At(83).x1 && l.At(83).x1 == 420);
+        CHECK_EQ(l.white, 20.0f);
+    }
     Track t;
     t.staves.emplace_back();
     t.program = 0;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <map>
 #include <string>
 
@@ -29,6 +30,42 @@ void KeyRange(int lo, int hi, int& from, int& to) {
     }
     from = std::max(from, 21);  // A0
     to = std::min(to, 108);     // C8
+}
+
+KeyLayout LayoutKeys(int lo, int hi, float x, float width) {
+    KeyLayout l;
+    if (hi < lo) hi = lo;
+    l.lo = lo;
+    l.hi = hi;
+    l.keys.resize(size_t(hi - lo + 1));
+    int whites = 0;
+    for (int p = lo; p <= hi; p++) whites += !IsBlackKey(p);
+    whites = std::max(1, whites);
+    l.x0 = std::round(x);
+    l.x1 = std::round(x + width);
+    l.white = (l.x1 - l.x0) / float(whites);
+    // An even number of pixels, so a black key can sit dead centre on a join.
+    l.black = std::max(2.0f, 2 * std::round(l.white * 0.29f));
+    // The join before white key i.
+    auto join = [&](int i) { return std::round(l.x0 + float(i) * l.white); };
+    // How far each black key sits off its join, in black-key widths: C#
+    // and D# lean apart, as do F# and A#; G# is centred.
+    static const float nudge[12] = {0, -0.12f, 0, 0.12f, 0, 0, -0.14f, 0, 0, 0, 0.14f, 0};
+    int wi = 0;
+    for (int p = lo; p <= hi; p++) {
+        KeySpan& k = l.keys[size_t(p - lo)];
+        if (!IsBlackKey(p)) {
+            k.x0 = join(wi);
+            k.x1 = join(wi + 1);
+            wi++;
+        } else {
+            k.x0 = join(wi) - l.black / 2 + std::round(nudge[((p % 12) + 12) % 12] * l.black);
+            // Kept on the keyboard, should a range ever start or end on one.
+            k.x0 = std::clamp(k.x0, l.x0, std::max(l.x0, l.x1 - l.black));
+            k.x1 = k.x0 + l.black;
+        }
+    }
+    return l;
 }
 
 PianoRoll BuildPianoRoll(const Score& score, const Sequence& seq, int track) {

@@ -91,7 +91,9 @@ for next time, with your settings. Saving downloads the `.gp`.
 - **Piano** (on the highway, for a piano, organ or synth part): the notes
   fall onto a keyboard, as in Synthesia, each in its key's column and as
   long as it's held; the right hand green, the left blue; keys light as
-  they sound.
+  they sound. Chords are joined along their leading edge and soft notes
+  are a little dimmer. View has "Inverse key colours" for a dark
+  keyboard: dark naturals, light sharps.
 - **Drums** (on the highway, for a drum part): the kit seen from the
   drummer's seat, only the pieces the part plays (from a three-piece to
   a double-kick kit with every tom and cymbal), each with a lane above it
