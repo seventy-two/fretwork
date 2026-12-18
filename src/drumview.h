@@ -3,7 +3,9 @@
 // drummer sees it from the seat. Every lane ends at the one line so that
 // notes struck together come down side by side; the piece under a lane
 // answers when its note lands. The kick has no lane: its notes are bars
-// right across, as rhythm games have them.
+// right across, as rhythm games have them, with a block at each end in
+// a narrow column of its own (at one end only, the foot's, on a kit with
+// two pedals).
 #pragma once
 
 #include "drums.h"
@@ -16,6 +18,7 @@ struct DrumDraw {
     const DrumChart* chart = nullptr;
     double now = 0;      // song seconds at the line
     double ahead = 2.4;  // song seconds from the line up to the top
+    double speed = 1;    // song seconds to a second of the clock: what a struck piece does runs by the clock, however slowly the song is played
     bool selection = false, looping = false;  // as HighwayDraw
     double selA = 0, selB = 0;
     bool names = false;  // each piece's name on its notes

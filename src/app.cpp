@@ -2220,6 +2220,7 @@ void App::drumView(ImVec2 size, int track) {
     d.chart = &drums_;
     d.now = pos;
     d.ahead = double(state_.highwayAhead) * speed_;
+    d.speed = speed_;
     double a = 0, b = 0;
     d.selection = selectionSpan(a, b);
     d.selA = a;

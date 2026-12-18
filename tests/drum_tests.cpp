@@ -27,15 +27,24 @@ int columnOf(const DrumKit& kit, Piece p) {
     return i < 0 ? -1 : kit.pieces[size_t(i)].column;
 }
 
+// Where a kit's kick is across it, in lanes; -1 without one.
+float kickX(const DrumKit& kit) {
+    int i = kit.Find(Piece::Kick);
+    return i < 0 ? -1 : kit.pieces[size_t(i)].x;
+}
+
 // Every lane is used once, in order from the left, and each piece sits
-// in the middle of its own.
+// in the middle of its own; the kick is under the lanes, a lane or more
+// in from their edges where there are two or more, on a join or under
+// the middle of a lane.
 void checkLanes(const DrumKit& kit) {
     int lanes = 0;
     for (const auto& p : kit.pieces) {
         if (p.piece == Piece::Kick) {
             CHECK_EQ(p.column, -1);
             CHECK(p.x >= 0 && p.x <= float(kit.columns));
-            CHECK(std::fabs(p.x - std::round(p.x)) < 1e-6);  // on a join, clear of the lanes' names
+            if (kit.columns >= 2) CHECK(p.x >= 1 - 1e-6 && p.x <= float(kit.columns - 1) + 1e-6);
+            CHECK(std::fabs(p.x * 2 - std::round(p.x * 2)) < 1e-6);
             continue;
         }
         CHECK_EQ(p.column, lanes);
@@ -52,8 +61,8 @@ void testKit() {
     CHECK_EQ(DrumKey(92), 46);
     CHECK_EQ(DrumKey(33), 37);
 
-    // A small kit: kick, snare and hi-hat. Two lanes, the kick beyond the
-    // snare as it is at a kit.
+    // A small kit: kick, snare and hi-hat. Two lanes, the kick in the
+    // middle behind them, so the kit's balanced.
     DrumKit small = MakeKit({36, 38, 42, 42, 38});
     checkLanes(small);
     CHECK_EQ(small.columns, 2);
@@ -61,7 +70,7 @@ void testKit() {
     CHECK_EQ(columnOf(small, Piece::HiHat), 0);
     CHECK_EQ(columnOf(small, Piece::Snare), 1);
     CHECK_EQ(labelOf(small, Piece::HiHat), std::string("HH"));
-    CHECK(small.Find(Piece::Kick) >= 0 && std::fabs(small.pieces[size_t(small.Find(Piece::Kick))].x - 2) < 1e-6);
+    CHECK(small.Find(Piece::Kick) >= 0 && std::fabs(kickX(small) - 1) < 1e-6);
     CHECK(small.Find(Piece::Ride) < 0 && small.Find(Piece::Tom1) < 0 && small.Find(Piece::Crash1) < 0);
     CHECK_EQ(int(small.pieceOf[36]), small.Find(Piece::Kick));
     CHECK_EQ(int(small.pieceOf[35]), -1);  // not played, so not on the kit
@@ -155,6 +164,120 @@ void testKit() {
     DrumKit kick = MakeKit({35});
     CHECK(kick.columns == 0 && kick.pieces.size() == 1);
     CHECK(MakeKit({}).pieces.empty());
+
+    // Where the kick goes. With a crash between hat and snare it's under
+    // the crash, the two that stand at its height either side of it.
+    DrumKit three = MakeKit({36, 38, 42, 49});
+    checkLanes(three);
+    CHECK_EQ(columnOf(three, Piece::Crash1), 1);
+    CHECK(std::fabs(kickX(three) - 1.5f) < 1e-6);
+    // A ride moves it no further than keeps hat and snare clear of it.
+    DrumKit four = MakeKit({36, 38, 42, 49, 51});
+    checkLanes(four);
+    CHECK(std::fabs(kickX(four) - 1.5f) < 1e-6);
+    // A usual kit: between the rack toms, the snare a lane and a half off.
+    DrumKit usual = MakeKit({36, 38, 42, 46, 49, 51, 48, 45, 43, 41});
+    checkLanes(usual);
+    CHECK_EQ(usual.columns, 8);
+    CHECK(std::fabs(kickX(usual) - 4) < 1e-6);
+    CHECK(std::fabs(kickX(usual) - (float(columnOf(usual, Piece::Tom1)) + 1)) < 1e-6);
+    // Mostly hat-side pieces: it stays where a kit has it, right of the
+    // snare, as long as that's under the lanes.
+    DrumKit hatSide = MakeKit({36, 38, 42, 49, 48, 51});
+    checkLanes(hatSide);
+    CHECK(kickX(hatSide) > float(columnOf(hatSide, Piece::Snare)) + 1);
+    // One lane: beside the piece, not behind it.
+    DrumKit one1 = MakeKit({36, 38});
+    checkLanes(one1);
+    CHECK(std::fabs(kickX(one1) - 1) < 1e-6);
+    // Every small kit, left-handed, is its right-handed self mirrored.
+    for (const std::vector<int>& keys : {std::vector<int>{36, 38, 42}, {36, 38, 42, 49}, {36, 38, 42, 49, 51}, {36, 38}, {36, 38, 42, 49, 48, 51}}) {
+        DrumKit r = MakeKit(keys), l = MakeKit(keys, false, true);
+        checkLanes(l);
+        CHECK(std::fabs(kickX(l) - (float(r.columns) - kickX(r))) < 1e-6);
+    }
+}
+
+// The drum view's layout in panels of many sizes: everything inside the
+// panel, the lanes side by side over their pieces, the whole centred,
+// the kit no taller than the lanes.
+void testLayout() {
+    std::vector<int> all;
+    for (int k = 35; k <= 59; k++) all.push_back(k);
+    const std::vector<std::vector<int>> kits = {
+        {36, 38, 42},                                              // the smallest usual kit
+        {36, 38, 42, 49},
+        {36, 38, 42, 46, 49, 51, 48, 45, 43, 41},                  // a usual one
+        {35, 36, 38, 42, 46, 49, 57, 51, 52, 55, 50, 48, 47, 45, 43},  // a big one
+        all,
+        {36},
+        {38, 42},  // no kick
+    };
+    struct Panel {
+        float w, h, k;
+    };
+    const Panel panels[] = {{1000, 560, 1}, {1000, 380, 1.5f}, {1600, 745, 1}, {1600, 690, 1.5f}, {2560, 1285, 1}, {2560, 1210, 1.5f}, {640, 420, 1}};
+    for (const auto& keys : kits)
+        for (bool left : {false, true})
+            for (const Panel& pn : panels) {
+                const DrumKit kit = MakeKit(keys, true, left);
+                const DrumLayout l = LayOutDrums(kit, pn.w, pn.h, pn.k);
+                const bool kick = kit.Find(Piece::Kick) >= 0;
+                const int lanes = std::max(1, kit.columns);
+                // Lanes: a whole number of equal ones, wide enough to read.
+                CHECK(l.lane >= 8);
+                CHECK(std::fabs((l.x1 - l.x0) - l.lane * float(kit.columns > 0 ? kit.columns : 3)) < 0.01f);
+                CHECK(kick ? l.cap >= 20 * pn.k : l.cap == 0);
+                // Each piece is under the middle of its own lane, so no two lanes' pieces share one.
+                for (const auto& p : kit.pieces)
+                    if (p.column >= 0) CHECK(std::fabs(l.XOf(p) - (l.x0 + (float(p.column) + 0.5f) * l.lane)) < 0.01f);
+                // All of it is inside the panel, with room at the left for bar numbers, and centred.
+                CHECK(l.left <= l.x0 - l.cap + 0.01f && l.right >= l.x1 + l.cap - 0.01f);
+                if (pn.w >= 1000 || lanes <= 8) {
+                    CHECK(l.left >= 20 * pn.k);
+                    CHECK(l.right <= pn.w - 20 * pn.k);
+                }
+                CHECK(std::fabs((l.left + l.right) / 2 - pn.w / 2) <= 1);
+                // From the top: where notes come in, the line, the names, the kit, the floor.
+                CHECK(l.top < l.hitY && l.hitY < l.stripTop && l.stripTop < l.stripBottom);
+                CHECK(l.stripBottom <= l.kitTop + 0.01f);
+                CHECK(l.floorY <= pn.h && l.kitTop < l.floorY);
+                CHECK(std::fabs((l.floorY - l.kitTop) - kKitHeight * l.unit) < 0.01f);
+                CHECK(l.floorY - l.kitTop <= l.hitY - l.top + 0.5f);  // the lanes get at least as much height as the kit
+                CHECK(l.hitY - l.top >= 40 * pn.k - 0.5f);
+                // Balanced: the kick is within the lanes (where there are two or more), and
+                // the pieces furthest out on each side are about as far from the middle.
+                if (kick && kit.columns >= 2) {
+                    const KitPiece& kp = kit.pieces[size_t(kit.Find(Piece::Kick))];
+                    CHECK(l.XOf(kp) >= l.x0 + l.lane - 0.01f && l.XOf(kp) <= l.x1 - l.lane + 0.01f);
+                    CHECK(std::fabs((l.x0 + l.x1) / 2 - pn.w / 2) <= 0.5f * l.unit + 1);
+                }
+                // The same kit the other way round is the same layout, mirrored.
+                if (left) {
+                    const DrumLayout r = LayOutDrums(MakeKit(keys, true, false), pn.w, pn.h, pn.k);
+                    CHECK(std::fabs(l.lane - r.lane) < 0.01f && std::fabs(l.unit - r.unit) < 0.01f && std::fabs(l.hitY - r.hitY) < 0.01f);
+                    CHECK(std::fabs((l.x0 + l.x1) - (pn.w - r.x1 + pn.w - r.x0)) <= 2);
+                }
+            }
+    // A small kit's lanes are wide enough that hat and snare stand clear
+    // of the kick's middle, each as far from it as the other.
+    {
+        const DrumKit kit = MakeKit({36, 38, 42});
+        const DrumLayout l = LayOutDrums(kit, 1600, 745, 1);
+        const float kx = l.XOf(kit.pieces[size_t(kit.Find(Piece::Kick))]);
+        const float hat = l.XOf(kit.pieces[size_t(kit.Find(Piece::HiHat))]), snare = l.XOf(kit.pieces[size_t(kit.Find(Piece::Snare))]);
+        CHECK(std::fabs((kx - hat) - (snare - kx)) < 0.01f);
+        CHECK(snare - kx >= l.unit * (PieceHalfWidth(Piece::Kick) + PieceHalfWidth(Piece::Snare)) * 0.75f);
+        CHECK(std::fabs(kx - 800) <= 1);
+    }
+    // A big kit in a narrow panel: the lanes narrow and the kit shrinks with them.
+    {
+        const DrumKit kit = MakeKit(all);
+        const DrumLayout wide = LayOutDrums(kit, 2560, 1285, 1), narrow = LayOutDrums(kit, 800, 600, 1);
+        CHECK(narrow.lane < wide.lane && narrow.unit < wide.unit);
+        CHECK(narrow.unit <= narrow.lane / 1.3f + 0.01f);
+        CHECK(narrow.left >= 0 && narrow.right <= 800);
+    }
 }
 
 void testDoubleKick() {
@@ -369,6 +492,7 @@ void testChart() {
 }  // namespace
 
 void RunDrumTests() {
+    testLayout();
     testKit();
     testDoubleKick();
     testChart();

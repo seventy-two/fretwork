@@ -38,7 +38,7 @@ enum class Strike : uint8_t {
 struct KitPiece {
     Piece piece = Piece::Snare;
     int column = -1;    // its lane, 0 the leftmost; -1 for the kick, which has none (its notes go right across)
-    float x = 0;        // its centre across the kit, in lanes: column + 0.5; the kick sits on the join of two lanes
+    float x = 0;        // its centre across the kit, in lanes: column + 0.5; the kick's is a whole or half lane, under the middle lanes
     std::string label;  // short, for the lane: HH, SN, T1
 };
 
@@ -114,5 +114,40 @@ DrumChart BuildDrumChart(const Score& score, const Sequence& seq, int track, boo
 
 // HatOpenAt is whether the hi-hat stands open at a time.
 bool HatOpenAt(const DrumChart& c, double sec);
+
+// PieceHalfWidth is half a piece's width in the picture of the kit, in
+// the kit's own units (a snare is about a unit and a half across).
+float PieceHalfWidth(Piece p);
+
+// The kit's height in the picture, in its units, from the top of the
+// highest cymbal to the floor.
+constexpr float kKitHeight = 4.2f;
+
+// Where the drum view puts things in a panel, in pixels from the panel's
+// top left: the lanes side by side above the kit, a narrow column each
+// side of them for the ends of the kick's notes, the line the notes land
+// on, a strip under it for the pieces' names, then the kit on its floor.
+struct DrumLayout {
+    float lane = 0;  // a lane's width
+    float unit = 0;  // the kit's unit
+    float cap = 0;   // the width of the column each side for the ends of the kick's notes: 0 without a kick
+    float x0 = 0, x1 = 0;  // the lanes' left and right edges
+    float top = 0;         // where notes come into view
+    float hitY = 0;        // the line they land on
+    float stripTop = 0, stripBottom = 0;  // the strip of names
+    float kitTop = 0, floorY = 0;         // the kit's picture
+    float left = 0, right = 0;            // all of it across: lanes, columns and kit
+    int lanes = 0;                        // the kit's
+
+    // XOf is the middle of a piece across the panel: under its lane.
+    float XOf(const KitPiece& p) const { return x0 + (x1 - x0) * (lanes > 0 ? p.x / float(lanes) : 0.5f); }
+};
+
+// LayOutDrums fits a kit's lanes and picture into a panel w by h at UI
+// scale k: lanes as wide as there's room for but no wider than keeps the
+// kit under them looking like one (a few pieces get more room each, to
+// stand clear of the kick), the kit up to three eighths of the height,
+// and the whole centred.
+DrumLayout LayOutDrums(const DrumKit& kit, float w, float h, float k);
 
 }  // namespace fw
