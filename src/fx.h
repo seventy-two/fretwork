@@ -57,10 +57,16 @@ inline void Shade(ImDrawList* dl, int from, float y0, float y1, ImU32 top, ImU32
 // rectangle. It's a shadow in black, a glow in a colour.
 inline void Halo(ImDrawList* dl, ImVec2 a, ImVec2 b, float spread, ImU32 col, ImVec4 sides = ImVec4(1, 1, 1, 1)) {
     if (spread <= 0 || (col & IM_COL32_A_MASK) == 0) return;
-    // Rings of points round the rectangle: at its edge, part of the way
-    // out and at the end, with the fall-off easing out rather than linear.
-    constexpr int kCorner = 6, kRing = 4 * (kCorner + 1), kRings = 4;
-    static const float dist[kRings] = {0, 0.22f, 0.55f, 1}, alpha[kRings] = {1, 0.55f, 0.16f, 0};
+    // Rings of points round the rectangle, the light falling off along
+    // one smooth curve, (1 - d)^2.5, through enough rings that the eye
+    // finds no corner in it (a few rings read as bands).
+    constexpr int kCorner = 10, kRing = 4 * (kCorner + 1), kRings = 9;
+    static float dist[kRings], alpha[kRings];
+    if (alpha[0] == 0)
+        for (int r = 0; r < kRings; r++) {
+            dist[r] = float(r) / (kRings - 1);
+            alpha[r] = std::pow(1 - dist[r], 2.5f);
+        }
     const ImVec2 uv = dl->_Data->TexUvWhitePixel;
     dl->PrimReserve((kRings - 1) * kRing * 6, kRings * kRing);
     const ImDrawIdx base = ImDrawIdx(dl->_VtxCurrentIdx);
@@ -95,11 +101,19 @@ inline void Shadow(ImDrawList* dl, ImVec2 a, ImVec2 b, float spread, float stren
 }
 
 // Glow is a soft oval of light: the colour at its centre, nothing at
-// its edge.
+// its edge, falling off along one smooth curve, (1 - d^2)^3, through
+// enough rings, and round enough for its size, that it shows no rings
+// or facets.
 inline void Glow(ImDrawList* dl, ImVec2 centre, float rx, float ry, ImU32 col) {
     if (rx <= 0 || ry <= 0 || (col & IM_COL32_A_MASK) == 0) return;
-    constexpr int kSeg = 28, kRings = 3;
-    static const float dist[kRings] = {0.4f, 0.72f, 1}, alpha[kRings] = {0.5f, 0.14f, 0};
+    constexpr int kRings = 10;
+    static float dist[kRings], alpha[kRings];
+    if (dist[0] == 0)
+        for (int r = 0; r < kRings; r++) {
+            dist[r] = float(r + 1) / kRings;
+            alpha[r] = std::pow(1 - dist[r] * dist[r], 3.0f);
+        }
+    const int kSeg = std::clamp(int(std::max(rx, ry) / 5), 32, 160);
     const ImVec2 uv = dl->_Data->TexUvWhitePixel;
     dl->PrimReserve(kSeg * 3 + (kRings - 1) * kSeg * 6, 1 + kRings * kSeg);
     const ImDrawIdx base = ImDrawIdx(dl->_VtxCurrentIdx);
