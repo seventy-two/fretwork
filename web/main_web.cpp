@@ -4,9 +4,8 @@
 // Files: tabs you open (the Open button's Browse, or dropped on the page)
 // are copied to /data/tabs, and settings live in /data; /data is kept in
 // the browser's IndexedDB, so both are there next visit. Saving writes the
-// .gp there too and downloads it. The demo song (whatever file is in /demo:
-// opened on a first visit, and put in the library once for everyone), the
-// soundfont and the fonts come in index.data.
+// .gp there too and downloads it. The demo song (the start screen's "Try
+// the demo"), the soundfont and the fonts come in index.data.
 // index.html?open=URL opens a tab from the same site.
 #include <SDL3/SDL.h>
 #include <GLES3/gl3.h>
@@ -52,6 +51,8 @@ void persist() {
         });
     });
 }
+
+std::string demoSong();
 
 class WebPlatform : public fw::Platform {
 public:
@@ -113,6 +114,7 @@ public:
         return EM_ASM_INT({ return document.fullscreenElement || document.webkitFullscreenElement ? 1 : 0; }) != 0;
     }
     std::string Download() override { return download; }
+    std::string Demo() override { return demoSong(); }
     void StartDownload() override {
         // Following the link starts the download and leaves the page be:
         // GitHub serves the file as an attachment.
@@ -158,33 +160,16 @@ void importFile(const std::string& from) {
     persist();
 }
 
-// demoSong is the demo the page came with, if any. A visitor who hasn't
-// had this one yet (/data/demos lists those given) gets a copy in the
-// library; one deleted afterwards stays deleted.
+// demoSong is the demo the page came with (whatever file is in /demo), if
+// any: the start screen offers it.
 std::string demoSong() {
-    std::error_code ec;
-    for (const auto& e : fs::directory_iterator("/demo", ec))
-        if (e.is_regular_file(ec)) return e.path().string();
-    return "";
-}
-
-void giveDemo(const std::string& demo, bool open) {
-    std::error_code ec;
-    const std::string name = fs::path(demo).filename().string();
-    std::string given;
-    {
-        std::ifstream f("/data/demos");
-        for (std::string line; std::getline(f, line);)
-            if (line == name) given = line;
-    }
-    if (open) importFile(demo);
-    else if (given.empty()) {
-        fs::create_directories(kTabs, ec);
-        fs::copy_file(demo, fs::path(kTabs) / name, fs::copy_options::skip_existing, ec);
-        app->Rescan();
-    }
-    if (given.empty()) std::ofstream("/data/demos", std::ios::app) << name << "\n";
-    persist();
+    static const std::string found = [] {
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator("/demo", ec))
+            if (e.is_regular_file(ec)) return e.path().string();
+        return std::string();
+    }();
+    return found;
 }
 
 void frame() {
@@ -253,7 +238,7 @@ void frame() {
 extern "C" {
 
 // fw_ready is called once /data is back from IndexedDB: the app starts,
-// with the file named in ?open= or else the demo on a first visit.
+// with the file named in ?open=, if any.
 // fw_download is called once the page knows the desktop app to offer:
 // what for ("Windows" or "Linux", then its version if known).
 EMSCRIPTEN_KEEPALIVE void fw_download(const char* what) { platform.download = what ? what : ""; }
@@ -265,9 +250,6 @@ EMSCRIPTEN_KEEPALIVE void fw_ready(const char* open) {
     ready = true;
     std::string file = open ? open : "";
     std::error_code ec;
-    const bool first = !fs::exists("/data/state.json", ec);
-    const std::string demo = demoSong();
-    if (!demo.empty()) giveDemo(demo, first && file.empty());
     if (!file.empty()) importFile(file);
     lastPersist = emscripten_get_now() / 1000;
 }

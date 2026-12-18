@@ -81,6 +81,9 @@ public:
     // version offers the desktop app this way. Empty: nothing to offer.
     virtual std::string Download() { return {}; }
     virtual void StartDownload() {}
+    // Demo is a song to try, offered on the start screen (the browser
+    // version's); empty for none.
+    virtual std::string Demo() { return {}; }
     // Full screen: the window over the whole of its monitor with nothing
     // round it (in a browser, the page over the whole screen). The app
     // hides its title bar then.

@@ -566,28 +566,60 @@ void App::emptyState(ImVec2 size) {
         ImGui::PopFont();
         y += 40 * k;
     }
-    // In the browser: the desktop app to download, quieter than Open.
-    if (const std::string dlFor = plat_->Download(); !dlFor.empty()) {
-        y += 10 * k;
-        const std::string label = "Download" + downloadText(dlFor);
+    // In the browser: a song to try and the desktop app to download, side
+    // by side under Open and quieter than it.
+    {
+        struct Second {
+            std::string label;
+            Icon icon;
+            const char* id;
+            const char* tip;
+            float w = 0;
+        };
+        std::vector<Second> row;
+        const std::string demo = plat_->Demo();
+        const std::string dlFor = plat_->Download();
+        if (!demo.empty()) row.push_back({"Try the demo", Icon::Play, "##demobig", nullptr});
+        if (!dlFor.empty())
+            row.push_back({"Download" + downloadText(dlFor), Icon::Download, "##downloadbig", "The desktop app: faster, opens your tab folders, and works offline"});
+        const std::string demoTip = demo.empty() ? "" : u8(fs::u8path(demo).stem());
+        const float iw = 14 * k, pad = 16 * k, gapX = 10 * k, bh = 34 * k;
+        float total = 0;
         ImGui::PushFont(bold_);
-        const ImVec2 ts = ImGui::CalcTextSize(label.c_str());
+        for (Second& s2 : row) {
+            s2.w = std::max(150 * k, ImGui::CalcTextSize(s2.label.c_str()).x + iw + 8 * k + 2 * pad);
+            total += s2.w;
+        }
         ImGui::PopFont();
-        const float iw = 14 * k, pad = 16 * k;
-        ImVec2 bs(std::max(150 * k, ts.x + iw + 8 * k + 2 * pad), 34 * k), a(std::round(cx - bs.x / 2), std::round(y)), b(a.x + bs.x, a.y + bs.y);
-        ImGui::SetCursorScreenPos(a);
-        if (ImGui::InvisibleButton("##downloadbig", bs)) plat_->StartDownload();
-        const bool held = ImGui::IsItemActive();
-        const float lit = ease(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.0f : 0.0f, 16);
-        fx::VGradient(dl, a, b, fx::Fade(fx::Blend(U32(p.frame), U32(p.hover), lit), in), fx::Fade(fx::Blend(U32(p.frame), U32(p.hover), held ? 1.0f : lit * 0.6f), in));
-        dl->AddRect(a, b, fx::Fade(fx::Blend(U32(p.border), U32(p.accent), lit), in), 0, 0, 1);
-        const float x0 = std::round(cx - (iw + 8 * k + ts.x) / 2), my = a.y + bs.y / 2 + (held ? 1 : 0);
-        drawIcon(dl, Icon::Download, ImVec2(x0 + iw / 2, my), iw * 0.5f, fx::Fade(fx::Blend(U32(p.text), U32(p.accent), lit), in));
-        ImGui::PushFont(bold_);
-        dl->AddText(ImVec2(x0 + iw + 8 * k, std::round(my - ts.y / 2)), U32(p.text, in), label.c_str());
-        ImGui::PopFont();
-        if (ImGui::IsItemHovered()) tooltip("The desktop app: faster, opens your tab folders, and works offline");
-        y += bs.y + 6 * k;
+        if (!row.empty()) {
+            total += gapX * float(row.size() - 1);
+            y += 10 * k;
+            // Too narrow for a row: one under the other.
+            const bool stack = total > size.x - 40 * k;
+            float x = std::round(cx - total / 2);
+            for (const Second& s2 : row) {
+                ImVec2 bs(s2.w, bh), a(stack ? std::round(cx - s2.w / 2) : x, std::round(y)), b(a.x + bs.x, a.y + bs.y);
+                ImGui::SetCursorScreenPos(a);
+                if (ImGui::InvisibleButton(s2.id, bs)) {
+                    if (s2.icon == Icon::Play) Open(demo);
+                    else plat_->StartDownload();
+                }
+                const bool held = ImGui::IsItemActive();
+                const float lit = ease(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.0f : 0.0f, 16);
+                fx::VGradient(dl, a, b, fx::Fade(fx::Blend(U32(p.frame), U32(p.hover), lit), in), fx::Fade(fx::Blend(U32(p.frame), U32(p.hover), held ? 1.0f : lit * 0.6f), in));
+                dl->AddRect(a, b, fx::Fade(fx::Blend(U32(p.border), U32(p.accent), lit), in), 0, 0, 1);
+                ImGui::PushFont(bold_);
+                const ImVec2 ts = ImGui::CalcTextSize(s2.label.c_str());
+                const float x0 = std::round(a.x + (bs.x - (iw + 8 * k + ts.x)) / 2), my = a.y + bs.y / 2 + (held ? 1 : 0);
+                drawIcon(dl, s2.icon, ImVec2(x0 + iw / 2, my), iw * 0.5f, fx::Fade(fx::Blend(U32(p.text), U32(p.accent), lit), in));
+                dl->AddText(ImVec2(x0 + iw + 8 * k, std::round(my - ts.y / 2)), U32(p.text, in), s2.label.c_str());
+                ImGui::PopFont();
+                if (ImGui::IsItemHovered()) tooltip(s2.tip ? s2.tip : demoTip.c_str());
+                if (stack) y += bh + 8 * k;
+                x += s2.w + gapX;
+            }
+            y += stack ? -2 * k : bh + 6 * k;
+        }
     }
     // Recent files.
     if (!recent.empty()) {
