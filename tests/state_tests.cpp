@@ -1,10 +1,15 @@
 // Tests for the settings file: a value of the wrong kind, a file that
 // isn't JSON, or one from before settings had a version never stops the
-// app; what it can read, it keeps.
+// app; what it can read, it keeps. And for two things the settings set:
+// the library's folders, and the sound delay's sums (delay.h).
+#include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
+#include <vector>
 
+#include "delay.h"
 #include "state.h"
 #include "tests.h"
 
@@ -72,10 +77,221 @@ void testVersions() {
     fs::remove(p);
 }
 
+bool near(double a, double b, double by = 1e-6) { return std::fabs(a - b) <= by; }
+
+void testDelaySetting() {
+    // Kept to its range; the wrong kind is none.
+    for (const auto& [text, want] : std::vector<std::pair<const char*, int>>{
+             {R"({"audioDelay":180})", 180}, {R"({"audioDelay":-500})", kDelayMin}, {R"({"audioDelay":9999})", kDelayMax},
+             {R"({"audioDelay":"late"})", 0}, {R"({})", 0}}) {
+        const std::string p = writeTemp("delay", text);
+        CHECK_EQ(LoadState(p).audioDelay, want);
+        fs::remove(p);
+    }
+    State a;
+    a.audioDelay = -40;
+    const std::string p = (fs::temp_directory_path() / "shredline-test-delay-round.json").string();
+    SaveState(a, p);
+    CHECK_EQ(LoadState(p).audioDelay, -40);
+    fs::remove(p);
+}
+
+void testLibraryFolders() {
+    const std::vector<std::string> usual{"/home/me/Documents/guitar", "/home/me/Downloads"};
+    // Not chosen: the usual ones, and nothing about them in the file.
+    State a;
+    CHECK(!a.libraryChosen && a.Library(usual) == usual);
+    const std::string p = (fs::temp_directory_path() / "shredline-test-library.json").string();
+    SaveState(a, p);
+    {
+        std::stringstream text;
+        text << std::ifstream(p).rdbuf();
+        CHECK(text.str().find("libraryDirs") == std::string::npos);
+    }
+    CHECK(!LoadState(p).libraryChosen);
+    // Adding starts from the usual ones; the same folder isn't added
+    // twice, however it's spelt.
+    CHECK(a.AddLibraryDir("/mnt/tabs/", usual));
+    CHECK(a.libraryChosen && a.libraryDirs.size() == 3 && a.libraryDirs[2] == "/mnt/tabs");
+    CHECK(!a.AddLibraryDir("/mnt/tabs", usual) && !a.AddLibraryDir("/home/me/Downloads/", usual) && !a.AddLibraryDir("", usual));
+    CHECK(a.libraryDirs.size() == 3);
+    CHECK(a.AddLibraryDir("/", usual) && a.libraryDirs.back() == "/");
+    // Chosen folders are kept, and read back.
+    SaveState(a, p);
+    State b = LoadState(p);
+    CHECK(b.libraryChosen && b.libraryDirs == a.libraryDirs && b.Library(usual) == a.libraryDirs);
+    // Taking folders out, down to none: none is a choice, not the usual ones.
+    CHECK(!b.RemoveLibraryDir("/not/there", usual));
+    for (const std::string& d : b.Library(usual)) CHECK(b.RemoveLibraryDir(d + (d == "/" ? "" : "/"), usual));
+    CHECK(b.libraryChosen && b.libraryDirs.empty() && b.Library(usual).empty());
+    SaveState(b, p);
+    const State c = LoadState(p);
+    CHECK(c.libraryChosen && c.Library(usual).empty());
+    fs::remove(p);
+    // Taking out a usual one before any is chosen leaves the other.
+    State d;
+    CHECK(d.RemoveLibraryDir("/home/me/Downloads", usual));
+    CHECK(d.libraryChosen && d.libraryDirs.size() == 1 && d.libraryDirs[0] == usual[0]);
+    // Odd entries are passed over; the wrong kind is no choice at all.
+    const std::string odd = writeTemp("library-odd", R"({"libraryDirs":["/a",3,"",null,"/b"]})");
+    const State e = LoadState(odd);
+    CHECK(e.libraryChosen && e.libraryDirs == (std::vector<std::string>{"/a", "/b"}));
+    fs::remove(odd);
+    const std::string wrong = writeTemp("library-wrong", R"({"libraryDirs":"/a"})");
+    CHECK(!LoadState(wrong).libraryChosen && LoadState(wrong).Library(usual) == usual);
+    fs::remove(wrong);
+}
+
+// play runs a delay line for a stretch of frames at 60 a second, the
+// player moving on evenly at speed, and returns what's shown at the end.
+double play(DelayLine& line, double& now, double& pos, double seconds, double lag, double speed = 1) {
+    double shown = pos;
+    for (int f = 0; f < int(std::lround(seconds * 60)); f++) {
+        now += 1.0 / 60;
+        pos += speed / 60;
+        shown = line.Shown(now, pos, lag, speed);
+    }
+    return shown;
+}
+
+void testDelayLine() {
+    // Playing steadily: what's shown is behind the player by the lag, in
+    // the song's seconds at the playing speed.
+    {
+        DelayLine line;
+        double now = 100, pos = 5, shown = 0;
+        shown = play(line, now, pos, 2, 0.3);
+        CHECK(near(shown, pos - 0.3));
+        DelayLine half;
+        now = 0, pos = 5;
+        shown = play(half, now, pos, 2, 0.3, 0.5);
+        CHECK(near(shown, pos - 0.15));
+    }
+    // Just started: nothing has been heard yet, so the place stays where
+    // playing began until the lag has passed, then moves off evenly.
+    {
+        DelayLine line;
+        double now = 0, pos = 8, shown = 0;
+        CHECK(near(line.Shown(now, pos, 0.25, 1), 8));
+        shown = play(line, now, pos, 0.2, 0.25);
+        CHECK(near(shown, 8));
+        shown = play(line, now, pos, 0.1, 0.25);
+        CHECK(near(shown, 8.05));
+        shown = play(line, now, pos, 1, 0.25);
+        CHECK(near(shown, pos - 0.25));
+    }
+    // No lag is the player's own place; a lag below nothing draws ahead.
+    {
+        DelayLine line;
+        double now = 0, pos = 3, shown = 0;
+        shown = play(line, now, pos, 1, 0);
+        CHECK(near(shown, pos));
+        shown = play(line, now, pos, 1, -0.1);
+        CHECK(near(shown, pos + 0.1));
+        shown = play(line, now, pos, 1, -0.1, 0.5);
+        CHECK(near(shown, pos + 0.05));
+    }
+    // A jump (a seek): the old place carries on being shown until the lag
+    // has passed, then the new one, with nothing drawn in between.
+    {
+        DelayLine line;
+        double now = 0, pos = 1;
+        play(line, now, pos, 1, 0.3);
+        const double before = pos;
+        pos = 40;
+        for (int f = 0; f < 30; f++) {
+            now += 1.0 / 60;
+            pos += 1.0 / 60;
+            const double shown = line.Shown(now, pos, 0.3, 1);
+            // 18 frames of lag: the old place for 17, the new from the 19th.
+            if (f < 17) CHECK(shown <= before + 1e-6 && shown > before - 0.31);
+            else if (f > 18) CHECK(near(shown, pos - 0.3));
+            CHECK(shown <= before + 1e-6 || shown >= 40);
+        }
+    }
+    // A loop coming round: its end is shown out before its start is again.
+    {
+        DelayLine line;
+        double now = 0, pos = 2;
+        bool wentBack = false, between = false;
+        double last = pos, most = pos;
+        for (int f = 0; f < 600; f++) {
+            now += 1.0 / 60;
+            pos += 1.0 / 60;
+            if (pos >= 4) pos -= 2;  // [2, 4) looped
+            const double shown = line.Shown(now, pos, 0.2, 1);
+            most = std::max(most, shown);
+            if (shown < last - 1e-6) {
+                wentBack = true;
+                between |= !(last > 3.95 && shown < 2.05);  // only ever from the end to the start
+            }
+            last = shown;
+        }
+        CHECK(wentBack && !between);
+        CHECK(most > 3.95 && most < 4 + 1e-6);
+    }
+    // The player moves a buffer at a time: what's shown never runs back,
+    // and stays within a buffer of the even answer.
+    {
+        DelayLine line;
+        double now = 0, last = 0;
+        bool back = false, far = false;
+        for (int f = 0; f < 300; f++) {
+            now += 1.0 / 60;
+            const double pos = std::floor(now / 0.05) * 0.05;  // 50 ms buffers
+            const double shown = line.Shown(now, pos, 0.12, 1);
+            back |= shown < last - 1e-9;
+            far |= f > 30 && std::fabs(shown - (now - 0.12)) > 0.051;
+            last = shown;
+        }
+        CHECK(!back && !far);
+    }
+    // After a gap in the asking (stopped, then playing again somewhere
+    // else) it starts afresh.
+    {
+        DelayLine line;
+        double now = 0, pos = 1;
+        play(line, now, pos, 1, 0.3);
+        now += 2;
+        CHECK(near(line.Shown(now, 20, 0.3, 1), 20));
+        CHECK(!line.Empty());
+        line.Clear();
+        CHECK(line.Empty() && near(line.At(5), 0));
+    }
+}
+
+void testDelayByEar() {
+    const double beat = 0.6;
+    // The ball lands on each beat and is at its top half-way between.
+    CHECK(near(Bounce(0, beat), 0) && near(Bounce(1.8, beat), 0) && near(Bounce(0.3, beat), 1) && near(Bounce(2.1, beat), 1));
+    CHECK(near(Bounce(0.15, beat), Bounce(0.45, beat)) && Bounce(0.15, beat) > 0.7);
+    CHECK(near(Bounce(-0.3, beat), 1) && near(Bounce(-0.6, beat), 0));
+    // Taps a steady 200 ms after each click, whichever clicks they were.
+    CHECK_EQ(TapDelay({0.2, 0.8, 1.4, 2.6, 6.2}, beat, kDelayMin, kDelayMax), 200);
+    // A little either way averages out; the answer is to the nearest 5 ms.
+    CHECK_EQ(TapDelay({0.17, 0.79, 1.43, 2.01}, beat, kDelayMin, kDelayMax), 200);
+    CHECK_EQ(TapDelay({0.183, 0.783, 1.383, 1.983}, beat, kDelayMin, kDelayMax), 185);
+    // Taps either side of the click are close to each other, not a beat apart.
+    CHECK_EQ(TapDelay({0.59, 0.01, 1.19, 1.21}, beat, kDelayMin, kDelayMax), 0);
+    // Just before each click is an early tap, as far as the range goes
+    // back; beyond that it's a late one.
+    CHECK_EQ(TapDelay({0.55, 1.15, 1.75, 2.35}, beat, kDelayMin, kDelayMax), -50);
+    CHECK_EQ(TapDelay({0.45, 1.05, 1.65, 2.25}, beat, kDelayMin, kDelayMax), kDelayMax);
+    CHECK_EQ(TapDelay({0.38, 0.98, 1.58, 2.18}, beat, kDelayMin, kDelayMax), 380);
+    CHECK_EQ(TapDelay({}, beat, kDelayMin, kDelayMax), 0);
+    // The range the delay can be set to fits within a beat of the test,
+    // so each tap has one answer.
+    CHECK((kDelayMax - kDelayMin) / 1000.0 <= beat);
+}
+
 }  // namespace
 
 void RunStateTests() {
     testWrongKinds();
     testNotJson();
     testVersions();
+    testDelaySetting();
+    testLibraryFolders();
+    testDelayLine();
+    testDelayByEar();
 }

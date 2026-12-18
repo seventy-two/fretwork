@@ -91,16 +91,12 @@ void App::titleBar() {
         // Unsaved changes: a dot in the accent colour.
         if (modified()) dl->AddCircleFilled(ImVec2(x + 10 * k, o.y + h / 2 + 1 * k), 3 * k, U32(p.accent), 12);
     }
-    // Window buttons.
-    if (!plat_->WindowButtons()) {
-        captionButtonsX_ = w;
-        ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + h));
-        ImGui::Dummy(ImVec2(0, 0));
-        return;
-    }
-    float bw = 46 * k;
-    captionButtonsX_ = w - bw * 3;
-    ImGui::SetCursorScreenPos(ImVec2(o.x + w - bw * 3, o.y));
+    // Window buttons: full screen, then the usual three where the window
+    // is the app's (not in a browser).
+    const float bw = 46 * k;
+    const float buttons = plat_->WindowButtons() ? 4.0f : 1.0f;
+    captionButtonsX_ = w - bw * buttons;
+    ImGui::SetCursorScreenPos(ImVec2(o.x + w - bw * buttons, o.y));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0);
     auto winButton = [&](const char* id, Icon icon, bool danger) {
         ImVec2 at = ImGui::GetCursorScreenPos();
@@ -113,9 +109,13 @@ void App::titleBar() {
         ImGui::SameLine(0, 0);
         return clicked;
     };
-    if (winButton("##min", Icon::Minimise, false)) plat_->Minimise();
-    if (winButton("##max", plat_->Maximised() ? Icon::Restore : Icon::Maximise, false)) plat_->ToggleMaximise();
-    if (winButton("##close", Icon::Close, true)) RequestClose();
+    if (winButton("##full", Icon::FullScreen, false)) setFullScreen(true);
+    tooltip("Full screen (F11)");
+    if (plat_->WindowButtons()) {
+        if (winButton("##min", Icon::Minimise, false)) plat_->Minimise();
+        if (winButton("##max", plat_->Maximised() ? Icon::Restore : Icon::Maximise, false)) plat_->ToggleMaximise();
+        if (winButton("##close", Icon::Close, true)) RequestClose();
+    }
     ImGui::PopStyleVar();
     ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + h));
     ImGui::Dummy(ImVec2(0, 0));
@@ -131,7 +131,7 @@ void App::toolbar() {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     // The title bar's shading carries on down the first row.
     {
-        const float above = kTitleH * k + ImGui::GetStyle().ItemSpacing.y;
+        const float above = plat_->FullScreen() ? 0 : kTitleH * k + ImGui::GetStyle().ItemSpacing.y;
         fx::VGradient(dl, o, ImVec2(o.x + w, o.y + h), fx::Blend(U32(p.raised), U32(p.bg), above / (above + h)), U32(p.bg));
     }
     ImGui::SetCursorScreenPos(ImVec2(o.x + 10 * k, o.y + (h - 32 * k) / 2));
@@ -140,7 +140,7 @@ void App::toolbar() {
     // starts the next group (width, in unscaled pixels) after a separator,
     // or on a new row if it wouldn't fit.
     int rows = 1;
-    const float limit = o.x + w - 10 * k - 76 * k;  // theme and help stay on the first row
+    const float limit = o.x + w - 10 * k - 112 * k;  // settings, theme and help stay on the first row
     auto group = [&](float width) {
         ImGui::SameLine(0, 0);
         float x = ImGui::GetCursorScreenPos().x;
@@ -390,9 +390,9 @@ void App::toolbar() {
     if (iconButton("##redo", Icon::Redo, false, "Redo (Ctrl+Y)", hist_.CanRedo())) {
         if (hist_.Redo(score_, caret_)) afterEdit();
     }
-    // Right-hand side of the first row: theme and help, and in the
-    // browser the desktop app to download.
-    float right = o.x + w - 10 * k - 32 * k * 2 - 4 * k;
+    // Right-hand side of the first row: settings, theme and help, and in
+    // the browser the desktop app to download.
+    float right = o.x + w - 10 * k - 32 * k * 3 - 4 * k * 2;
     if (const std::string dlFor = plat_->Download(); !dlFor.empty() && loaded_) {
         ImGui::SameLine();
         ImGui::SetCursorScreenPos(ImVec2(right - 36 * k - 6 * k, o.y + (h - 32 * k) / 2));
@@ -400,6 +400,9 @@ void App::toolbar() {
         if (iconButton("##download", Icon::Download, false, tip.c_str())) plat_->StartDownload();
     }
     ImGui::SameLine();
+    ImGui::SetCursorScreenPos(ImVec2(right, o.y + (h - 32 * k) / 2));
+    if (iconButton("##settings", Icon::Settings, false, "Settings: sound delay, full screen, folders (Ctrl+,)")) settingsRequested_ = true;
+    right += 36 * k;
     ImGui::SetCursorScreenPos(ImVec2(right, o.y + (h - 32 * k) / 2));
     const char* themeTip = state_.theme == Theme::Dark ? "Theme: dark (Ctrl+T)" : state_.theme == Theme::Oled ? "Theme: OLED black (Ctrl+T)" : "Theme: light (Ctrl+T)";
     if (iconButton("##theme", Icon::Theme, false, themeTip)) state_.theme = NextTheme(state_.theme);

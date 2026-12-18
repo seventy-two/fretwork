@@ -15,6 +15,7 @@
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shobjidl.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -179,12 +180,65 @@ public:
         path = narrow(buf);
         return true;
     }
+    // PickFolder is Explorer's folder picker; the app waits for it, as it
+    // does for PickFile's.
+    void PickFolder() override {
+        IFileOpenDialog* dlg = nullptr;
+        if (FAILED(CoCreateInstance(__uuidof(FileOpenDialog), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) return;
+        std::string path;
+        DWORD options = 0;
+        if (SUCCEEDED(dlg->GetOptions(&options))) dlg->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+        dlg->SetTitle(L"Add a folder of tabs");
+        if (SUCCEEDED(dlg->Show(hwnd))) {  // fails if cancelled
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(dlg->GetResult(&item)) && item) {
+                PWSTR p = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &p)) && p) path = narrow(p);
+                CoTaskMemFree(p);
+                item->Release();
+            }
+        }
+        dlg->Release();
+        framesWanted = 3;
+        if (!path.empty() && app) app->AddLibraryFolder(path);
+    }
 
-    // savePlace keeps the window's size and place for next time.
+    // Full screen is the window without its frame's styles, over the
+    // whole of the monitor it's on (the taskbar gives way to a window
+    // like that); leaving puts back the place it had, maximised or not.
+    // It isn't kept for next time.
+    void SetFullScreen(bool on) override {
+        if (on == full_ || !hwnd || test) return;
+        const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        if (on) {
+            MONITORINFO mi{sizeof(mi)};
+            WINDOWPLACEMENT wp{sizeof(wp)};
+            if (!GetWindowPlacement(hwnd, &wp) || !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) return;
+            before_ = wp;
+            full_ = true;  // before the window changes: its messages ask
+            // A maximised window stops being one (its placement, kept
+            // above, maximises it again on the way back): left maximised,
+            // it wouldn't be given its old size back.
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style & ~LONG_PTR(WS_OVERLAPPEDWINDOW | WS_MAXIMIZE));
+            SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
+                         mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        } else {
+            full_ = false;
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_OVERLAPPEDWINDOW);
+            SetWindowPlacement(hwnd, &before_);
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        }
+        framesWanted = 3;  // drawn again at its new size
+    }
+    bool FullScreen() override { return full_; }
+
+    // savePlace keeps the window's size and place for next time: in full
+    // screen, the ones it will go back to.
     void savePlace() {
         if (!app || !hwnd || test) return;
         WINDOWPLACEMENT wp{sizeof(wp)};
-        if (!GetWindowPlacement(hwnd, &wp)) return;
+        if (full_) wp = before_;
+        else if (!GetWindowPlacement(hwnd, &wp)) return;
         auto& s = app->Settings();
         const RECT& r = wp.rcNormalPosition;
         s.windowX = r.left, s.windowY = r.top, s.windowW = r.right - r.left, s.windowH = r.bottom - r.top;
@@ -196,6 +250,8 @@ private:
     std::vector<uint8_t> hf_;
     std::vector<uint8_t> wb_;
     std::vector<uint8_t> sf_;
+    bool full_ = false;
+    WINDOWPLACEMENT before_{sizeof(WINDOWPLACEMENT)};  // the window's place before full screen
 };
 
 WinPlatform platform;
@@ -328,7 +384,7 @@ LRESULT hitTest(HWND h, LPARAM lParam) {
     ScreenToClient(h, &pt);
     RECT rc;
     GetClientRect(h, &rc);
-    if (!IsZoomed(h)) {
+    if (!IsZoomed(h) && !platform.FullScreen()) {
         UINT dpi = GetDpiForWindow(h);
         int band = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
         int corner = band * 2;
@@ -356,7 +412,8 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam) {
         if (wParam) {
             // All client area, but a maximised window keeps inside the
             // screen's work area (Windows hangs its frame off the edges).
-            if (IsZoomed(h)) {
+            // Full screen has no frame to hang, and is the whole monitor.
+            if (IsZoomed(h) && !platform.FullScreen()) {
                 auto* p = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
                 UINT dpi = GetDpiForWindow(h);
                 int fx = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);

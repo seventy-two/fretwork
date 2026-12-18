@@ -8,7 +8,9 @@
 // Script lines: wait N | key NAME [ctrl] [shift] [alt] | click X Y |
 // drag X1 Y1 X2 Y2 | move X Y | type TEXT | wheel DY [ctrl] | shot FILE.ppm |
 // theme dark|light|oled | zoom Z | play SECONDS | open FILE | quit |
-// animating (prints whether the app still wants frames: 0 once all is still)
+// animating (prints whether the app still wants frames: 0 once all is still) |
+// position (prints where the song is drawn, in seconds) | folder DIR (adds
+// a library folder, as the folder picker would)
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
 #include <unistd.h>
@@ -21,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <string>
 
@@ -138,9 +141,42 @@ public:
         if (window) SDL_SetWindowTitle(window, t.c_str());
     }
     bool Audio() override { return !mute; }
+    // Full screen is asked of the window manager, which answers in its own
+    // time (and under a bare X server never does): what was asked for is
+    // what's reported, put right by the window's own events if it's
+    // changed some other way.
+    void SetFullScreen(bool on) override {
+        full = on;
+        SDL_SetWindowFullscreen(window, on);
+    }
+    bool FullScreen() override { return full; }
+    bool full = false;
+    // The folder picker is the desktop's (through its portal, or zenity),
+    // and doesn't hold the app up: the folder comes back later, perhaps
+    // on another thread, and the main loop hands it to the app.
+    void PickFolder() override {
+        SDL_ShowOpenFolderDialog(
+            [](void* self, const char* const* files, int) {
+                auto* p = static_cast<LinuxPlatform*>(self);
+                std::lock_guard<std::mutex> lock(p->pickedMu_);
+                if (!files) p->picked_.push_back("");  // no picker to show
+                else if (files[0]) p->picked_.push_back(files[0]);  // else cancelled
+            },
+            this, window, nullptr, false);
+    }
+    // TakePicked is the folders picked since it was last asked; an empty
+    // one stands for a picker that couldn't be shown.
+    std::vector<std::string> TakePicked() {
+        std::lock_guard<std::mutex> lock(pickedMu_);
+        std::vector<std::string> out;
+        out.swap(picked_);
+        return out;
+    }
 
 private:
     std::vector<uint8_t> sf_;
+    std::mutex pickedMu_;
+    std::vector<std::string> picked_;
 };
 
 LinuxPlatform platform;
@@ -170,6 +206,7 @@ ImGuiKey keyNamed(const std::string& n) {
         {"pgup", ImGuiKey_PageUp}, {"backspace", ImGuiKey_Backspace}, {"f1", ImGuiKey_F1}, {"kpadd", ImGuiKey_KeypadAdd},
         {"kpsub", ImGuiKey_KeypadSubtract}, {"period", ImGuiKey_Period}, {"slash", ImGuiKey_Slash}, {"equal", ImGuiKey_Equal},
         {"minus", ImGuiKey_Minus}, {"tab", ImGuiKey_Tab}, {"f3", ImGuiKey_F3}, {"f9", ImGuiKey_F9}, {"semicolon", ImGuiKey_Semicolon},
+        {"f11", ImGuiKey_F11}, {"comma", ImGuiKey_Comma},
         {"lbracket", ImGuiKey_LeftBracket}, {"rbracket", ImGuiKey_RightBracket}};
     for (auto& [name, key] : named)
         if (n == name) return key;
@@ -283,6 +320,12 @@ struct Script {
             app->Open(rest.substr(rest.find_first_not_of(' ')));
         } else if (cmd == "animating") {
             std::printf("animating %d\n", app->Animating() ? 1 : 0);
+        } else if (cmd == "position") {
+            std::printf("position %.4f\n", app->ShownPosition());
+        } else if (cmd == "folder") {
+            std::string rest;
+            std::getline(in, rest);
+            app->AddLibraryFolder(rest.substr(rest.find_first_not_of(' ')));
         } else if (cmd == "quit") {
             running = false;
         }
@@ -342,6 +385,7 @@ int main(int argc, char** argv) {
         int ww = 0, wh = 0;
         SDL_GetWindowSize(win, &ww, &wh);
         const int band = 6;
+        if (platform.full) return SDL_HITTEST_NORMAL;  // nothing to resize or drag
         if (pt->y >= wh - band && pt->x >= ww - band * 3) return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
         if (pt->x >= ww - band) return SDL_HITTEST_RESIZE_RIGHT;
         if (pt->y >= wh - band) return SDL_HITTEST_RESIZE_BOTTOM;
@@ -365,6 +409,13 @@ int main(int argc, char** argv) {
             ImGui_ImplSDL3_ProcessEvent(&e);
             if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) app->RequestClose();
             if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) app->Drop({e.drop.data});
+            if (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN) platform.full = true;
+            if (e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) platform.full = false;
+        }
+        for (const auto& dir : platform.TakePicked()) {
+            if (dir.empty()) app->Say("No folder picker here: it needs zenity or the desktop's portal", true);
+            else app->AddLibraryFolder(dir);
+            any = true;
         }
         Uint64 now = SDL_GetTicksNS();
         double dt = double(now - last) / 1e9;

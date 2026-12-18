@@ -76,6 +76,15 @@ public:
     // Loops counts the times round the range since playing started.
     int Loops() const { return loops_; }
 
+    // SetTestClick starts or stops a steady click, one every kTestBeat
+    // seconds, for setting the sound delay by ear; it sounds only while
+    // nothing is playing. TestClock is how long it has run, in seconds as
+    // rendered: there's a click at every whole beat of it.
+    void SetTestClick(bool on);
+    bool TestClick() const { return testOn_; }
+    double TestClock() const { return testClock_; }
+    static constexpr double kTestBeat = 0.6;
+
     // Render fills out with interleaved stereo frames; the audio thread's
     // work, public for tests and tools.
     void Render(float* out, unsigned frames);
@@ -114,6 +123,9 @@ private:
     Mix recMix_;
     std::atomic<bool> hasRecording_{false};
     std::vector<float> autoVolume_, autoPan_, expression_;  // by channel slot: the file's, as it changes
+    std::atomic<bool> testOn_{false};  // the delay test's click
+    std::atomic<double> testClock_{0};
+    double testNext_ = 0;  // when its next click is due, on testClock_
 };
 
 }  // namespace fw
