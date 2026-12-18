@@ -247,7 +247,7 @@ void App::pianoView(ImVec2 size, int track) {
         aheadSlider("##pa");
         check("Inverse key colours (dark keyboard)", &state_.pianoInverse);
         ImGui::TextDisabled("Colours");
-        colourGrid({{HandKey(0), {HandColour(0, state_.theme), "Right hand"}}, {HandKey(1), {HandColour(1, state_.theme), "Left hand"}}}, 2);
+        colourGrid({{HandKey(0), {HandColour(0, state_.theme), "Right hand"}}, {HandKey(1), {HandColour(1, state_.theme), "Left hand"}}}, 2, ColourSet::Hands);
         highwayListEnd();
     }
     highwayEnd(at, size, track);
@@ -290,7 +290,7 @@ void App::drumView(ImVec2 size, int track) {
             });
             std::vector<std::pair<std::string, std::pair<ImVec4, std::string>>> items;
             for (const KitPiece* kp : order) items.push_back({DrumColourKey(kp->piece), {PieceColour(kp->piece, state_.theme), kp->label}});
-            colourGrid(items, 4);
+            colourGrid(items, 4, ColourSet::Drums);
         }
         highwayListEnd();
     }
@@ -298,7 +298,7 @@ void App::drumView(ImVec2 size, int track) {
 }
 
 void App::highwayView(ImVec2 size) {
-    SetChosenColours(state_.colours);  // the colours picked in the View lists
+    SetChosenColours(state_.colours, state_.theme == Theme::Light);  // the colours picked in the View lists
     const Palette& p = PaletteOf(state_.theme);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, U32(p.paper));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -402,7 +402,7 @@ void App::stringsView(ImVec2 size, int track) {
                 std::string name = size_t(s - 1) < hw_.tuning.size() ? NoteName(hw_.tuning[size_t(s - 1)], FlatTuning(hw_.tuning)) : std::to_string(s);
                 items.push_back({StringKey(StringSlot(s, n)), {LaneColour(s, n, state_.theme), name}});
             }
-            colourGrid(items, n > 6 ? 4 : 3);
+            colourGrid(items, n > 6 ? 4 : 3, ColourSet::Strings);
         }
         if (partner >= 0) {
             const Track& pt = score_.tracks[size_t(partner)];

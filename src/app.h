@@ -31,6 +31,8 @@
 
 namespace fw {
 
+enum class ColourSet;  // colours.h
+
 struct ViewDraw;  // highwayview.h
 
 // Where to start, from the command line.
@@ -329,7 +331,7 @@ private:
     // downloadText turns Platform::Download's answer into " 1.2.0 for Windows".
     static std::string downloadText(const std::string& what);
     void colourPick(const std::string& key, ImVec4 now, const char* name);
-    void colourGrid(const std::vector<std::pair<std::string, std::pair<ImVec4, std::string>>>& items, int perRow);
+    void colourGrid(const std::vector<std::pair<std::string, std::pair<ImVec4, std::string>>>& items, int perRow, ColourSet set);
     // slider is the mixer's: a slim track filled up to a grab.
     // With `from`, it's filled out from that value (a pan's centre, no
     // transposing) rather than up from its low end, and has a notch there.

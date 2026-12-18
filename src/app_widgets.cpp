@@ -215,21 +215,60 @@ void App::colourPick(const std::string& key, ImVec4 now, const char* name) {
     ImGui::PopID();
 }
 
-// colourGrid lays colourPicks out in rows: each item is its key, and its
-// colour now with its name; then "Default colours" if any is picked.
-void App::colourGrid(const std::vector<std::pair<std::string, std::pair<ImVec4, std::string>>>& items, int perRow) {
+// colourGrid lays colourPicks out in rows, under the presets for the set
+// (a row for each kind: Distinct, Fancy, Subtle): each item is its key,
+// and its colour now with its name; then "Default colours" if any is
+// picked. A preset clears the colours picked one by one in the set.
+void App::colourGrid(const std::vector<std::pair<std::string, std::pair<ImVec4, std::string>>>& items, int perRow, ColourSet set) {
     const float k = scale_;
+    const std::string presetKey = PresetKey(set);
+    auto pr = state_.colours.find(presetKey);
+    const std::string current = pr == state_.colours.end() ? "" : pr->second;
+    float labelW = 0;
+    for (const auto& g : ColourPresets()) labelW = std::max(labelW, ImGui::CalcTextSize(g.name).x);
+    for (const auto& g : ColourPresets()) {
+        const float y = ImGui::GetCursorPosY();
+        const float x = ImGui::GetCursorPosX();
+        ImGui::SetCursorPosY(y + (ImGui::GetFrameHeight() - ImGui::GetTextLineHeight()) / 2);
+        ImGui::TextDisabled("%s", g.name);
+        ImGui::SetCursorPos(ImVec2(x + labelW + 12 * k, y));
+        for (size_t i = 0; i < g.presets.size(); i++) {
+            const ColourPreset& p = g.presets[i];
+            if (i) ImGui::SameLine(0, 4 * k);
+            const std::string label = std::string(p.name) + "##preset" + presetKey;
+            if (pill(label.c_str(), current == p.key)) {
+                for (const auto& it : items) state_.colours.erase(it.first);
+                state_.colours[presetKey] = p.key;
+            }
+            // Its colours, small, under the pointer.
+            if (ImGui::IsItemHovered()) {
+                const ChosenColours pc = PresetColours(p, state_.theme == Theme::Light);
+                ImGui::BeginTooltip();
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const ImVec2 at = ImGui::GetCursorScreenPos();
+                const float sw = 14 * k;
+                for (int s = 0; s < 8; s++)
+                    dl->AddRectFilled(ImVec2(at.x + float(s) * (sw + 3 * k), at.y), ImVec2(at.x + float(s) * (sw + 3 * k) + sw, at.y + sw),
+                                      U32(ColourOf(unsigned(pc.strings[7 - s]))), 3 * k);
+                ImGui::Dummy(ImVec2(8 * (sw + 3 * k), sw));
+                ImGui::EndTooltip();
+            }
+        }
+    }
+    ImGui::Dummy(ImVec2(0, 2 * k));
     float colW = 0;
     for (const auto& it : items) colW = std::max(colW, 18 * k + 7 * k + ImGui::CalcTextSize(it.second.second.c_str()).x + 14 * k);
     const float x0 = ImGui::GetCursorPosX();
-    bool any = false;
+    bool any = !current.empty();
     for (size_t i = 0; i < items.size(); i++) {
         if (i % size_t(perRow)) ImGui::SameLine(x0 + colW * float(i % size_t(perRow)));
         colourPick(items[i].first, items[i].second.first, items[i].second.second.c_str());
         any = any || state_.colours.count(items[i].first);
     }
-    if (any && pill("Default colours##dc", false, "Back to the colours they came in"))
+    if (any && pill("Default colours##dc", false, "Back to the colours they came in")) {
         for (const auto& it : items) state_.colours.erase(it.first);
+        state_.colours.erase(presetKey);
+    }
 }
 
 bool App::check(const char* label, bool* v) {

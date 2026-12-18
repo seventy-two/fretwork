@@ -869,6 +869,20 @@ void testColours() {
     CHECK(Chosen().drums[size_t(Piece::Snare)] == 0x123456 && Chosen().drums[size_t(Piece::Kick)] == -1);
     SetChosenColours({});
     CHECK(Chosen().strings[2] == -1);
+    // A preset fills its set only; a colour picked over it wins; on the
+    // light theme it's darker; an unknown preset is passed over.
+    SetChosenColours({{"preset.strings", "neon"}, {"string7", "#010203"}});
+    CHECK(Chosen().strings[2] == 0xFF2E63 && Chosen().strings[7] == 0x010203);
+    CHECK(Chosen().hands[0] == -1 && Chosen().drums[size_t(Piece::Snare)] == -1);
+    SetChosenColours({{"preset.drums", "neon"}, {"preset.hands", "neon"}});
+    CHECK(Chosen().drums[size_t(Piece::Snare)] == 0xFF2E63 && Chosen().drums[size_t(Piece::Kick)] == -1);
+    CHECK(Chosen().hands[0] == 0x39FF14 && Chosen().hands[1] == 0x08F7FE && Chosen().strings[2] == -1);
+    SetChosenColours({{"preset.strings", "pastel"}}, true);
+    CHECK(Chosen().strings[2] != -1 && Chosen().strings[2] != 0xFFADAD && (Chosen().strings[2] >> 16) < 0xFF);
+    SetChosenColours({{"preset.strings", "nope"}});
+    CHECK(Chosen().strings[2] == -1);
+    for (const auto& g : ColourPresets()) CHECK(!g.presets.empty() && FindPreset(g.presets[0].key) == &g.presets[0]);
+    SetChosenColours({});
 }
 
 void testPiano() {
