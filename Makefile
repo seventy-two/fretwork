@@ -118,9 +118,14 @@ WEB_LDFLAGS := $(EMFLAGS) -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_ME
 	--preload-file "$(WEB_DEMO)@/demo/$(WEB_DEMO_AS)"
 
 web: build/web/index.html
-build/web/index.html: $(call webobj,$(WEB_SRC) $(CORE_C)) web/shell.html $(WEB_DEMO) $(HWFONT) $(WEMBOOKS)
+build/web/index.html: $(call webobj,$(WEB_SRC) $(CORE_C)) web/shell.html $(WEB_DEMO) build/webdemo.txt $(HWFONT) $(WEMBOOKS)
 	@mkdir -p build/web
 	$(EMXX) $(call webobj,$(WEB_SRC) $(CORE_C)) $(WEB_LDFLAGS) -o $@
+# build/webdemo.txt changes when WEB_DEMO does, so index.data is remade.
+build/webdemo.txt: FORCE
+	@mkdir -p build
+	@echo '$(WEB_DEMO)@$(WEB_DEMO_AS)' | cmp -s - $@ || echo '$(WEB_DEMO)@$(WEB_DEMO_AS)' > $@
+FORCE:
 build/demo.gp: build/demo
 	build/demo $@
 $(WEB_OUT)/%.o: %.cpp
