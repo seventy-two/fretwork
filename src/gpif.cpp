@@ -574,7 +574,7 @@ private:
                         if (!step.empty() && step[0] >= 'A' && step[0] <= 'G') {
                             int semis = steps[step[0] - 'A'] + (acc == "#" ? 1 : acc == "x" ? 2 : acc == "b" ? -1 : acc == "bb" ? -2 : 0);
                             int oct = toInt(text(pt.child("Octave")), -100);
-                            if (oct > -100) concert_[id] = oct * 12 + semis;
+                            if (oct > -100 && oct < 100) concert_[id] = oct * 12 + semis;
                         }
                     }
                     if (pn == "TransposedPitch" || (pn == "ConcertPitch" && n.spell == 0)) {

@@ -153,6 +153,10 @@ void findPositions(Highway& h) {
             fretted++;
         }
         if (b >= 0) {
+            // Past any real neck is planned as fret 48: keeps the plan
+            // small, and its frets in a byte.
+            a = std::min(a, 48);
+            b = std::min(b, 48);
             on.push_back({h.gems[i].sec, a, b, fretted > 1 && !open});
             top = std::max(top, a);
         }

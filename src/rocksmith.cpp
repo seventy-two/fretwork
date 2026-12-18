@@ -52,7 +52,7 @@ RsNote readNote(const pugi::xml_node& n) {
     r.time = n.attribute("time").as_double();
     r.sustain = n.attribute("sustain").as_double();
     r.string = intAttr(n, "string");
-    r.fret = intAttr(n, "fret");
+    r.fret = std::clamp(intAttr(n, "fret"), 0, 36);  // a nonsense fret in a hand-made file would stall the highway
     r.linkNext = flag(n, "linkNext");
     r.hammerOn = flag(n, "hammerOn");
     r.pullOff = flag(n, "pullOff");
