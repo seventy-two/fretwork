@@ -15,7 +15,7 @@ namespace fw {
 
 namespace fs = std::filesystem;
 
-constexpr float kTitleH = 36, kToolbarH = 46, kStatusH = 26, kMixerW = 330;
+constexpr float kTitleH = 36, kToolbarH = 46, kStatusH = 32, kMixerW = 330;
 // How long a typed digit waits for a second one (1 then 2 is fret 12), in seconds.
 constexpr double kDigitWait = 0.9;
 

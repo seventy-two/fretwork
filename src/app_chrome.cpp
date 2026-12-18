@@ -943,8 +943,9 @@ void App::statusBar() {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(o, ImVec2(o.x + w, o.y + h), U32(p.bg));
     dl->AddLine(o, ImVec2(o.x + w, o.y), U32(p.border), 1);
-    float ty = o.y + (h - ImGui::GetFontSize()) / 2;
-    float x = o.x + 12 * k;
+    // Centred on the figures, which sit low in the font's line.
+    float ty = std::round(o.y + (h - ImGui::GetFontSize()) / 2 - 0.45f * ImGui::GetFontSize());
+    float x = o.x + 16 * k;
     auto put = [&](const std::string& s, ImU32 col) {
         dl->AddText(ImVec2(x, ty), col, s.c_str());
         x += ImGui::CalcTextSize(s.c_str()).x + 18 * k;
@@ -1003,7 +1004,7 @@ void App::statusBar() {
     char z[32];
     std::snprintf(z, sizeof z, "%d%%", int(std::lround(state_.zoom * 100)));
     ImVec2 zs = ImGui::CalcTextSize(z);
-    dl->AddText(ImVec2(o.x + w - zs.x - 14 * k, ty), U32(p.muted), z);
+    dl->AddText(ImVec2(o.x + w - zs.x - 16 * k, ty), U32(p.muted), z);
     ImGui::Dummy(ImVec2(w, h));
 }
 
