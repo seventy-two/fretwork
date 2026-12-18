@@ -1599,11 +1599,22 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
         ImVec4 c = LaneColour(g.string, n, d.theme);
         float tail = baseH * 0.3f;
         float alpha = g.ghost ? 0.25f : 0.5f;
-        Camera::Point pa = place(g, a), pb = place(g, b);
         if (!g.vibrato) {
-            float ha = tail * pa.scale, hb = tail * pb.scale;
-            dl->AddQuadFilled(ImVec2(pa.x, pa.y - ha), ImVec2(pa.x, pa.y + ha), ImVec2(pb.x, pb.y + hb), ImVec2(pb.x, pb.y - hb), U32(c, alpha));
+            // Lying along the string, as wide as a part of the gem: it
+            // runs away up the screen, so its width is across it (at
+            // least a pixel and a half, or far off it breaks into dashes).
+            auto edges = [&](double t, ImVec2& l, ImVec2& r) {
+                Camera::Point pl = proj(xOf(g) - tail * 0.7f, heightOf(g.string), t), pr = proj(xOf(g) + tail * 0.7f, heightOf(g.string), t);
+                const float cxp = (pl.x + pr.x) / 2, cyp = (pl.y + pr.y) / 2, hw = std::max(0.75f, (pr.x - pl.x) / 2);
+                l = ImVec2(cxp - hw, cyp);
+                r = ImVec2(cxp + hw, cyp);
+            };
+            ImVec2 la, ra, lb, rb;
+            edges(a, la, ra);
+            edges(b, lb, rb);
+            dl->AddQuadFilled(la, ra, rb, lb, U32(c, alpha));
         } else {
+            const Camera::Point pa = place(g, a);
             // Vibrato: the tail wobbles.
             std::vector<ImVec2> pts;
             int steps = std::max(4, int((b - a) / 0.03));
