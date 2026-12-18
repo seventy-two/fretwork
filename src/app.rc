@@ -24,8 +24,8 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "Shredline"
             VALUE "ProductName", "Shredline"
-            VALUE "FileVersion", "1.1.0"
-            VALUE "ProductVersion", "1.1.0"
+            VALUE "FileVersion", "1.2.0"
+            VALUE "ProductVersion", "1.2.0"
         END
     END
     BLOCK "VarFileInfo"
