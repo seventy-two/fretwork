@@ -13,11 +13,6 @@ namespace fw {
 
 namespace {
 
-ImVec4 hexc(unsigned v) { return ImVec4(float((v >> 16) & 255) / 255, float((v >> 8) & 255) / 255, float(v & 255) / 255, 1); }
-ImVec4 mixc(ImVec4 a, ImVec4 b, float t) {
-    return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
-}
-const ImVec4 kWhiteC(1, 1, 1, 1), kBlackC(0, 0, 0, 1);
 constexpr float kPi = 3.14159265f;
 
 // A deeper, richer shade of a colour, for the foot of a note or the dark
@@ -26,7 +21,7 @@ constexpr float kPi = 3.14159265f;
 ImVec4 deepOf(ImVec4 c) {
     const float lum = 0.3f * c.x + 0.59f * c.y + 0.11f * c.z;
     ImVec4 rich(std::clamp(c.x * 1.25f - lum * 0.25f, 0.0f, 1.0f), std::clamp(c.y * 1.25f - lum * 0.25f, 0.0f, 1.0f), std::clamp(c.z * 1.25f - lum * 0.25f, 0.0f, 1.0f), 1);
-    return mixc(mixc(c, rich, 0.6f), kBlackC, 0.3f);
+    return Mixed(Mixed(c, rich, 0.6f), kBlack, 0.3f);
 }
 
 // Where a piece sits in the picture of the kit, and how it's built. The
@@ -102,10 +97,10 @@ struct KitPaint {
             float e = ry * std::sqrt(std::max(0.0f, 1 - t * t));
             float b = std::clamp(1 - (t + 0.3f) * (t + 0.3f) / 1.0f, 0.0f, 1.0f);
             float s = std::exp(-(t + 0.52f) * (t + 0.52f) / 0.016f) * 0.3f + std::exp(-(t - 0.72f) * (t - 0.72f) / 0.02f) * 0.09f;
-            ImVec4 col = mixc(mixc(lo, hi, b * b * (3 - 2 * b)), kWhiteC, s);
+            ImVec4 col = Mixed(Mixed(lo, hi, b * b * (3 - 2 * b)), kWhite, s);
             float x = cx + t * rx;
             dl->PrimWriteVtx(ImVec2(x, band ? top + e : top), uv, U32(col));
-            dl->PrimWriteVtx(ImVec2(x, bottom + e), uv, U32(mixc(col, mixc(lo, kBlackC, 0.4f), fall)));
+            dl->PrimWriteVtx(ImVec2(x, bottom + e), uv, U32(Mixed(col, Mixed(lo, kBlack, 0.4f), fall)));
         }
         for (int i = 0; i < kN; i++) {
             ImDrawIdx a = ImDrawIdx(base + i * 2);
@@ -117,7 +112,7 @@ struct KitPaint {
             dl->PrimWriteIdx(ImDrawIdx(a + 2));
         }
         // The strip's upright edges are hard: a line down each softens them.
-        const ImU32 edge = U32(mixc(lo, kBlackC, 0.2f), 0.9f);
+        const ImU32 edge = U32(Mixed(lo, kBlack, 0.2f), 0.9f);
         dl->AddLine(ImVec2(cx - rx, top), ImVec2(cx - rx, bottom), edge, 1);
         dl->AddLine(ImVec2(cx + rx, top), ImVec2(cx + rx, bottom), edge, 1);
     }
@@ -152,7 +147,7 @@ struct KitPaint {
     // ground is the soft shadow something throws where it meets the floor.
     void ground(float x, float floor, float rx) const {
         if (oled) return;
-        fx::Glow(dl, ImVec2(x, floor), rx, std::max(3.0f * k, rx * 0.2f), U32(kBlackC, light ? 0.2f : 0.5f));
+        fx::Glow(dl, ImVec2(x, floor), rx, std::max(3.0f * k, rx * 0.2f), U32(kBlack, light ? 0.2f : 0.5f));
     }
 
     // stand is a tube from a point down to the floor: two lengths, the
@@ -167,9 +162,9 @@ struct KitPaint {
             ImVec2 foot(x + s * 0.27f * u, floor);
             dl->AddLine(ImVec2(x, hub), foot, U32(chromeLo, a), std::max(1.3f, 0.024f * u));
             dl->AddLine(ImVec2(x, floor - 0.14f * u), ImVec2(x + s * 0.15f * u, floor - 0.16f * u), U32(chromeLo, a * 0.8f), std::max(1.0f, 0.016f * u));
-            dl->AddLine(ImVec2(foot.x - s * 0.05f * u, floor - 0.065f * u), foot, U32(mixc(chromeLo, kBlackC, 0.55f), a), std::max(2.0f, 0.04f * u));
+            dl->AddLine(ImVec2(foot.x - s * 0.05f * u, floor - 0.065f * u), foot, U32(Mixed(chromeLo, kBlack, 0.55f), a), std::max(2.0f, 0.04f * u));
         }
-        dl->AddLine(ImVec2(x, hub), ImVec2(x, floor - 0.02f * u), U32(mixc(chromeLo, kBlackC, 0.3f), a), std::max(1.3f, 0.024f * u));
+        dl->AddLine(ImVec2(x, hub), ImVec2(x, floor - 0.02f * u), U32(Mixed(chromeLo, kBlack, 0.3f), a), std::max(1.3f, 0.024f * u));
         tube(ImVec2(x, from), ImVec2(x, join), thin, a);
         tube(ImVec2(x, join), ImVec2(x, hub + 0.04f * u), stout, a);
         if (join > from + 0.1f * u) {
@@ -185,9 +180,9 @@ struct KitPaint {
     void lug(float x, float y, float w, float h, float turn) const {
         int v = dl->VtxBuffer.Size;
         dl->AddRectFilled(ImVec2(x - w / 2, y - h / 2), ImVec2(x + w / 2, y + h / 2), IM_COL32_WHITE, std::min(w * 0.4f, 1.5f * k));
-        shade(v, ImVec2(x, y - h / 2), ImVec2(x, y + h / 2), mixc(chromeHi, chromeLo, 0.45f - 0.25f * turn), mixc(chromeLo, kBlackC, 0.35f));
-        dl->AddRect(ImVec2(x - w / 2, y - h / 2), ImVec2(x + w / 2, y + h / 2), U32(kBlackC, 0.3f), std::min(w * 0.4f, 1.5f * k), 0, 1);
-        if (w >= 3) dl->AddLine(ImVec2(x - w * 0.16f, y - h * 0.3f), ImVec2(x - w * 0.16f, y + h * 0.3f), U32(kWhiteC, 0.55f * turn), 1);
+        shade(v, ImVec2(x, y - h / 2), ImVec2(x, y + h / 2), Mixed(chromeHi, chromeLo, 0.45f - 0.25f * turn), Mixed(chromeLo, kBlack, 0.35f));
+        dl->AddRect(ImVec2(x - w / 2, y - h / 2), ImVec2(x + w / 2, y + h / 2), U32(kBlack, 0.3f), std::min(w * 0.4f, 1.5f * k), 0, 1);
+        if (w >= 3) dl->AddLine(ImVec2(x - w * 0.16f, y - h * 0.3f), ImVec2(x - w * 0.16f, y + h * 0.3f), U32(kWhite, 0.55f * turn), 1);
     }
 
     // drum is a tom, snare or floor tom: its shell, lacquered or metal,
@@ -200,8 +195,8 @@ struct KitPaint {
         side(c.x, c.y, c.y + shell, rx, ry, lo, hi, false, metal ? 0.15f : 0.45f);
         if (metal) {
             // A turned bead round a metal shell's middle.
-            arc(ImVec2(c.x, c.y + shell * 0.55f), rx, ry, 0.12f, kPi - 0.12f, U32(kWhiteC, light ? 0.5f : 0.32f), std::max(1.0f, 1.2f * k));
-            arc(ImVec2(c.x, c.y + shell * 0.55f + 1.5f * k), rx, ry, 0.1f, kPi - 0.1f, U32(kBlackC, 0.22f), std::max(1.0f, 1.2f * k));
+            arc(ImVec2(c.x, c.y + shell * 0.55f), rx, ry, 0.12f, kPi - 0.12f, U32(kWhite, light ? 0.5f : 0.32f), std::max(1.0f, 1.2f * k));
+            arc(ImVec2(c.x, c.y + shell * 0.55f + 1.5f * k), rx, ry, 0.1f, kPi - 0.1f, U32(kBlack, 0.22f), std::max(1.0f, 1.2f * k));
         }
         // Lugs every eighth of the way round: four of them face the seat.
         if (shell > 0.25f * u)
@@ -209,35 +204,35 @@ struct KitPaint {
                 const float t = std::sin(a), turn = std::cos(a);
                 const float x = c.x + t * rx, e = ry * std::sqrt(1 - t * t);
                 const float lw = std::max(2.0f, 0.1f * u * turn), lh = std::min(shell * 0.36f, 0.22f * u), mid = c.y + e + shell * 0.5f + hoopH * 0.15f;
-                if (shell > 0.42f * u) dl->AddLine(ImVec2(x, c.y + e + hoopH), ImVec2(x, c.y + e + shell - hoopH), U32(mixc(chromeLo, chromeHi, 0.4f), 0.5f + 0.4f * turn), std::max(1.0f, 1.1f * k));
+                if (shell > 0.42f * u) dl->AddLine(ImVec2(x, c.y + e + hoopH), ImVec2(x, c.y + e + shell - hoopH), U32(Mixed(chromeLo, chromeHi, 0.4f), 0.5f + 0.4f * turn), std::max(1.0f, 1.1f * k));
                 lug(x, mid, lw, lh, turn);
             }
         // The bottom hoop, a little proud of the shell, and the top one's side.
-        const ImVec4 dark = mixc(chromeLo, kBlackC, 0.3f);
+        const ImVec4 dark = Mixed(chromeLo, kBlack, 0.3f);
         side(c.x, c.y + shell - hoopH, c.y + shell, rx + 1 * k, ry + 0.5f * k, dark, chromeHi, true);
-        arc(ImVec2(c.x, c.y + shell), rx + 1 * k, ry + 0.5f * k, 0, kPi, U32(mixc(chromeLo, kBlackC, 0.45f), 0.9f), 1);
+        arc(ImVec2(c.x, c.y + shell), rx + 1 * k, ry + 0.5f * k, 0, kPi, U32(Mixed(chromeLo, kBlack, 0.45f), 0.9f), 1);
         side(c.x, c.y, c.y + hoopH, rx + 1 * k, ry + 0.5f * k, dark, chromeHi, true);
-        arc(ImVec2(c.x, c.y + hoopH), rx + 1 * k, ry + 0.5f * k, 0, kPi, U32(kBlackC, light ? 0.25f : 0.4f), 1);
+        arc(ImVec2(c.x, c.y + hoopH), rx + 1 * k, ry + 0.5f * k, 0, kPi, U32(kBlack, light ? 0.25f : 0.4f), 1);
         // The top hoop's rim, then the head set down inside it.
         const float hoop = std::max(2.0f * k, rx * 0.07f);
         int from = dl->VtxBuffer.Size;
         dl->AddEllipseFilled(c, ImVec2(rx + 1 * k, ry + 0.5f * k), IM_COL32_WHITE);
-        shade(from, ImVec2(c.x - rx, c.y - ry), ImVec2(c.x + rx, c.y + ry), mixc(chromeHi, kWhiteC, 0.2f), mixc(chromeHi, chromeLo, 0.8f));
-        arc(c, rx + 0.5f * k, ry, kPi * 1.05f, kPi * 1.55f, U32(kWhiteC, light ? 0.7f : 0.45f), std::max(1.0f, 1.1f * k));
+        shade(from, ImVec2(c.x - rx, c.y - ry), ImVec2(c.x + rx, c.y + ry), Mixed(chromeHi, kWhite, 0.2f), Mixed(chromeHi, chromeLo, 0.8f));
+        arc(c, rx + 0.5f * k, ry, kPi * 1.05f, kPi * 1.55f, U32(kWhite, light ? 0.7f : 0.45f), std::max(1.0f, 1.1f * k));
         ImVec2 hc(c.x, c.y + hoop * 0.25f + dip * 0.5f), hr(rx - hoop, std::max(1.0f, ry - hoop * 0.7f - dip * 0.5f));
-        dl->AddEllipseFilled(ImVec2(hc.x, hc.y - hoop * 0.25f), ImVec2(hr.x + 1, hr.y + 1), U32(mixc(chromeLo, kBlackC, 0.45f)));  // the hoop's inside, in shadow
+        dl->AddEllipseFilled(ImVec2(hc.x, hc.y - hoop * 0.25f), ImVec2(hr.x + 1, hr.y + 1), U32(Mixed(chromeLo, kBlack, 0.45f)));  // the hoop's inside, in shadow
         from = dl->VtxBuffer.Size;
         dl->AddEllipseFilled(hc, hr, IM_COL32_WHITE);
         shade(from, ImVec2(c.x - rx * 0.7f, c.y - ry), ImVec2(c.x + rx * 0.7f, c.y + ry), headHi, headLo);
         // The hoop's shadow along the head's far edge.
-        arc(ImVec2(hc.x, hc.y + 1.2f * k), hr.x - 0.5f * k, hr.y - 0.5f * k, kPi * 1.08f, kPi * 1.92f, U32(kBlackC, light ? 0.1f : 0.16f), std::max(1.5f, 2.0f * k));
+        arc(ImVec2(hc.x, hc.y + 1.2f * k), hr.x - 0.5f * k, hr.y - 0.5f * k, kPi * 1.08f, kPi * 1.92f, U32(kBlack, light ? 0.1f : 0.16f), std::max(1.5f, 2.0f * k));
         if (lit > 0.01f) {
             if (r.strike == Strike::Rim) {
-                dl->AddEllipse(c, ImVec2(rx - hoop * 0.5f, ry - hoop * 0.3f), U32(mixc(col, kWhiteC, 0.25f), std::min(1.0f, lit * 1.2f)), 0, 0, hoop * 1.1f);
+                dl->AddEllipse(c, ImVec2(rx - hoop * 0.5f, ry - hoop * 0.3f), U32(Mixed(col, kWhite, 0.25f), std::min(1.0f, lit * 1.2f)), 0, 0, hoop * 1.1f);
                 dl->AddEllipseFilled(hc, hr, U32(col, 0.22f * lit));
             } else {
                 dl->AddEllipseFilled(hc, hr, U32(col, std::min(0.8f, 0.75f * lit)));
-                dl->AddEllipseFilled(hc, ImVec2(hr.x * 0.55f, hr.y * 0.55f), U32(mixc(col, kWhiteC, 0.5f), 0.3f * lit));
+                dl->AddEllipseFilled(hc, ImVec2(hr.x * 0.55f, hr.y * 0.55f), U32(Mixed(col, kWhite, 0.5f), 0.3f * lit));
             }
         }
     }
@@ -254,7 +249,7 @@ struct KitPaint {
         shade(from, ImVec2(c.x - rx * 0.85f, c.y - ry), ImVec2(c.x + rx * 0.85f, c.y + ry), brassHi, brassMid);
         // Broad bands, darker towards its edge and bell, then the grooves.
         dl->AddEllipse(c, ImVec2(rx * 0.9f, ry * 0.9f), U32(brassLo, 0.2f), rot, 0, std::max(1.5f, rx * 0.12f));
-        dl->AddEllipse(c, ImVec2(rx * 0.62f, ry * 0.62f), U32(kWhiteC, light ? 0.12f : 0.08f), rot, 0, std::max(1.5f, rx * 0.14f));
+        dl->AddEllipse(c, ImVec2(rx * 0.62f, ry * 0.62f), U32(kWhite, light ? 0.12f : 0.08f), rot, 0, std::max(1.5f, rx * 0.14f));
         const int rings = rx > 46 ? 9 : rx > 26 ? 6 : 4;
         for (int i = 0; i < rings; i++) {
             float f = 0.32f + 0.64f * float(i) / float(rings);
@@ -264,32 +259,32 @@ struct KitPaint {
         // The light on it: soft at its sides, brightest along its middle.
         const float wa = light ? 0.13f : 0.085f;
         for (float w : {0.52f, 0.34f, 0.16f}) {
-            wedge(c, rx, ry, rot, -2.45f + shine, w, U32(kWhiteC, wa));
-            wedge(c, rx, ry, rot, -2.45f + kPi + shine, w * 0.8f, U32(kWhiteC, wa * 0.55f));
+            wedge(c, rx, ry, rot, -2.45f + shine, w, U32(kWhite, wa));
+            wedge(c, rx, ry, rot, -2.45f + kPi + shine, w * 0.8f, U32(kWhite, wa * 0.55f));
         }
-        dl->AddEllipse(c, ImVec2(rx, ry), U32(mixc(brassHi, kWhiteC, 0.3f), 0.5f), rot, 0, 1);
-        arc(c, rx, ry, kPi * 1.1f, kPi * 1.6f, U32(kWhiteC, light ? 0.6f : 0.4f), std::max(1.0f, 1.1f * k), rot);
+        dl->AddEllipse(c, ImVec2(rx, ry), U32(Mixed(brassHi, kWhite, 0.3f), 0.5f), rot, 0, 1);
+        arc(c, rx, ry, kPi * 1.1f, kPi * 1.6f, U32(kWhite, light ? 0.6f : 0.4f), std::max(1.0f, 1.1f * k), rot);
         // The bell, standing up from the middle.
         const float bw = rx * bellSize, bh = bw * 0.62f;
         ImVec2 bc(c.x, c.y - bh * 0.35f);
         dl->AddEllipseFilled(ImVec2(bc.x, bc.y + bh * 0.3f), ImVec2(bw * 1.1f, bh * 1.04f), U32(brassLo, 0.75f));
         from = dl->VtxBuffer.Size;
         dl->AddEllipseFilled(bc, ImVec2(bw, bh), IM_COL32_WHITE);
-        shade(from, ImVec2(bc.x - bw, bc.y - bh), ImVec2(bc.x + bw, bc.y + bh), mixc(brassHi, kWhiteC, 0.3f), brassMid);
-        dl->AddEllipseFilled(ImVec2(bc.x - bw * 0.3f, bc.y - bh * 0.32f), ImVec2(bw * 0.3f, bh * 0.22f), U32(kWhiteC, 0.5f));
+        shade(from, ImVec2(bc.x - bw, bc.y - bh), ImVec2(bc.x + bw, bc.y + bh), Mixed(brassHi, kWhite, 0.3f), brassMid);
+        dl->AddEllipseFilled(ImVec2(bc.x - bw * 0.3f, bc.y - bh * 0.32f), ImVec2(bw * 0.3f, bh * 0.22f), U32(kWhite, 0.5f));
         if (lit > 0.01f) {
             if (bellOnly) {
-                dl->AddEllipseFilled(bc, ImVec2(bw, bh), U32(mixc(col, kWhiteC, 0.3f), std::min(0.95f, lit)));
+                dl->AddEllipseFilled(bc, ImVec2(bw, bh), U32(Mixed(col, kWhite, 0.3f), std::min(0.95f, lit)));
                 dl->AddEllipse(c, ImVec2(rx * 0.42f, ry * 0.42f), U32(col, 0.5f * lit), rot, 0, std::max(1.5f, 1.5f * k));
             } else {
                 dl->AddEllipseFilled(c, ImVec2(rx, ry), U32(col, std::min(0.6f, 0.52f * lit)), rot);
-                dl->AddEllipse(c, ImVec2(rx, ry), U32(mixc(col, kWhiteC, 0.45f), std::min(1.0f, lit)), rot, 0, std::max(1.5f, 1.6f * k));
+                dl->AddEllipse(c, ImVec2(rx, ry), U32(Mixed(col, kWhite, 0.45f), std::min(1.0f, lit)), rot, 0, std::max(1.5f, 1.6f * k));
             }
         }
         // Its felt, and the nut that holds it on.
         const float nut = std::max(1.2f, bw * 0.15f);
-        dl->AddEllipseFilled(ImVec2(bc.x, bc.y - bh * 0.3f), ImVec2(nut * 1.4f, nut * 0.8f), U32(mixc(brassLo, kBlackC, 0.45f)));
-        dl->AddCircleFilled(ImVec2(bc.x, bc.y - bh * 0.3f - nut * 0.4f), nut * 0.55f, U32(mixc(chromeLo, chromeHi, 0.4f)));
+        dl->AddEllipseFilled(ImVec2(bc.x, bc.y - bh * 0.3f), ImVec2(nut * 1.4f, nut * 0.8f), U32(Mixed(brassLo, kBlack, 0.45f)));
+        dl->AddCircleFilled(ImVec2(bc.x, bc.y - bh * 0.3f - nut * 0.4f), nut * 0.55f, U32(Mixed(chromeLo, chromeHi, 0.4f)));
     }
 
     // pedal is a footboard on the floor, seen from above its heel: lit in
@@ -298,16 +293,16 @@ struct KitPaint {
         ImVec2 q[4] = {ImVec2(x - w * 0.62f, top), ImVec2(x + w * 0.62f, top), ImVec2(x + w, floor), ImVec2(x - w, floor)};
         int v = dl->VtxBuffer.Size;
         dl->AddConvexPolyFilled(q, 4, IM_COL32_WHITE);
-        shade(v, ImVec2(x, top), ImVec2(x, floor), mixc(chromeLo, kBlackC, 0.5f), mixc(chromeLo, chromeHi, 0.25f));
+        shade(v, ImVec2(x, top), ImVec2(x, floor), Mixed(chromeLo, kBlack, 0.5f), Mixed(chromeLo, chromeHi, 0.25f));
         if (lit > 0.01f) dl->AddConvexPolyFilled(q, 4, U32(col, std::min(0.85f, lit)));
         // Its heel plate, the grip across its board, and the light along its edge.
         auto across = [&](float f, ImU32 col, float thick) {
             const float y = top + (floor - top) * f, hw = w * (0.62f + 0.38f * f) - 1.5f * k;
             if (hw > 1) dl->AddLine(ImVec2(x - hw, y), ImVec2(x + hw, y), col, thick);
         };
-        across(0.78f, U32(kBlackC, 0.45f), std::max(1.0f, 1.2f * k));
+        across(0.78f, U32(kBlack, 0.45f), std::max(1.0f, 1.2f * k));
         if (floor - top > 14 * k)
-            for (float f : {0.2f, 0.36f, 0.52f}) across(f, U32(kWhiteC, light ? 0.22f : 0.12f), 1);
+            for (float f : {0.2f, 0.36f, 0.52f}) across(f, U32(kWhite, light ? 0.22f : 0.12f), 1);
         dl->AddPolyline(q, 4, U32(chromeHi, light ? 0.8f : 0.6f), ImDrawFlags_Closed, 1);
     }
 };
@@ -319,15 +314,15 @@ void padBody(ImDrawList* dl, ImVec2 a, ImVec2 b, float round, ImVec4 col, float 
     const float h = b.y - a.y;
     const ImVec4 deep = deepOf(col);
     int from = dl->VtxBuffer.Size;
-    dl->AddRectFilled(a, b, U32(kWhiteC, alpha), round);
-    fx::Shade(dl, from, a.y, b.y, U32(mixc(col, kWhiteC, accent ? 0.4f : 0.24f), alpha), U32(mixc(col, deep, 0.8f), alpha));
+    dl->AddRectFilled(a, b, U32(kWhite, alpha), round);
+    fx::Shade(dl, from, a.y, b.y, U32(Mixed(col, kWhite, accent ? 0.4f : 0.24f), alpha), U32(Mixed(col, deep, 0.8f), alpha));
     if (h >= 6 * k && b.x - a.x > round * 2.4f) {
         const float in = round * 0.7f;
-        fx::VGradient(dl, ImVec2(a.x + in, a.y + 1 * k), ImVec2(b.x - in, a.y + h * 0.52f), U32(kWhiteC, 0.3f * alpha), U32(kWhiteC, 0.03f * alpha));
-        dl->AddLine(ImVec2(a.x + round, a.y + 0.75f * k), ImVec2(b.x - round, a.y + 0.75f * k), U32(mixc(col, kWhiteC, 0.7f), alpha), std::max(1.0f, k));
-        dl->AddLine(ImVec2(a.x + round, b.y - 0.75f * k), ImVec2(b.x - round, b.y - 0.75f * k), U32(mixc(deep, kBlackC, 0.3f), 0.85f * alpha), std::max(1.0f, k));
+        fx::VGradient(dl, ImVec2(a.x + in, a.y + 1 * k), ImVec2(b.x - in, a.y + h * 0.52f), U32(kWhite, 0.3f * alpha), U32(kWhite, 0.03f * alpha));
+        dl->AddLine(ImVec2(a.x + round, a.y + 0.75f * k), ImVec2(b.x - round, a.y + 0.75f * k), U32(Mixed(col, kWhite, 0.7f), alpha), std::max(1.0f, k));
+        dl->AddLine(ImVec2(a.x + round, b.y - 0.75f * k), ImVec2(b.x - round, b.y - 0.75f * k), U32(Mixed(deep, kBlack, 0.3f), 0.85f * alpha), std::max(1.0f, k));
     }
-    dl->AddRect(a, b, U32(accent ? mixc(col, kWhiteC, 0.8f) : light ? mixc(col, kBlackC, 0.25f) : mixc(col, kWhiteC, 0.3f), (accent ? 0.95f : 0.6f) * alpha), round, 0, std::max(1.0f, (accent ? 1.7f : 1.0f) * k));
+    dl->AddRect(a, b, U32(accent ? Mixed(col, kWhite, 0.8f) : light ? Mixed(col, kBlack, 0.25f) : Mixed(col, kWhite, 0.3f), (accent ? 0.95f : 0.6f) * alpha), round, 0, std::max(1.0f, (accent ? 1.7f : 1.0f) * k));
 }
 
 // discBody is a cymbal's note: a disc seen from above the kit, so an
@@ -337,16 +332,16 @@ void discBody(ImDrawList* dl, ImVec2 c, float w, float h, ImVec4 col, float alph
     const ImVec2 r(w / 2, h / 2);
     const ImVec4 deep = deepOf(col);
     int from = dl->VtxBuffer.Size;
-    dl->AddEllipseFilled(c, r, U32(kWhiteC, alpha));
-    fx::Shade(dl, from, c.y - r.y, c.y + r.y, U32(mixc(col, kWhiteC, accent ? 0.4f : 0.24f), alpha), U32(mixc(col, deep, 0.8f), alpha));
+    dl->AddEllipseFilled(c, r, U32(kWhite, alpha));
+    fx::Shade(dl, from, c.y - r.y, c.y + r.y, U32(Mixed(col, kWhite, accent ? 0.4f : 0.24f), alpha), U32(Mixed(col, deep, 0.8f), alpha));
     if (h >= 6 * k) {
-        dl->AddEllipseFilled(ImVec2(c.x, c.y - r.y * 0.4f), ImVec2(r.x * 0.76f, r.y * 0.44f), U32(kWhiteC, 0.24f * alpha));
+        dl->AddEllipseFilled(ImVec2(c.x, c.y - r.y * 0.4f), ImVec2(r.x * 0.76f, r.y * 0.44f), U32(kWhite, 0.24f * alpha));
         if (bell && w > 30 * k) {
-            dl->AddEllipseFilled(ImVec2(c.x, c.y + r.y * 0.12f), ImVec2(r.x * 0.15f, r.y * 0.42f), U32(mixc(deep, kBlackC, 0.2f), 0.55f * alpha));
-            dl->AddEllipseFilled(ImVec2(c.x, c.y - r.y * 0.04f), ImVec2(r.x * 0.13f, r.y * 0.36f), U32(mixc(col, kWhiteC, 0.6f), alpha));
+            dl->AddEllipseFilled(ImVec2(c.x, c.y + r.y * 0.12f), ImVec2(r.x * 0.15f, r.y * 0.42f), U32(Mixed(deep, kBlack, 0.2f), 0.55f * alpha));
+            dl->AddEllipseFilled(ImVec2(c.x, c.y - r.y * 0.04f), ImVec2(r.x * 0.13f, r.y * 0.36f), U32(Mixed(col, kWhite, 0.6f), alpha));
         }
     }
-    dl->AddEllipse(c, r, U32(accent ? mixc(col, kWhiteC, 0.8f) : light ? mixc(col, kBlackC, 0.25f) : mixc(col, kWhiteC, 0.35f), (accent ? 0.95f : 0.7f) * alpha), 0, 0, std::max(1.0f, (accent ? 1.7f : 1.0f) * k));
+    dl->AddEllipse(c, r, U32(accent ? Mixed(col, kWhite, 0.8f) : light ? Mixed(col, kBlack, 0.25f) : Mixed(col, kWhite, 0.35f), (accent ? 0.95f : 0.7f) * alpha), 0, 0, std::max(1.0f, (accent ? 1.7f : 1.0f) * k));
 }
 
 // gem draws one falling note, centred on c: a pad for a drum, a disc for
@@ -365,7 +360,7 @@ void gem(ImDrawList* dl, ImVec2 c, float w, float h, ImVec4 col, float alpha, bo
     if (strike == Strike::Open || strike == Strike::Rim) {
         // Hollow: its colour round a middle that's nearly clear, lit along the top.
         const float t = std::max(2.2f * k, h * 0.22f);
-        const ImU32 line = U32(mixc(col, kWhiteC, light ? 0 : 0.15f), alpha), lip = U32(mixc(col, kWhiteC, 0.65f), 0.8f * alpha);
+        const ImU32 line = U32(Mixed(col, kWhite, light ? 0 : 0.15f), alpha), lip = U32(Mixed(col, kWhite, 0.65f), 0.8f * alpha);
         if (disc) {
             dl->AddEllipseFilled(c, ImVec2(w / 2, h / 2), U32(col, 0.18f * alpha));
             dl->AddEllipse(c, ImVec2(w / 2 - t / 2, h / 2 - t / 2), line, 0, 0, t);
@@ -381,7 +376,7 @@ void gem(ImDrawList* dl, ImVec2 c, float w, float h, ImVec4 col, float alpha, bo
     if (strike == Strike::Bell) {
         w *= 0.56f;
         discBody(dl, c, w, h, col, alpha, accent, light, false, k);
-        if (!named) dl->AddEllipseFilled(c, ImVec2(w * 0.2f, h * 0.24f), U32(kWhiteC, 0.9f * alpha));
+        if (!named) dl->AddEllipseFilled(c, ImVec2(w * 0.2f, h * 0.24f), U32(kWhite, 0.9f * alpha));
         return;
     }
     if (disc) discBody(dl, c, w, h, col, alpha, accent, light, !named, k);
@@ -394,7 +389,7 @@ void gem(ImDrawList* dl, ImVec2 c, float w, float h, ImVec4 col, float alpha, bo
 void target(ImDrawList* dl, ImVec2 c, float w, float h, ImVec4 col, ImVec4 ground, bool disc, float wake, float flash, bool light, float k) {
     const ImVec2 a(c.x - w / 2, c.y - h / 2), b(c.x + w / 2, c.y + h / 2);
     const float round = std::min(5.0f * k, h * 0.4f), line = (1.3f + 0.7f * std::max(wake, flash)) * k;
-    const ImU32 pad = U32(ground, light ? 0.6f : 0.5f), fill = U32(col, std::max(0.12f * wake, 0.34f * flash)), edge = U32(mixc(col, kWhiteC, light ? 0 : 0.45f * flash), 0.5f + 0.5f * std::max(wake, flash));
+    const ImU32 pad = U32(ground, light ? 0.6f : 0.5f), fill = U32(col, std::max(0.12f * wake, 0.34f * flash)), edge = U32(Mixed(col, kWhite, light ? 0 : 0.45f * flash), 0.5f + 0.5f * std::max(wake, flash));
     if (flash > 0.02f) {
         if (disc) fx::Glow(dl, c, w * 0.5f + (10 + 12 * (1 - flash)) * k, h * 0.5f + (9 + 10 * (1 - flash)) * k, U32(col, (light ? 0.3f : 0.5f) * flash));
         else fx::Halo(dl, a, b, (8 + 12 * (1 - flash)) * k, U32(col, (light ? 0.32f : 0.5f) * flash));
@@ -417,25 +412,25 @@ ImVec4 PieceColour(Piece p, Theme theme) {
     ImVec4 c;
     switch (p) {
     case Piece::Kick: return PaletteOf(theme).accent;
-    case Piece::Snare: c = hexc(0xF2586B); break;
-    case Piece::HiHat: c = hexc(0xF4CF4E); break;
-    case Piece::Tom1: c = hexc(0x5DD68B); break;
-    case Piece::Tom2: c = hexc(0x41CDA6); break;
-    case Piece::Tom3: c = hexc(0x38C3C2); break;
-    case Piece::Tom4: c = hexc(0x3DB3DC); break;
-    case Piece::Floor1: c = hexc(0x4C9BF2); break;
-    case Piece::Floor2: c = hexc(0x6384F0); break;
-    case Piece::Crash1: c = hexc(0xFFA245); break;
-    case Piece::Crash2: c = hexc(0xFF8650); break;
-    case Piece::Ride: c = hexc(0xE9B94A); break;
-    case Piece::China: c = hexc(0xF2705F); break;
-    case Piece::Splash: c = hexc(0xF7E07C); break;
-    case Piece::Cowbell: c = hexc(0xC8A37C); break;
-    case Piece::Perc1: c = hexc(0xD78BE3); break;
-    default: c = hexc(0xAEB6C4); break;
+    case Piece::Snare: c = ColourOf(0xF2586B); break;
+    case Piece::HiHat: c = ColourOf(0xF4CF4E); break;
+    case Piece::Tom1: c = ColourOf(0x5DD68B); break;
+    case Piece::Tom2: c = ColourOf(0x41CDA6); break;
+    case Piece::Tom3: c = ColourOf(0x38C3C2); break;
+    case Piece::Tom4: c = ColourOf(0x3DB3DC); break;
+    case Piece::Floor1: c = ColourOf(0x4C9BF2); break;
+    case Piece::Floor2: c = ColourOf(0x6384F0); break;
+    case Piece::Crash1: c = ColourOf(0xFFA245); break;
+    case Piece::Crash2: c = ColourOf(0xFF8650); break;
+    case Piece::Ride: c = ColourOf(0xE9B94A); break;
+    case Piece::China: c = ColourOf(0xF2705F); break;
+    case Piece::Splash: c = ColourOf(0xF7E07C); break;
+    case Piece::Cowbell: c = ColourOf(0xC8A37C); break;
+    case Piece::Perc1: c = ColourOf(0xD78BE3); break;
+    default: c = ColourOf(0xAEB6C4); break;
     }
     // On white the pale ones want more weight.
-    return theme == Theme::Light ? mixc(c, kBlackC, 0.16f) : c;
+    return theme == Theme::Light ? Mixed(c, kBlack, 0.16f) : c;
 }
 
 void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
@@ -471,13 +466,10 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
     const ImVec4 kickC = kickAt >= 0 ? colour[size_t(kickAt)] : pal.accent;
 
     // Times to draw: a loop comes round again, as on the highway.
-    std::vector<double> offsets{0};
-    const bool loop = d.looping && d.selection && d.selB > d.selA + 0.05;
-    if (loop) {
-        double len = d.selB - d.selA;
-        for (int i = 1; i < 16 && i * len < d.ahead + len; i++) offsets.push_back(i * len);
-    }
-    auto inLoop = [&](double sec) { return !loop || (sec >= d.selA - 1e-6 && sec < d.selB - 1e-6); };
+    const Rounds rounds = RoundsOf(d);
+    const std::vector<double>& offsets = rounds.offsets;
+    const bool loop = rounds.loop;
+    auto inLoop = [&](double sec) { return rounds.Has(sec); };
 
     // What each piece is doing now: the last note that landed on it, and
     // how long ago by the clock. The kick's feet and the hi-hat's pedal
@@ -552,7 +544,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
     // one a shade darker, each tinted its own colour towards the line and
     // with a thread of it down its middle; a column each side for the
     // ends of the kick's notes; a rail down each edge.
-    const ImVec4 ground = light ? mixc(pal.card, kBlackC, 0.035f) : mixc(pal.paper, kWhiteC, oled ? 0.04f : 0.035f);
+    const ImVec4 ground = light ? Mixed(pal.card, kBlack, 0.035f) : Mixed(pal.paper, kWhite, oled ? 0.04f : 0.035f);
     {
         const float fadeTo = topY + (hitY - topY) * 0.5f;  // the ground comes in over the top half
         if (!oled) fx::Glow(dl, ImVec2((gx0 + gx1) / 2, topY + (hitY - topY) * 0.3f), (gx1 - gx0) * 0.55f, (hitY - topY) * 0.75f, U32(pal.accent, light ? 0.05f : 0.09f));
@@ -560,14 +552,14 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
         dl->AddRectFilled(ImVec2(gx0, fadeTo), ImVec2(gx1, stripTop), U32(ground));
         if (cap > 0)
             for (float x : {gx0, x1}) {
-                fx::VGradient(dl, ImVec2(x, topY), ImVec2(x + cap, stripTop), U32(kBlackC, 0), U32(kBlackC, light ? 0.05f : 0.16f));
+                fx::VGradient(dl, ImVec2(x, topY), ImVec2(x + cap, stripTop), U32(kBlack, 0), U32(kBlack, light ? 0.05f : 0.16f));
                 fx::VGradient(dl, ImVec2(x, hitY - (hitY - topY) * 0.4f), ImVec2(x + cap, stripTop), U32(kickC, 0), U32(kickC, light ? 0.08f : 0.07f));
             }
         for (size_t i = 0; i < kit.pieces.size(); i++) {
             const KitPiece& kp = kit.pieces[i];
             if (kp.column < 0) continue;
             float lx = x0 + float(kp.column) * p;
-            if (kp.column % 2) fx::VGradient(dl, ImVec2(lx, topY), ImVec2(lx + p, stripTop), U32(kBlackC, 0), U32(kBlackC, light ? 0.03f : 0.1f));
+            if (kp.column % 2) fx::VGradient(dl, ImVec2(lx, topY), ImVec2(lx + p, stripTop), U32(kBlack, 0), U32(kBlack, light ? 0.03f : 0.1f));
             fx::VGradient(dl, ImVec2(lx, hitY - (hitY - topY) * 0.5f), ImVec2(lx + p, stripTop), U32(colour[i], 0), U32(colour[i], light ? 0.09f : 0.075f));
             float cx = std::round(lx + p / 2);
             fx::VGradient(dl, ImVec2(cx - 0.5f * k, topY), ImVec2(cx + 0.5f * k, hitY), U32(colour[i], 0), U32(colour[i], light ? 0.4f : 0.3f));
@@ -647,8 +639,8 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
     {
         const float kl = kickAt >= 0 ? std::max(flashOf(foot[0]), flashOf(foot[1])) : 0;
         // A kick lights the whole line, a little: it lands right across it.
-        if (!light) fx::GlowH(dl, hitY, gx0, gx1, 12 * k, U32(mixc(pal.accent, kickC, kl), 0.2f + 0.1f * kl));
-        dl->AddLine(ImVec2(gx0, hitY), ImVec2(gx1, hitY), U32(mixc(pal.text, kickC, light ? 0.5f * kl : 0), light ? 0.6f : 0.75f + 0.15f * kl), 2 * k);
+        if (!light) fx::GlowH(dl, hitY, gx0, gx1, 12 * k, U32(Mixed(pal.accent, kickC, kl), 0.2f + 0.1f * kl));
+        dl->AddLine(ImVec2(gx0, hitY), ImVec2(gx1, hitY), U32(Mixed(pal.text, kickC, light ? 0.5f * kl : 0), light ? 0.6f : 0.75f + 0.15f * kl), 2 * k);
         for (size_t i = 0; i < kit.pieces.size(); i++) {
             const KitPiece& piece = kit.pieces[i];
             if (piece.column < 0) continue;
@@ -684,11 +676,11 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
             const float mid = (capL + capR) / 2, gap = 3 * k;
             const float a = side <= 0 ? capL : mid + gap, b = side >= 0 ? capR : mid - gap;
             int v = dl->VtxBuffer.Size;
-            dl->AddRectFilled(ImVec2(a, y - bt / 2), ImVec2(b, y + bt / 2), U32(kWhiteC, alpha), bt / 2);
-            fx::Shade(dl, v, y - bt / 2, y + bt / 2, U32(mixc(kickC, kWhiteC, accent ? 0.5f : 0.34f), alpha), U32(mixc(kickC, deep, 0.75f), alpha));
+            dl->AddRectFilled(ImVec2(a, y - bt / 2), ImVec2(b, y + bt / 2), U32(kWhite, alpha), bt / 2);
+            fx::Shade(dl, v, y - bt / 2, y + bt / 2, U32(Mixed(kickC, kWhite, accent ? 0.5f : 0.34f), alpha), U32(Mixed(kickC, deep, 0.75f), alpha));
             if (bt >= 4) {
-                dl->AddLine(ImVec2(a + bt, y - bt / 2 + 0.75f * k), ImVec2(b - bt, y - bt / 2 + 0.75f * k), U32(mixc(kickC, kWhiteC, 0.75f), 0.9f * alpha), std::max(1.0f, k));
-                dl->AddLine(ImVec2(a + bt, y + bt / 2 - 0.75f * k), ImVec2(b - bt, y + bt / 2 - 0.75f * k), U32(mixc(deep, kBlackC, 0.35f), 0.8f * alpha), std::max(1.0f, k));
+                dl->AddLine(ImVec2(a + bt, y - bt / 2 + 0.75f * k), ImVec2(b - bt, y - bt / 2 + 0.75f * k), U32(Mixed(kickC, kWhite, 0.75f), 0.9f * alpha), std::max(1.0f, k));
+                dl->AddLine(ImVec2(a + bt, y + bt / 2 - 0.75f * k), ImVec2(b - bt, y + bt / 2 - 0.75f * k), U32(Mixed(deep, kBlack, 0.35f), 0.8f * alpha), std::max(1.0f, k));
             }
             for (int e : {-1, 1}) {
                 if (side != 0 && side != e) continue;
@@ -737,7 +729,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
         const ImVec2 ts = nf->CalcTextSizeA(fs, 1e9f, 0, nm);
         const bool named = d.names && !h.grace && !h.ghost && !h.roll && h.strike != Strike::Pedal && ts.x + 6 * k <= w * (h.strike == Strike::Bell ? 0.56f : 1);
         gem(dl, at, w, hh, col, alpha, disc, h.strike, h.accent && !h.ghost && !h.grace, named, light, k);
-        if (named) dl->AddText(nf, fs, ImVec2(std::round(at.x - ts.x / 2), std::round(at.y - ts.y / 2)), hollow ? U32(mixc(col, light ? kBlackC : kWhiteC, 0.25f), alpha) : U32(hexc(0x111114), 0.85f * alpha), nm);
+        if (named) dl->AddText(nf, fs, ImVec2(std::round(at.x - ts.x / 2), std::round(at.y - ts.y / 2)), hollow ? U32(Mixed(col, light ? kBlack : kWhite, 0.25f), alpha) : U32(ColourOf(0x111114), 0.85f * alpha), nm);
     }
     for (const Section& sc : sections) sectionLabel(sc.at, *sc.name, sc.fade, true);
     dl->PopClipRect();
@@ -774,11 +766,11 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
     kp.light = light;
     kp.oled = oled;
     const float dim = light ? 1.0f : oled ? 0.76f : 0.86f;  // nothing in the kit should glare on a dark ground
-    auto dimmed = [&](unsigned v) { return mixc(kBlackC, hexc(v), dim); };
-    kp.chromeHi = light ? hexc(0xC6CBD3) : dimmed(0xD8DCE2);
-    kp.chromeLo = light ? hexc(0x767C86) : dimmed(0x676C76);
-    kp.shellHi = light ? mixc(pal.accent, kBlackC, 0.2f) : mixc(pal.accent, kBlackC, oled ? 0.42f : 0.34f);
-    kp.shellLo = mixc(deepOf(pal.accent), kBlackC, light ? 0.55f : 0.72f);
+    auto dimmed = [&](unsigned v) { return Mixed(kBlack, ColourOf(v), dim); };
+    kp.chromeHi = light ? ColourOf(0xC6CBD3) : dimmed(0xD8DCE2);
+    kp.chromeLo = light ? ColourOf(0x767C86) : dimmed(0x676C76);
+    kp.shellHi = light ? Mixed(pal.accent, kBlack, 0.2f) : Mixed(pal.accent, kBlack, oled ? 0.42f : 0.34f);
+    kp.shellLo = Mixed(deepOf(pal.accent), kBlack, light ? 0.55f : 0.72f);
     kp.headHi = dimmed(0xF4F1EB);
     kp.headLo = dimmed(0xCFCABF);
     kp.brassHi = dimmed(0xF0D080);
@@ -804,7 +796,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
     const float kitMid = pos.x + (lay.left + lay.right) / 2, kitW = lay.right - lay.left;
 
     if (!oled) {
-        fx::Glow(dl, ImVec2(kitMid, floorY - 0.05f * u), kitW * 0.56f + u, 0.9f * u, U32(kBlackC, light ? 0.1f : 0.34f));
+        fx::Glow(dl, ImVec2(kitMid, floorY - 0.05f * u), kitW * 0.56f + u, 0.9f * u, U32(kBlack, light ? 0.1f : 0.34f));
         if (!light) fx::Glow(dl, ImVec2(kitMid, floorY - 1.2f * u), kitW * 0.5f, 1.9f * u, U32(pal.accent, 0.05f));  // a little light behind the kit
     }
     // From the strip to each piece: a faint thread always, and light down
@@ -860,13 +852,13 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
             for (float s : {-1.0f, 1.0f}) {
                 ImVec2 a(pl.c.x + s * R * 0.84f, pl.c.y + Ry * 0.3f - back * 0.5f), b(pl.c.x + s * R * 1.1f, floorY);
                 kp.tube(a, b, std::max(1.5f, 2.0f * k));
-                dl->AddLine(ImVec2(b.x - s * 0.03f * u, b.y - 0.07f * u), b, U32(mixc(kp.chromeLo, kBlackC, 0.55f)), std::max(2.0f, 2.8f * k));
+                dl->AddLine(ImVec2(b.x - s * 0.03f * u, b.y - 0.07f * u), b, U32(Mixed(kp.chromeLo, kBlack, 0.55f)), std::max(2.0f, 2.8f * k));
             }
             // The shell, lacquered: from its far end to the near one, lit along its top left.
             constexpr int kSteps = 14;
             for (int i = 0; i <= kSteps; i++) {
                 float f = float(i) / kSteps, s = farSize + (1 - farSize) * f;
-                dl->AddEllipseFilled(ImVec2(pl.c.x, pl.c.y - (1 - f) * back), ImVec2(R * s, Ry * s), U32(mixc(kp.shellLo, kp.shellHi, 0.08f + 0.7f * f * f)));
+                dl->AddEllipseFilled(ImVec2(pl.c.x, pl.c.y - (1 - f) * back), ImVec2(R * s, Ry * s), U32(Mixed(kp.shellLo, kp.shellHi, 0.08f + 0.7f * f * f)));
             }
             {
                 // The shine: a strip along the shell, brightest down its middle.
@@ -876,7 +868,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
                 const ImDrawIdx base = ImDrawIdx(dl->_VtxCurrentIdx);
                 for (int i = 0; i <= kN; i++) {
                     const float t = -1 + 2.0f * float(i) / kN, a = -2.1f + t * 0.42f;
-                    const ImU32 cv = U32(kWhiteC, (light ? 0.34f : 0.26f) * std::exp(-t * t / 0.16f) * (1 - t * t));
+                    const ImU32 cv = U32(kWhite, (light ? 0.34f : 0.26f) * std::exp(-t * t / 0.16f) * (1 - t * t));
                     dl->PrimWriteVtx(rim(a, 0.995f, back * 0.05f), uv, cv);
                     dl->PrimWriteVtx(rim(a, farSize, back * 0.95f), uv, cv);
                 }
@@ -894,34 +886,34 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
             kp.arc(ImVec2(pl.c.x, pl.c.y - back), R * farSize, Ry * farSize, kPi * 1.02f, kPi * 1.98f, U32(kp.chromeLo, 0.8f), std::max(1.5f, 1.8f * k));
             for (float a : {-2.5f, -1.88f, -1.26f, -0.64f}) {
                 ImVec2 n = rim(a, 0.99f, back * 0.1f), f = rim(a, farSize + 0.02f, back * 0.92f);
-                dl->AddLine(n, f, U32(mixc(kp.chromeLo, kp.chromeHi, 0.35f), 0.85f), std::max(1.0f, 1.0f * k));
+                dl->AddLine(n, f, U32(Mixed(kp.chromeLo, kp.chromeHi, 0.35f), 0.85f), std::max(1.0f, 1.0f * k));
                 ImVec2 m((n.x + f.x) / 2, (n.y + f.y) / 2), dv((f.x - n.x) * 0.17f, (f.y - n.y) * 0.17f);
-                dl->AddLine(ImVec2(m.x - dv.x, m.y - dv.y), ImVec2(m.x + dv.x, m.y + dv.y), U32(mixc(kp.chromeLo, kBlackC, 0.2f)), std::max(2.5f, 4.2f * k));
+                dl->AddLine(ImVec2(m.x - dv.x, m.y - dv.y), ImVec2(m.x + dv.x, m.y + dv.y), U32(Mixed(kp.chromeLo, kBlack, 0.2f)), std::max(2.5f, 4.2f * k));
                 dl->AddLine(ImVec2(m.x - dv.x * 0.8f, m.y - dv.y * 0.8f), ImVec2(m.x + dv.x * 0.8f, m.y + dv.y * 0.8f), U32(kp.chromeHi), std::max(1.2f, 2.0f * k));
             }
             // The near hoop: wood, lacquered like the shell, held on by claws.
             const float hoop = std::max(2.5f * k, R * 0.085f);
             int from = dl->VtxBuffer.Size;
             dl->AddEllipseFilled(pl.c, ImVec2(R, Ry), IM_COL32_WHITE);
-            kp.shade(from, ImVec2(pl.c.x - R * 0.8f, pl.c.y - Ry), ImVec2(pl.c.x + R * 0.8f, pl.c.y + Ry), mixc(kp.shellHi, kWhiteC, 0.22f), kp.shellLo);
-            kp.arc(pl.c, R - 0.5f * k, Ry - 0.5f * k, kPi * 1.08f, kPi * 1.5f, U32(kWhiteC, light ? 0.5f : 0.32f), std::max(1.0f, 1.2f * k));
+            kp.shade(from, ImVec2(pl.c.x - R * 0.8f, pl.c.y - Ry), ImVec2(pl.c.x + R * 0.8f, pl.c.y + Ry), Mixed(kp.shellHi, kWhite, 0.22f), kp.shellLo);
+            kp.arc(pl.c, R - 0.5f * k, Ry - 0.5f * k, kPi * 1.08f, kPi * 1.5f, U32(kWhite, light ? 0.5f : 0.32f), std::max(1.0f, 1.2f * k));
             ImVec2 hr(R - hoop, Ry - hoop);
-            dl->AddEllipseFilled(pl.c, ImVec2(hr.x + 1, hr.y + 1), U32(mixc(kp.shellLo, kBlackC, 0.5f)));
+            dl->AddEllipseFilled(pl.c, ImVec2(hr.x + 1, hr.y + 1), U32(Mixed(kp.shellLo, kBlack, 0.5f)));
             from = dl->VtxBuffer.Size;
             dl->AddEllipseFilled(pl.c, hr, IM_COL32_WHITE);
             // A big pale disc would pull the eye from the notes: its head
             // is greyer than the others, darker towards its foot.
-            const ImVec4 kh = mixc(kp.headHi, kp.shellLo, light ? 0.18f : 0.4f), kl = mixc(kp.headLo, kp.shellLo, light ? 0.4f : 0.66f);
+            const ImVec4 kh = Mixed(kp.headHi, kp.shellLo, light ? 0.18f : 0.4f), kl = Mixed(kp.headLo, kp.shellLo, light ? 0.4f : 0.66f);
             kp.shade(from, ImVec2(pl.c.x - R * 0.5f, pl.c.y - Ry), ImVec2(pl.c.x + R * 0.5f, pl.c.y + Ry), kh, kl);
-            kp.arc(ImVec2(pl.c.x, pl.c.y + 1.5f * k), hr.x - 1 * k, hr.y - 1 * k, kPi * 1.05f, kPi * 1.95f, U32(kBlackC, light ? 0.1f : 0.18f), std::max(1.5f, 2.5f * k));
+            kp.arc(ImVec2(pl.c.x, pl.c.y + 1.5f * k), hr.x - 1 * k, hr.y - 1 * k, kPi * 1.05f, kPi * 1.95f, U32(kBlack, light ? 0.1f : 0.18f), std::max(1.5f, 2.5f * k));
             for (int i = 0; i < 8; i++) {
                 const float a = (float(i) + 0.5f) * kPi / 4;
                 ImVec2 o = rim(a, 1.02f, 0), in = rim(a, 1 - hoop * 1.5f / R, 0);
-                dl->AddLine(o, in, U32(mixc(kp.chromeLo, kBlackC, 0.25f)), std::max(2.5f, 4.0f * k));
+                dl->AddLine(o, in, U32(Mixed(kp.chromeLo, kBlack, 0.25f)), std::max(2.5f, 4.0f * k));
                 dl->AddLine(o, in, U32(kp.chromeHi), std::max(1.2f, 2.0f * k));
             }
             // A ring near its edge, as a damped head has.
-            dl->AddEllipse(pl.c, ImVec2(hr.x * 0.84f, hr.y * 0.84f), U32(kBlackC, light ? 0.06f : 0.1f), 0, 0, std::max(1.5f, R * 0.035f));
+            dl->AddEllipse(pl.c, ImVec2(hr.x * 0.84f, hr.y * 0.84f), U32(kBlack, light ? 0.06f : 0.1f), 0, 0, std::max(1.5f, R * 0.035f));
             const int feet = kit.doubleKick ? 2 : 1;
             const float spread = feet == 2 ? R * 0.125f : 0, hitAt = pl.c.y + Ry * 0.04f;  // where the beaters land
             // Struck, the head takes a little of the note's colour, and
@@ -934,7 +926,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
                 // the right, unless left-handed (split or not on the lanes).
                 float off = float(pedalSide(f)) * spread;
                 float struck = foot[f].Glow(0.13f);
-                if (struck > 0.01f) fx::Glow(dl, ImVec2(pl.c.x + off, hitAt), R * 0.56f, Ry * 0.56f, U32(mixc(col, kWhiteC, 0.25f), std::min(0.75f, 0.85f * struck)));
+                if (struck > 0.01f) fx::Glow(dl, ImVec2(pl.c.x + off, hitAt), R * 0.56f, Ry * 0.56f, U32(Mixed(col, kWhite, 0.25f), std::min(0.75f, 0.85f * struck)));
             }
             for (int f = 0; f < feet; f++) {
                 float off = float(pedalSide(f)) * spread;
@@ -942,16 +934,16 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
                 float bx = pl.c.x + off, by = pl.c.y + Ry * (0.4f - 0.36f * swing), board = pl.c.y + Ry * 0.8f;
                 kp.pedal(bx, board + (floorY - board) * 0.22f * swing, floorY + 0.03f * u, R * 0.095f, col, 0);
                 kp.tube(ImVec2(bx, board + 0.02f * u), ImVec2(bx, by), std::max(1.5f, 2.0f * k));
-                dl->AddCircleFilled(ImVec2(bx, by + 1 * k), R * 0.09f, U32(kBlackC, 0.25f));
+                dl->AddCircleFilled(ImVec2(bx, by + 1 * k), R * 0.09f, U32(kBlack, 0.25f));
                 int v = dl->VtxBuffer.Size;
                 dl->AddCircleFilled(ImVec2(bx, by), R * 0.085f, IM_COL32_WHITE);
-                kp.shade(v, ImVec2(bx - R * 0.08f, by - R * 0.08f), ImVec2(bx + R * 0.08f, by + R * 0.08f), kp.headHi, mixc(kp.headLo, kBlackC, 0.35f));
+                kp.shade(v, ImVec2(bx - R * 0.08f, by - R * 0.08f), ImVec2(bx + R * 0.08f, by + R * 0.08f), kp.headHi, Mixed(kp.headLo, kBlack, 0.35f));
             }
             break;
         }
         case Piece::Snare:
             // A metal shell, shallower than the toms.
-            kp.drum(pl.c, pl.rx, pl.ry, pl.g.shell * u, mixc(kp.chromeLo, kBlackC, 0.1f), kp.chromeHi, col, r, true);
+            kp.drum(pl.c, pl.rx, pl.ry, pl.g.shell * u, Mixed(kp.chromeLo, kBlack, 0.1f), kp.chromeHi, col, r, true);
             break;
         case Piece::Floor1:
         case Piece::Floor2: {
@@ -961,7 +953,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
                 float x = pl.c.x + s * pl.rx * 1.04f;
                 ImVec2 foot(x + s * 0.07f * u, floorY);
                 kp.tube(ImVec2(x, pl.c.y + sh * 0.3f), foot, std::max(1.5f, 2.0f * k));
-                dl->AddLine(ImVec2(foot.x - s * 0.01f * u, foot.y - 0.08f * u), foot, U32(mixc(kp.chromeLo, kBlackC, 0.55f)), std::max(2.0f, 3.0f * k));
+                dl->AddLine(ImVec2(foot.x - s * 0.01f * u, foot.y - 0.08f * u), foot, U32(Mixed(kp.chromeLo, kBlack, 0.55f)), std::max(2.0f, 3.0f * k));
             }
             kp.drum(pl.c, pl.rx, pl.ry, sh, kp.shellLo, kp.shellHi, col, r);
             for (float s : {-1.0f, 1.0f}) kp.lug(pl.c.x + s * pl.rx * 1.01f, pl.c.y + sh * 0.5f, std::max(2.5f, 0.07f * u), 0.16f * u, 0.4f);
@@ -983,9 +975,9 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
             ImVec2 q[4] = {ImVec2(pl.c.x - w * 0.62f, pl.c.y - h * 0.5f), ImVec2(pl.c.x + w * 0.62f, pl.c.y - h * 0.5f), ImVec2(pl.c.x + w, pl.c.y + h * 0.5f), ImVec2(pl.c.x - w, pl.c.y + h * 0.5f)};
             int from = dl->VtxBuffer.Size;
             dl->AddConvexPolyFilled(q, 4, IM_COL32_WHITE);
-            kp.shade(from, ImVec2(pl.c.x - w, pl.c.y), ImVec2(pl.c.x + w, pl.c.y), mixc(kp.chromeHi, kBlackC, 0.3f), mixc(kp.chromeLo, kBlackC, 0.55f));
-            dl->AddLine(ImVec2(pl.c.x - w * 0.3f, pl.c.y - h * 0.42f), ImVec2(pl.c.x - w * 0.48f, pl.c.y + h * 0.4f), U32(kWhiteC, 0.25f), std::max(1.0f, 1.2f * k));
-            dl->AddEllipseFilled(ImVec2(pl.c.x, pl.c.y + h * 0.5f), ImVec2(w, w * 0.22f), U32(mixc(kp.chromeLo, kBlackC, 0.7f)));
+            kp.shade(from, ImVec2(pl.c.x - w, pl.c.y), ImVec2(pl.c.x + w, pl.c.y), Mixed(kp.chromeHi, kBlack, 0.3f), Mixed(kp.chromeLo, kBlack, 0.55f));
+            dl->AddLine(ImVec2(pl.c.x - w * 0.3f, pl.c.y - h * 0.42f), ImVec2(pl.c.x - w * 0.48f, pl.c.y + h * 0.4f), U32(kWhite, 0.25f), std::max(1.0f, 1.2f * k));
+            dl->AddEllipseFilled(ImVec2(pl.c.x, pl.c.y + h * 0.5f), ImVec2(w, w * 0.22f), U32(Mixed(kp.chromeLo, kBlack, 0.7f)));
             float lit = r.Glow(0.14f);
             if (lit > 0.01f) dl->AddConvexPolyFilled(q, 4, U32(col, std::min(0.8f, 0.75f * lit)));
             break;
@@ -1001,7 +993,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
                 dl->AddEllipseFilled(j, ImVec2(0.1f * u, 0.05f * u), U32(kp.brassHi));
                 dl->AddEllipse(j, ImVec2(0.1f * u, 0.05f * u), U32(kp.brassLo, 0.8f), 0, 0, 1);
             }
-            if (lit > 0.01f) dl->AddEllipse(pl.c, ImVec2(pl.rx, pl.ry), U32(mixc(col, kWhiteC, 0.2f), std::min(1.0f, lit)), 0, 0, std::max(2.5f, 3.5f * k));
+            if (lit > 0.01f) dl->AddEllipse(pl.c, ImVec2(pl.rx, pl.ry), U32(Mixed(col, kWhite, 0.2f), std::min(1.0f, lit)), 0, 0, std::max(2.5f, 3.5f * k));
             break;
         }
         case Piece::HiHat: {
@@ -1015,9 +1007,9 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
             // The rod, up through both.
             dl->AddLine(ImVec2(pl.c.x, top - 0.52f * u), ImVec2(pl.c.x, pl.c.y), U32(kp.chromeHi, 0.9f), std::max(1.0f, 1.3f * k));
             // The bottom cymbal, upside down: only its edge and underside show.
-            dl->AddEllipseFilled(ImVec2(pl.c.x, pl.c.y + 3.0f * k), ImVec2(pl.rx * 0.99f, pl.ry * 0.99f), U32(mixc(kp.brassLo, kBlackC, 0.3f)));
-            dl->AddEllipseFilled(ImVec2(pl.c.x, pl.c.y + 1.0f * k), ImVec2(pl.rx * 0.99f, pl.ry * 0.99f), U32(mixc(kp.brassMid, kp.brassLo, open ? 0.2f : 0.5f)));
-            if (open) dl->AddEllipseFilled(ImVec2(pl.c.x, pl.c.y - lift * 0.3f), ImVec2(pl.rx * 0.92f, pl.ry * 0.9f), U32(kBlackC, 0.4f));  // the top one's shadow on it
+            dl->AddEllipseFilled(ImVec2(pl.c.x, pl.c.y + 3.0f * k), ImVec2(pl.rx * 0.99f, pl.ry * 0.99f), U32(Mixed(kp.brassLo, kBlack, 0.3f)));
+            dl->AddEllipseFilled(ImVec2(pl.c.x, pl.c.y + 1.0f * k), ImVec2(pl.rx * 0.99f, pl.ry * 0.99f), U32(Mixed(kp.brassMid, kp.brassLo, open ? 0.2f : 0.5f)));
+            if (open) dl->AddEllipseFilled(ImVec2(pl.c.x, pl.c.y - lift * 0.3f), ImVec2(pl.rx * 0.92f, pl.ry * 0.9f), U32(kBlack, 0.4f));  // the top one's shadow on it
             kp.cymbal(ImVec2(pl.c.x, top), pl.rx, pl.ry, 0, col, std::max(lit, ped * 0.35f), false, false, 0.17f);
             // The clutch, on the rod above the top cymbal.
             const float cw = std::max(2.0f, 0.055f * u), cy = top - pl.rx * 0.17f * 0.62f - 0.1f * u;
@@ -1045,17 +1037,17 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
     {
         const ImVec2 a(gx0 - 5 * k, stripTop), b(gx1 + 5 * k, stripBottom);
         if (!oled) fx::Shadow(dl, a, b, 14 * k, light ? 0.1f : 0.3f);
-        const ImVec4 plate = light ? mixc(pal.card, kBlackC, 0.02f) : mixc(pal.paper, kWhiteC, oled ? 0.055f : 0.075f);
+        const ImVec4 plate = light ? Mixed(pal.card, kBlack, 0.02f) : Mixed(pal.paper, kWhite, oled ? 0.055f : 0.075f);
         int v = dl->VtxBuffer.Size;
         dl->AddRectFilled(a, b, IM_COL32_WHITE, 4 * k);
-        fx::Shade(dl, v, a.y, b.y, U32(plate), U32(mixc(plate, kBlackC, light ? 0.07f : 0.28f)));
+        fx::Shade(dl, v, a.y, b.y, U32(plate), U32(Mixed(plate, kBlack, light ? 0.07f : 0.28f)));
         dl->AddRect(a, b, U32(pal.border, light ? 0.9f : 0.7f), 4 * k, 0, 1);
-        dl->AddLine(ImVec2(a.x + 4 * k, a.y + 1), ImVec2(b.x - 4 * k, a.y + 1), U32(kWhiteC, light ? 0.8f : 0.07f), 1);
+        dl->AddLine(ImVec2(a.x + 4 * k, a.y + 1), ImVec2(b.x - 4 * k, a.y + 1), U32(kWhite, light ? 0.8f : 0.07f), 1);
         const float fs = std::clamp(p * 0.17f, 13 * k, 18 * k);  // bigger where the lanes are wide
         auto name = [&](float cx, const std::string& s, ImVec4 col, float lit, float room) {
             ImVec2 ts = nf->CalcTextSizeA(fs, 1e9f, 0, s.c_str());
             if (ts.x > room) return;
-            ImVec4 tc = light ? mixc(col, kBlackC, 0.42f - 0.2f * lit) : mixc(col, kWhiteC, 0.08f + 0.55f * lit);
+            ImVec4 tc = light ? Mixed(col, kBlack, 0.42f - 0.2f * lit) : Mixed(col, kWhite, 0.08f + 0.55f * lit);
             dl->AddText(nf, fs, ImVec2(std::round(cx - ts.x / 2), std::round((a.y + b.y - ts.y) / 2)), U32(tc), s.c_str());
         };
         for (size_t i = 0; i < kit.pieces.size(); i++) {

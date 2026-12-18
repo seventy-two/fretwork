@@ -329,7 +329,7 @@ void App::stringsView(ImVec2 size, int track) {
     // The scrolling staff is wider than the highway is deep: it shows more.
     double base = (state_.highwayStyle == 2 ? 3.0 / state_.scrollSpeed : double(state_.highwayAhead)) * speed_;
     const double a = d.selA, b = d.selB;
-    bool looped = d.looping && d.selection && b > a + 0.05;  // as DrawHighway has it
+    const bool looped = d.Looped();
     double loopA = looped ? a : 0, loopB = looped ? b : 0;
     double ahead = LookAhead(hw_, pos, base, loopA, loopB);
     if (fresh || hwAhead_ <= 0 || hwAhead_ > base || hwAhead_ < base * 0.6) hwAhead_ = ahead;

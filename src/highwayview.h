@@ -21,7 +21,15 @@ struct ViewDraw {
     ImFont* label = nullptr;
     float k = 1;  // UI scale
     Theme theme = Theme::Dark;
+
+    // Looped says whether a loop is playing: looping, with a selection
+    // long enough to be one.
+    bool Looped() const { return looping && selection && selB > selA + 0.05; }
 };
+
+// RoundsOf is the times a view draws its notes at: once, or in a loop
+// once for each time round that's in view (highway.h).
+inline Rounds RoundsOf(const ViewDraw& d) { return LoopRounds(d.Looped(), d.selA, d.selB, d.ahead); }
 
 struct HighwayDraw : ViewDraw {
     const Highway* hw = nullptr;

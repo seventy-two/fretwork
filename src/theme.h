@@ -38,4 +38,16 @@ inline ImU32 U32(const ImVec4& c, float alpha = 1) {
     return ImGui::ColorConvertFloat4ToU32(ImVec4(c.x, c.y, c.z, c.w * alpha));
 }
 
+// ColourOf is the colour 0xRRGGBB, as opaque as asked.
+constexpr ImVec4 ColourOf(unsigned rgb, float alpha = 1) {
+    return ImVec4(float(rgb >> 16 & 255) / 255.0f, float(rgb >> 8 & 255) / 255.0f, float(rgb & 255) / 255.0f, alpha);
+}
+
+// Mixed is a colour a part of the way (t, 0 to 1) from a to b.
+inline ImVec4 Mixed(ImVec4 a, ImVec4 b, float t) {
+    return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
+}
+
+constexpr ImVec4 kWhite(1, 1, 1, 1), kBlack(0, 0, 0, 1);
+
 }  // namespace fw

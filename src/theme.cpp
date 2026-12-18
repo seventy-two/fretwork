@@ -6,25 +6,21 @@ namespace fw {
 
 namespace {
 
-constexpr ImVec4 hex(unsigned v, float a = 1) {
-    return ImVec4(float(v >> 16 & 255) / 255.0f, float(v >> 8 & 255) / 255.0f, float(v & 255) / 255.0f, a);
-}
-
 const Palette kDark = {
-    hex(0x15171C), hex(0x1E2128), hex(0x2B2F38), hex(0xE6E8EC), hex(0x8C929D), hex(0xA78BFA), hex(0x15171C),
-    hex(0x30353F), hex(0x262A33), hex(0x181A20), hex(0x4A505C), hex(0xF4F5F7), hex(0xA78BFA, 0.16f), hex(0xF59E0B),
-    hex(0x1D2028),
+    ColourOf(0x15171C), ColourOf(0x1E2128), ColourOf(0x2B2F38), ColourOf(0xE6E8EC), ColourOf(0x8C929D), ColourOf(0xA78BFA), ColourOf(0x15171C),
+    ColourOf(0x30353F), ColourOf(0x262A33), ColourOf(0x181A20), ColourOf(0x4A505C), ColourOf(0xF4F5F7), ColourOf(0xA78BFA, 0.16f), ColourOf(0xF59E0B),
+    ColourOf(0x1D2028),
 };
 const Palette kLight = {
-    hex(0xF2F3F5), hex(0xFFFFFF), hex(0xD5D9DF), hex(0x1F2328), hex(0x656D76), hex(0x8250DF), hex(0xFFFFFF),
-    hex(0xE4E7EB), hex(0xEEF0F3), hex(0xFFFFFF), hex(0xA9B0BA), hex(0x1F2328), hex(0x8250DF, 0.12f), hex(0xD97706),
-    hex(0xFBFBFC),
+    ColourOf(0xF2F3F5), ColourOf(0xFFFFFF), ColourOf(0xD5D9DF), ColourOf(0x1F2328), ColourOf(0x656D76), ColourOf(0x8250DF), ColourOf(0xFFFFFF),
+    ColourOf(0xE4E7EB), ColourOf(0xEEF0F3), ColourOf(0xFFFFFF), ColourOf(0xA9B0BA), ColourOf(0x1F2328), ColourOf(0x8250DF, 0.12f), ColourOf(0xD97706),
+    ColourOf(0xFBFBFC),
 };
 // OLED: true black, dimmer lines and text so nothing glares in the dark.
 const Palette kOled = {
-    hex(0x000000), hex(0x0A0A0C), hex(0x1C1D22), hex(0xCFD2D8), hex(0x767C86), hex(0xA78BFA), hex(0x000000),
-    hex(0x24262C), hex(0x18191E), hex(0x000000), hex(0x30333A), hex(0xE2E4E8), hex(0xA78BFA, 0.14f), hex(0xD48A0A),
-    hex(0x0B0B0E),
+    ColourOf(0x000000), ColourOf(0x0A0A0C), ColourOf(0x1C1D22), ColourOf(0xCFD2D8), ColourOf(0x767C86), ColourOf(0xA78BFA), ColourOf(0x000000),
+    ColourOf(0x24262C), ColourOf(0x18191E), ColourOf(0x000000), ColourOf(0x30333A), ColourOf(0xE2E4E8), ColourOf(0xA78BFA, 0.14f), ColourOf(0xD48A0A),
+    ColourOf(0x0B0B0E),
 };
 
 }  // namespace

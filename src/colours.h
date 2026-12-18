@@ -59,8 +59,6 @@ inline std::string HexOf(ImVec4 c) {
     return buf;
 }
 
-inline ImVec4 ColourOf(int rgb) { return ImVec4(float((rgb >> 16) & 255) / 255, float((rgb >> 8) & 255) / 255, float(rgb & 255) / 255, 1); }
-
 // SetChosenColours fills Chosen from the settings; a key it doesn't know
 // or a colour it can't read is passed over.
 inline void SetChosenColours(const std::map<std::string, std::string>& m) {

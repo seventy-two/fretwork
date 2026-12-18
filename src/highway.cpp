@@ -572,6 +572,18 @@ int PairTrack(const Score& score, int track, bool* named) {
     return pair;
 }
 
+Rounds LoopRounds(bool loop, double a, double b, double ahead) {
+    Rounds r;
+    r.loop = loop;
+    r.a = a;
+    r.b = b;
+    if (r.loop) {
+        double len = b - a;
+        for (int i = 1; i < kMaxRounds && i * len < ahead + len; i++) r.offsets.push_back(i * len);
+    }
+    return r;
+}
+
 // NoteName is a pitch's name, sharp or flat as asked: C, F#, Bb.
 std::string NoteName(int pitch, bool flat) {
     static const char* sharps[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};

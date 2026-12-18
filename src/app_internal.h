@@ -9,6 +9,7 @@
 
 #include "imgui.h"
 #include "model.h"
+#include "theme.h"
 
 namespace fw {
 
@@ -32,13 +33,6 @@ inline std::string lowerExt(const std::string& path) {
 // instrumentName is a General MIDI program's name; "" outside 0–127 (app.cpp).
 const char* instrumentName(int program);
 
-// mix4 is a colour a part of the way from a to b.
-inline ImVec4 mix4(ImVec4 a, ImVec4 b, float t) {
-    return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
-}
-
-inline ImVec4 trackColour(const Track& t) {
-    return ImVec4(float(t.color >> 16 & 255) / 255.0f, float(t.color >> 8 & 255) / 255.0f, float(t.color & 255) / 255.0f, 1);
-}
+inline ImVec4 trackColour(const Track& t) { return ColourOf(t.color); }
 
 }  // namespace fw

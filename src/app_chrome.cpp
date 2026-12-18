@@ -488,7 +488,7 @@ void App::emptyState(ImVec2 size) {
             const float hw = 13 * k * (0.7f + 0.3f * t), hh = 10 * k * (0.7f + 0.3f * t);
             ImVec2 a(c.x - hw, c.y - hh), b(c.x + hw, c.y + hh);
             if (!light) fx::Halo(dl, a, b, 9 * k, U32(col, 0.3f * t));
-            fx::VGradient(dl, a, b, U32(mix4(col, ImVec4(1, 1, 1, 1), 0.28f), t), U32(mix4(col, ImVec4(0, 0, 0, 1), 0.1f), t));
+            fx::VGradient(dl, a, b, U32(Mixed(col, ImVec4(1, 1, 1, 1), 0.28f), t), U32(Mixed(col, ImVec4(0, 0, 0, 1), 0.1f), t));
             char num[8];
             std::snprintf(num, sizeof num, "%d", d.fret);
             ImVec2 ts = nf->CalcTextSizeA(15 * k, 1e9f, 0, num);

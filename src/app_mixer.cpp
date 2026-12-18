@@ -70,7 +70,7 @@ void App::mixer(ImVec2 size) {
         ImVec4 tc = isRec ? p.accent : trackColour(tr);
         if (state_.theme != Theme::Light) {
             float luma = 0.3f * tc.x + 0.59f * tc.y + 0.11f * tc.z;
-            if (luma < 0.42f) tc = mix4(tc, ImVec4(1, 1, 1, 1), std::min(0.6f, (0.42f - luma) * 1.6f));
+            if (luma < 0.42f) tc = Mixed(tc, ImVec4(1, 1, 1, 1), std::min(0.6f, (0.42f - luma) * 1.6f));
         }
         // Silent just now (muted, or another track is soloed): drawn quieter.
         const bool silent = m.mute || (anySolo && !m.solo);
@@ -103,7 +103,7 @@ void App::mixer(ImVec2 size) {
             dl->AddRectFilled(at, b, fx::Blend(U32(p.frame), U32(p.hover), lit));
             if (lamp > 0) {
                 if (state_.theme != Theme::Light) fx::Halo(dl, at, b, 7 * k, U32(on, 0.3f * lamp));
-                fx::VGradient(dl, at, b, U32(mix4(on, ImVec4(1, 1, 1, 1), 0.2f), 0.95f * lamp), U32(on, 0.9f * lamp));
+                fx::VGradient(dl, at, b, U32(Mixed(on, ImVec4(1, 1, 1, 1), 0.2f), 0.95f * lamp), U32(on, 0.9f * lamp));
             }
             ImVec2 ts = ImGui::CalcTextSize(label);
             dl->AddText(ImVec2(std::round(at.x + (sz.x - ts.x) / 2), std::round(at.y + (sz.y - ts.y) / 2)),
