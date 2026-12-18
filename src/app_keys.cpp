@@ -225,11 +225,12 @@ void App::editKeys() {
             fret = pendingDigit_ * 10 + d;
             hist_.MergeNext();  // "12" is one step to undo
         }
-        if (edit([&] { return SetFret(score_, caret_, fret); }) || true) {
-            pendingDigit_ = fret < 10 ? d : -1;
-            pendingDigitAt_ = now_;
-            pendingCaret_ = caret_;
-        }
+        edit([&] { return SetFret(score_, caret_, fret); });
+        // Changed or not (the fret already there, typed again), a second
+        // digit may follow.
+        pendingDigit_ = fret < 10 ? d : -1;
+        pendingDigitAt_ = now_;
+        pendingCaret_ = caret_;
         if (!Editable(score_.tracks[size_t(caret_.track)].staves[size_t(caret_.staff)]))
             message("Only stringed tracks with tab can be edited", true);
     }

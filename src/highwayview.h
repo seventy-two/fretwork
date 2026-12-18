@@ -46,8 +46,8 @@ struct HighwayDraw : ViewDraw {
     ImFont* fret = nullptr;
     ImFont* fretLarge = nullptr;  // the same, made at a large size, for numbers near the hit line
     float depth = 4;     // perspective: how much smaller the far end is, 1.5 (gentle) to 10 (steep)
-    bool flip = false;
-    bool notes = false;  // note names on the notes in place of their frets   // strings the other way: lowest at the bottom of the fretboard, on the right of the lanes, at the top of the scroll
+    bool flip = false;   // strings the other way: lowest at the bottom of the fretboard, on the right of the lanes, at the top of the scroll
+    bool notes = false;  // note names on the notes in place of their frets
 };
 
 void DrawHighway(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d);

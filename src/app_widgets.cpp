@@ -419,9 +419,6 @@ void App::drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
             fill(i * 0.62f - 0.27f, y - 0.17f, i * 0.62f + 0.27f, y + 0.17f, 1);
         }
         break;
-    case Icon::Tracks:
-        for (int i = 0; i < 3; i++) box(-0.9f, -0.95f + i * 0.7f, 0.9f, -0.45f + i * 0.7f, 1 * scale_, std::max(1.0f, tw - 1));
-        break;
     case Icon::Page:
         for (int i = 0; i < 3; i++) H(-0.9f, 0.9f, -0.7f + i * 0.7f, tw);
         break;
@@ -470,12 +467,6 @@ void App::drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
         dl->AddLine(P(-0.55f, -0.55f), P(0.55f, 0.55f), col, 1.1f);
         dl->AddLine(P(-0.55f, 0.55f), P(0.55f, -0.55f), col, 1.1f);
         break;
-    case Icon::Speed: {
-        dl->PathArcTo(ImVec2(c.x, c.y + 0.3f * s), 0.9f * s, 3.14159f, 6.28318f, 16);
-        dl->PathStroke(col, 0, t);
-        L(0, 0.3f, 0.5f, -0.35f);
-        break;
-    }
     case Icon::Search:
         dl->AddCircle(P(-0.15f, -0.15f), 0.62f * s, col, 20, t);
         dl->AddLine(P(0.32f, 0.32f), P(0.92f, 0.92f), col, t * 1.15f);

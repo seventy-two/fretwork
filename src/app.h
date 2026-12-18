@@ -229,7 +229,7 @@ private:
     bool modified() const { return hist_.Version() != savedVersion_; }
 
     // --- widgets ---
-    enum class Icon { Open, Save, Play, Pause, Stop, Start, Loop, Metronome, CountIn, Mixer, Tracks, Page, Line, Theme, Edit, Undo, Redo, Help, Minimise, Maximise, Restore, Close, Speed, Search, Tick, Warn, Download };
+    enum class Icon { Open, Save, Play, Pause, Stop, Start, Loop, Metronome, CountIn, Mixer, Page, Line, Theme, Edit, Undo, Redo, Help, Minimise, Maximise, Restore, Close, Search, Tick, Warn, Download };
     bool iconButton(const char* id, Icon icon, bool active = false, const char* tip = nullptr, bool enabled = true);
     void drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col);
     bool pill(const char* label, bool active, const char* tip = nullptr);
@@ -336,8 +336,8 @@ private:
     // The cursor's position, run on smoothly between the audio thread's
     // updates (which come a buffer at a time).
     double shownPos_ = 0, shownAt_ = 0;
-    int overviewBar_ = -1;
-    float glideY_ = -1;  // where following is gliding the view to, or −1  // the bar a drag along the overview last jumped to
+    int overviewBar_ = -1;  // the bar a drag along the overview last jumped to
+    float glideY_ = -1;  // where following is gliding the view to, or −1
     bool dragging_ = false;
     int dragAnchor_ = 0;
     ImVec2 dragStart_{0, 0};
