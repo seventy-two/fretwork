@@ -15,6 +15,7 @@
 // a library folder, as the folder picker would)
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
+#include "present_gl.h"
 #include <unistd.h>
 
 #include <cmath>
@@ -182,6 +183,8 @@ private:
 };
 
 LinuxPlatform platform;
+
+fw::Present present;  // the 10-bit frame, dithered to the window
 
 void (*glViewportFn)(GLint, GLint, GLsizei, GLsizei) = nullptr;
 void (*glClearColorFn)(GLfloat, GLfloat, GLfloat, GLfloat) = nullptr;
@@ -383,6 +386,7 @@ int main(int argc, char** argv) {
     glViewportFn = reinterpret_cast<decltype(glViewportFn)>(SDL_GL_GetProcAddress("glViewport"));
     glClearColorFn = reinterpret_cast<decltype(glClearColorFn)>(SDL_GL_GetProcAddress("glClearColor"));
     glClearFn = reinterpret_cast<decltype(glClearFn)>(SDL_GL_GetProcAddress("glClear"));
+    present.Load([](const char* name) { return reinterpret_cast<void*>(SDL_GL_GetProcAddress(name)); });
     glReadPixelsFn = reinterpret_cast<decltype(glReadPixelsFn)>(SDL_GL_GetProcAddress("glReadPixels"));
     glPixelStoreiFn = reinterpret_cast<decltype(glPixelStoreiFn)>(SDL_GL_GetProcAddress("glPixelStorei"));
 
@@ -460,9 +464,11 @@ int main(int argc, char** argv) {
         SDL_GetWindowSizeInPixels(window, &pw, &ph);
         const ImVec4& bg = app->Background();
         glViewportFn(0, 0, pw, ph);
+        present.Begin(pw, ph);
         glClearColorFn(bg.x, bg.y, bg.z, 1);
         glClearFn(GL_COLOR_BUFFER_BIT);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        present.End();
         if (!script.shotPath.empty()) {
             screenshot(script.shotPath);
             script.shotPath.clear();

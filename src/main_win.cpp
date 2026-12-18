@@ -27,6 +27,7 @@
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
+#include "present_dx11.h"
 #include "resource.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -256,10 +257,16 @@ private:
 
 WinPlatform platform;
 
+fw::Present present;  // the 10-bit frame, dithered to the window
+int targetW = 0, targetH = 0;
+
 void createTarget() {
     ID3D11Texture2D* back = nullptr;
     swapChain->GetBuffer(0, IID_PPV_ARGS(&back));
     device->CreateRenderTargetView(back, nullptr, &target);
+    D3D11_TEXTURE2D_DESC d;
+    back->GetDesc(&d);
+    targetW = int(d.Width), targetH = int(d.Height);
     back->Release();
 }
 
@@ -289,6 +296,7 @@ bool createDevice() {
 }
 
 void destroyDevice() {
+    present.Release();
     releaseTarget();
     if (swapChain) swapChain->Release();
     if (context) context->Release();
@@ -370,9 +378,11 @@ void renderFrame() {
     ImGui::Render();
     const ImVec4& bg = app->Background();
     const float clear[4] = {bg.x, bg.y, bg.z, 1};
-    context->OMSetRenderTargets(1, &target, nullptr);
-    context->ClearRenderTargetView(target, clear);
+    ID3D11RenderTargetView* into = present.Begin(device, target, targetW, targetH);
+    context->OMSetRenderTargets(1, &into, nullptr);
+    context->ClearRenderTargetView(into, clear);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    present.End(context, target);
     swapChain->Present(platform.test ? 0 : 1, 0);
     rendering = false;
 }

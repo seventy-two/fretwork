@@ -24,12 +24,14 @@
 #include "imgui.h"
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_sdl3.h"
+#include "present_gl.h"
 
 namespace fs = std::filesystem;
 
 namespace {
 
 SDL_Window* window = nullptr;
+fw::Present present;  // the 10-bit frame, dithered to the window
 std::unique_ptr<fw::App> app;
 bool ready = false;      // /data has been read back from IndexedDB
 double lastPersist = 0;  // when settings were last written out
@@ -204,9 +206,11 @@ void frame() {
     SDL_GetWindowSizeInPixels(window, &pw, &ph);
     const ImVec4& bg = app->Background();
     glViewport(0, 0, pw, ph);
+    present.Begin(pw, ph);
     glClearColor(bg.x, bg.y, bg.z, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    present.End();
     double t = emscripten_get_now() / 1000;
     if (t - lastPersist > 10) {
         lastPersist = t;
@@ -270,6 +274,7 @@ int main() {
     ImGui::GetIO().IniFilename = nullptr;
     ImGui_ImplSDL3_InitForOpenGL(window, gl);
     ImGui_ImplOpenGL3_Init("#version 300 es");
+    present.Load(nullptr);
 
     // /data comes back from IndexedDB before the app reads its settings.
     EM_ASM({

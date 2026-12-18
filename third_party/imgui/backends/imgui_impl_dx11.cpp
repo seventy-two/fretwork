@@ -469,17 +469,8 @@ bool    ImGui_ImplDX11_CreateDeviceObjects()
             float4 main(PS_INPUT input) : SV_Target\
             {\
             float4 out_col = input.col * texture0.Sample(sampler0, input.uv); \
-            float2 p = floor(input.pos.xy); \
-            float n = frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715)))) \
-                    + frac(52.9829189 * frac(dot(p.yx + float2(17.0, 59.0), float2(0.06711056, 0.00583715)))) - 1.0; \
-            out_col.rgb += n * (1.0 / 255.0) / max(out_col.a, 1.0 / 32.0); \
             return out_col; \
             }";
-        // Shredline: dithered, so faint gradients don't band in 8 bits: fixed
-        // triangular noise of up to a step either way (two interleaved gradient
-        // noises), scaled up by the inverse of the alpha so it's still a step
-        // once blended over what's below. Half a step only blends at the edges
-        // between shades and leaves flat bands; a full step leaves none.
 
         ID3DBlob* pixelShaderBlob;
         if (FAILED(D3DCompile(pixelShader, strlen(pixelShader), nullptr, nullptr, nullptr, "main", "ps_4_0", 0, 0, &pixelShaderBlob, nullptr)))
