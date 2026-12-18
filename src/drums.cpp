@@ -166,23 +166,37 @@ DrumKit MakeKit(const std::vector<int>& keys, bool doubleKick, bool leftHanded) 
         kit.pieces.push_back(kp);
     }
     if (has[int(Piece::Kick)]) {
-        // The kick stands between the pieces either side of the kit's
-        // middle, on the join of two lanes so its name has room, as far
-        // from each as they'd be on a full kit.
-        float x = float(n) / 2;
+        // The kick is drawn big, behind the rest. As a kit stands it's
+        // between the pieces either side of the kit's middle...
+        float natural = float(n) / 2;
         int after = 0;  // the first lane past the middle
         while (after < n && across(lanes[size_t(after)]) < 0) after++;
         if (n > 0) {
-            if (after == 0) x = 0.5f - across(lanes[0]) / 0.3f;
-            else if (after == n) x = float(n) - 0.5f - across(lanes[size_t(n - 1)]) / 0.3f;
+            if (after == 0) natural = 0.5f - across(lanes[0]) / 0.3f;
+            else if (after == n) natural = float(n) - 0.5f - across(lanes[size_t(n - 1)]) / 0.3f;
             else {
                 float a = across(lanes[size_t(after - 1)]), b = across(lanes[size_t(after)]);
-                x = float(after) - 0.5f + (0 - a) / (b - a);
+                natural = float(after) - 0.5f + (0 - a) / (b - a);
             }
-            // On a small kit that can be its edge: the kick is beside
-            // the snare, not between it and the hi-hat.
-            x = std::round(x);
-            x = n >= 2 ? std::clamp(x, 1.0f, float(n)) : std::clamp(x, 0.0f, float(n));
+            natural = std::clamp(std::round(natural), 0.0f, float(n));
+        }
+        // ...but a small kit has all its pieces on one side, which would
+        // leave the kick out beyond the lanes with the snare across its
+        // face. So it's kept under the lanes (a lane in from each edge),
+        // on a join or under a lane, wherever the pieces that stand at
+        // its own height (not those hung over it) are least in its way,
+        // then nearest where it belongs and the kit's middle.
+        auto low = [](Piece p) { return p == Piece::Snare || p == Piece::HiHat || p == Piece::Floor1 || p == Piece::Floor2 || p == Piece::Perc1 || p == Piece::Perc2; };
+        const float from = n >= 2 ? 1 : 0, to = n >= 2 ? float(n - 1) : float(n);
+        float x = float(n) / 2, best = 1e9f;
+        for (float at = from; at <= to + 1e-3f; at += 0.5f) {
+            float cost = std::fabs(at - natural) + 0.5f * std::fabs(at - float(n) / 2);
+            for (int i = 0; i < n; i++)
+                if (low(lanes[size_t(i)])) cost += 4 * std::max(0.0f, 1 - std::fabs(at - (float(i) + 0.5f)));
+            if (cost < best - 1e-4f) {
+                best = cost;
+                x = at;
+            }
         }
         KitPiece kp;
         kp.piece = Piece::Kick;
@@ -241,6 +255,66 @@ bool PedalHatIsStruck(const std::vector<DrumHit>& hits) {
         busy += hands >= 2 || ride;
     }
     return pedals > 0 && busy * 10 < pedals;
+}
+
+float PieceHalfWidth(Piece p) {
+    switch (p) {
+    case Piece::Kick: return 1.3f;
+    case Piece::Snare: return 0.78f;
+    case Piece::HiHat: return 0.74f;
+    case Piece::Tom1: return 0.58f;
+    case Piece::Tom2: return 0.62f;
+    case Piece::Tom3: return 0.66f;
+    case Piece::Tom4: return 0.70f;
+    case Piece::Floor1: return 0.82f;
+    case Piece::Floor2: return 0.88f;
+    case Piece::Crash1: return 0.95f;
+    case Piece::Crash2: return 1.00f;
+    case Piece::Ride: return 1.06f;
+    case Piece::China: return 0.92f;
+    case Piece::Splash: return 0.56f;
+    case Piece::Cowbell: return 0.26f;
+    case Piece::Perc1: return 0.52f;
+    case Piece::Perc2: return 0.50f;
+    default: return 0.5f;
+    }
+}
+
+DrumLayout LayOutDrums(const DrumKit& kit, float w, float h, float k) {
+    DrumLayout l;
+    l.lanes = kit.columns;
+    const bool kick = kit.Find(Piece::Kick) >= 0;
+    const float span = float(kit.columns > 0 ? kit.columns : 3);  // a kick on its own still gets a width
+    const float margin = 34 * k;                                   // room for the bar numbers at the left
+    const float strip = 25 * k, under = 11 * k;  // under: the half of a note's target that's below the line
+    l.top = 52 * k;
+    l.floorY = std::round(h - 9 * k);
+    // The kit: three eighths of the height, but never more than the
+    // lanes have, which is what a short panel would leave them.
+    const float kitMax = std::min({h * 0.38f, 440 * k, (l.floorY - l.top - strip - under) * 0.5f});
+    const float uMax = std::max(1.0f, kitMax / kKitHeight);
+    // Many pieces stand a lane and a half or more from the kick and clear
+    // it as they are; two or three would crowd it, so their lanes are wider.
+    const float widest = uMax * std::clamp(7.2f / span, 1.45f, kick ? 3.2f : 2.2f);
+    l.cap = kick ? std::clamp(uMax * 0.38f, 20 * k, 30 * k) : 0;
+    l.lane = std::max(8.0f, std::min((w - 2 * margin - 2 * l.cap) / span, widest));
+    l.unit = std::min(uMax, l.lane / 1.3f);
+    l.kitTop = l.floorY - kKitHeight * l.unit;
+    l.hitY = std::max(l.top + 40 * k, std::floor(l.kitTop - strip - under));
+    l.stripTop = l.hitY + under;
+    l.stripBottom = l.stripTop + strip;
+    // Lanes, columns and kit together sit in the middle.
+    float left = -l.cap, right = span * l.lane + l.cap;
+    for (const auto& kp : kit.pieces) {
+        float x = kit.columns > 0 ? kp.x * l.lane : span * l.lane / 2, r = PieceHalfWidth(kp.piece) * l.unit;
+        left = std::min(left, x - r);
+        right = std::max(right, x + r);
+    }
+    l.x0 = std::round((w - (right - left)) / 2 - left);
+    l.x1 = l.x0 + span * l.lane;
+    l.left = l.x0 + left;
+    l.right = l.x0 + right;
+    return l;
 }
 
 bool HatOpenAt(const DrumChart& c, double sec) {
