@@ -18,7 +18,12 @@ Score readAny(const std::vector<uint8_t>& data) {
     if (data.size() >= 4 && std::memcmp(data.data(), "PSAR", 4) == 0) return ReadPsarc(data);
     if (data.size() >= 4 && std::memcmp(data.data(), "MThd", 4) == 0) return ReadMidi(data);
     if (data.size() >= 12 && std::memcmp(data.data(), "RIFF", 4) == 0 && std::memcmp(data.data() + 8, "RMID", 4) == 0) return ReadMidi(data);
-    throw FormatError("not a Guitar Pro file");
+    // Something else under a tab's name: say what, as such a file is
+    // usually damaged (its disk space reused) rather than a new format.
+    if (data.empty()) throw FormatError("the file is empty, so it's damaged");
+    if (std::all_of(data.begin(), data.begin() + long(std::min<size_t>(data.size(), 4096)), [](uint8_t b) { return b == 0; }))
+        throw FormatError("the file is blank inside, so it's damaged");
+    throw FormatError("there's no tab in this file: it holds something else, so it's probably damaged");
 }
 
 }  // namespace
