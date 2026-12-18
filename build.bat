@@ -22,10 +22,10 @@ rem The C libraries, once (stb_vorbis is the newest of them, so it's the one loo
 if not exist build\lib\stb_vorbis.obj cl %CFLAGS% /c /Fobuild\lib\ third_party\miniz\miniz.c src\miniaudio.c src\stb_vorbis.c third_party\pugixml\pugixml.cpp > build\lib.log 2>&1 || (type build\lib.log & exit /b 1)
 set LIBS=build\lib\miniz.obj build\lib\miniaudio.obj build\lib\stb_vorbis.obj build\lib\pugixml.obj
 
-set CORE=src\model.cpp src\gp.cpp src\gp345.cpp src\gpif.cpp src\gpwrite.cpp src\drumkit_data.cpp src\notation.cpp src\playorder.cpp src\sequence.cpp src\player.cpp src\backing.cpp src\edit.cpp src\layout.cpp src\highway.cpp src\piano.cpp src\psarc.cpp src\rocksmith.cpp src\wem.cpp
+set CORE=src\model.cpp src\gp.cpp src\gp345.cpp src\gpif.cpp src\gpwrite.cpp src\drumkit_data.cpp src\notation.cpp src\playorder.cpp src\sequence.cpp src\player.cpp src\backing.cpp src\edit.cpp src\layout.cpp src\highway.cpp src\piano.cpp src\psarc.cpp src\rocksmith.cpp src\wem.cpp src\midi.cpp src\fingering.cpp
 
 echo Building tests...
-cl %CXXFLAGS% /Fobuild\tests\ /Fe:build\tests.exe tests\tests.cpp tests\edit_tests.cpp tests\writer_tests.cpp tests\rocksmith_tests.cpp tests\wem_tests.cpp src\scoreview.cpp %CORE% %LIBS% third_party\imgui\imgui*.cpp ole32.lib > build\tests.log 2>&1 || (type build\tests.log & exit /b 1)
+cl %CXXFLAGS% /Fobuild\tests\ /Fe:build\tests.exe tests\tests.cpp tests\edit_tests.cpp tests\writer_tests.cpp tests\rocksmith_tests.cpp tests\wem_tests.cpp tests\midi_tests.cpp src\scoreview.cpp %CORE% %LIBS% third_party\imgui\imgui*.cpp ole32.lib > build\tests.log 2>&1 || (type build\tests.log & exit /b 1)
 build\tests.exe || exit /b 1
 
 rem The highway's font (Chakra Petch Bold, SIL OFL 1.1), fetched, not kept in the repo.

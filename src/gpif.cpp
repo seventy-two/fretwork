@@ -10,6 +10,7 @@
 #include <sstream>
 #include <unordered_map>
 
+#include "fingering.h"
 #include "gp.h"
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
@@ -224,6 +225,9 @@ public:
             if (ref < 1 || ref > 5) ref = 2;
             tempos_[bar].push_back({toFloat(text(a.child("Position"))), v * refs[ref], text(a.child("Text")),
                                     std::strcmp(text(a.child("Linear")), "true") == 0});
+            // Played, not written: as Shredline saves the tempo changes
+            // that follow a recording or a performance.
+            tempos_[bar].back().hidden = std::strcmp(text(a.child("Visible")), "false") == 0;
         }
 
         for (auto t : root.child("Tracks").children("Track")) parseTrack(t);
@@ -706,33 +710,7 @@ private:
         if (st.percussion || !st.tuning.empty()) return;
         st.tuning = index == 0 ? std::vector<int>{64, 59, 55, 50, 45, 40} : std::vector<int>{43, 38, 33, 28, 23};
         st.showTab = false;
-        int n = st.Strings();
-        for (auto& bar : st.bars)
-            for (auto& v : bar.voices)
-                for (auto& beat : v.beats) {
-                    std::vector<bool> used(size_t(n) + 1);
-                    // Highest notes first, each on the highest free string it fits.
-                    std::vector<std::pair<int, Note*>> byPitch;
-                    for (auto& note : beat.notes) byPitch.push_back({pitchOf(note.srcId), &note});
-                    std::sort(byPitch.begin(), byPitch.end(), [](auto& a, auto& b) { return a.first > b.first; });
-                    for (auto& [pitch, note] : byPitch) {
-                        if (pitch < 0) continue;
-                        int best = -1;
-                        for (int s = n; s >= 1; s--) {
-                            int f = pitch - st.StringPitch(s);
-                            if (!used[size_t(s)] && f >= 0 && f <= 24) {
-                                best = s;
-                                break;
-                            }
-                        }
-                        if (best < 0) {  // out of range: the nearest string, any fret
-                            best = pitch >= st.StringPitch(n) ? n : 1;
-                        }
-                        used[size_t(best)] = true;
-                        note->string = best;
-                        note->fret = pitch - st.StringPitch(best);
-                    }
-                }
+        FingerPitched(st, [&](const Note& note) { return pitchOf(note.srcId); });
     }
 
     int pitchOf(const std::string& noteId) const {

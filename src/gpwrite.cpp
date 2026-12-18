@@ -299,7 +299,7 @@ private:
         bool first = s_.masterBars.empty() || s_.masterBars[0].tempos.empty() || s_.masterBars[0].tempos[0].ratio > 0;
         if (first) tempoAutomation(autos, 0, 0, s_.tempo, s_.tempoLabel);
         for (const auto& mb : s_.masterBars)
-            for (const auto& tc : mb.tempos) tempoAutomation(autos, mb.index, tc.ratio, tc.bpm, tc.text, tc.linear);
+            for (const auto& tc : mb.tempos) tempoAutomation(autos, mb.index, tc.ratio, tc.bpm, tc.text, tc.linear, !tc.hidden);
         add(gpif, "AudioTracks");
         xml_node tracks = add(gpif, "Tracks");
         for (const auto& t : s_.tracks) track(tracks, t);
@@ -307,13 +307,16 @@ private:
         for (const auto& mb : s_.masterBars) masterBar(mbs, mb);
     }
 
-    void tempoAutomation(xml_node autos, int bar, double ratio, double bpm, const std::string& text, bool linear = false) {
+    // visible is false for a tempo change that's played but not written
+    // (the beat map of a recording, a MIDI performance's own timing).
+    void tempoAutomation(xml_node autos, int bar, double ratio, double bpm, const std::string& text, bool linear = false,
+                         bool visible = true) {
         xml_node a = add(autos, "Automation");
         add(a, "Type", "Tempo");
         add(a, "Linear", linear ? "true" : "false");
         add(a, "Bar", str(bar));
         add(a, "Position", num(ratio));
-        add(a, "Visible", "true");
+        add(a, "Visible", visible ? "true" : "false");
         add(a, "Value", num(bpm) + " 2");
         if (!text.empty()) add(a, "Text", text);
     }

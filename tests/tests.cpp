@@ -668,6 +668,7 @@ void testEightString() {
 }
 
 void RunRocksmithTests();
+void RunMidiTests();
 
 void testPiano() {
     // Key ranges: whole octaves, at least three, on the keyboard.
@@ -757,6 +758,7 @@ int main() {
     RunWriterTests();
     RunRocksmithTests();
     RunWemTests();
+    RunMidiTests();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

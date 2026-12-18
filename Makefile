@@ -10,7 +10,7 @@ CFLAGS ?= -O2
 LDLIBS := -lpthread -ldl -lm
 
 CORE := src/model.cpp src/gp.cpp src/gp345.cpp src/gpif.cpp src/gpwrite.cpp src/drumkit_data.cpp src/notation.cpp \
-	src/playorder.cpp src/sequence.cpp src/player.cpp src/backing.cpp src/edit.cpp src/layout.cpp src/highway.cpp src/piano.cpp src/psarc.cpp src/rocksmith.cpp src/wem.cpp
+	src/playorder.cpp src/sequence.cpp src/player.cpp src/backing.cpp src/edit.cpp src/layout.cpp src/highway.cpp src/piano.cpp src/psarc.cpp src/rocksmith.cpp src/wem.cpp src/midi.cpp src/fingering.cpp
 CORE_C := third_party/miniz/miniz.c src/miniaudio.c src/stb_vorbis.c
 CORE_X := third_party/pugixml/pugixml.cpp
 IMGUI := third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp \
@@ -26,13 +26,13 @@ all: build/shredline build/tests tools build/fonts/ChakraPetch-Bold.ttf build/ww
 build/shredline: $(CORE_O) $(call obj,$(IMGUI) $(APP))
 	$(CXX) $(LDFLAGS) -o $@ $^ $(shell pkg-config --libs sdl3) $(LDLIBS)
 
-build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp tests/rocksmith_tests.cpp tests/wem_tests.cpp src/scoreview.cpp $(IMGUI))
+build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp tests/rocksmith_tests.cpp tests/wem_tests.cpp tests/midi_tests.cpp src/scoreview.cpp $(IMGUI))
 	$(CXX) -o $@ $^ $(LDLIBS)
 
 test: build/tests
 	./build/tests
 
-tools: build/dump build/resave build/render build/demo build/wem2wav
+tools: build/dump build/resave build/render build/demo build/wem2wav build/midicheck
 
 build/dump: $(CORE_O) $(call obj,tools/dump.cpp)
 	$(CXX) -o $@ $^ $(LDLIBS)
@@ -42,6 +42,8 @@ build/demo: $(CORE_O) $(call obj,tools/demo.cpp)
 build/resave: $(CORE_O) $(call obj,tools/resave.cpp)
 	$(CXX) -o $@ $^ $(LDLIBS)
 build/render: $(CORE_O) $(call obj,tools/render.cpp)
+	$(CXX) -o $@ $^ $(LDLIBS)
+build/midicheck: $(CORE_O) $(call obj,tools/midicheck.cpp)
 	$(CXX) -o $@ $^ $(LDLIBS)
 build/wem2wav: $(call obj,tools/wem2wav.cpp src/wem.cpp src/stb_vorbis.c)
 	$(CXX) -o $@ $^ -lm
@@ -124,7 +126,7 @@ $(WEB_OUT)/%.o: %.c
 	$(EMCC) $(EMFLAGS) -Ithird_party -c $< -o $@
 
 clean:
-	rm -rf $(OUT) $(WEB_OUT) build/web build/shredline build/tests build/dump build/resave build/render build/demo build/wem2wav build/demo.gp
+	rm -rf $(OUT) $(WEB_OUT) build/web build/shredline build/tests build/dump build/resave build/render build/demo build/wem2wav build/midicheck build/demo.gp
 
 .PHONY: all test tools clean web fonts wembooks
 -include $(shell find $(OUT) $(WEB_OUT) -name '*.d' 2>/dev/null)
