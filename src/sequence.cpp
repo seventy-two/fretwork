@@ -385,9 +385,15 @@ private:
                 if (b <= a) continue;
                 if (!firstOnly && bends_(sp.note)) shape(sp.note->bend, a, b, bends);
                 if (sp.beat->whammy.size() >= 2) shape(sp.beat->whammy, a, b, whammies);
-                if (sp.note->vibrato || sp.beat->whammyVibrato) {
-                    double from = &sp == &spans.front() ? a + (b - a) * 0.2 : a;
-                    wobbles.push_back({from, b - 0.02, sp.beat->whammyVibrato ? 0.45 : 0.3});
+                // Vibrato on the first note goes on through the notes tied
+                // to it (Guitar Pro 5 marks only the first).
+                if (sp.note->vibrato || n.vibrato || sp.beat->whammyVibrato) {
+                    const bool first = &sp == &spans.front();
+                    const double depth = sp.beat->whammyVibrato ? 0.45 : 0.3;
+                    if (!first && !wobbles.empty() && wobbles.back().depth == depth && wobbles.back().to >= a - 0.03)
+                        wobbles.back().to = b - 0.02;  // one wobble on, not restarted at each tie
+                    else
+                        wobbles.push_back({first ? a + (b - a) * 0.2 : a, b - 0.02, depth});
                 }
             }
             if (!bends.empty()) curves.push_back(bends);

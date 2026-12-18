@@ -354,6 +354,28 @@ void testTiedBend() {
     CHECK(at < 8192 + 200);
 }
 
+void testTiedVibrato() {
+    // At 60 bpm an eighth with vibrato tied on to a quarter and a half
+    // (Guitar Pro 5 marks the first only): it wobbles to the end, 3.5 s.
+    std::vector<MasterBar> mb{bar(), bar()};
+    mb[0].tempos.push_back({0, 60, {}});
+    Score s = scoreOf(mb);
+    std::vector<Beat> beats{hwBeat(1, 17, 4), hwBeat(1, 17, 4), hwBeat(1, 17, 8), hwBeat(1, 17, 8), hwBeat(1, 17, 4)};
+    beats[2].notes[0].vibrato = true;
+    beats[3].notes[0].tieDestination = true;
+    beats[4].notes[0].tieDestination = true;
+    std::vector<Beat> two{hwBeat(1, 17, 1)};
+    two[0].notes[0].tieDestination = true;
+    s.tracks[0].staves[0].bars[0].voices[0].beats = beats;
+    s.tracks[0].staves[0].bars[1].voices[0].beats = two;
+    Finish(s);
+    Sequence q = BuildSequence(s);
+    int late = 0;
+    for (const auto& e : q.events)
+        if (e.type == Event::Wheel && e.time > 4.5 && e.time < 7.9 && e.wheel != 8192) late++;
+    CHECK(late > 10);
+}
+
 void testHighway() {
     // A repeated bar at 60 bpm: 5 hammered to 7, the 7 tied over a half.
     auto b = std::vector<MasterBar>{bar()};
@@ -900,6 +922,7 @@ int main() {
     testHighwayCamera();
     testHighwayRuns();
     testTiedBend();
+    testTiedVibrato();
     testHighwayHand();
     testHighwayLookAhead();
     testPiano();
