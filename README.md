@@ -2,13 +2,17 @@
 
 *Called Fretwork until 1.1.0; settings from then carry over.*
 
-A Guitar Pro tab player and reader for Windows, with dark, light and OLED
-themes. It opens `.gp`, `.gpx`, `.gp5`, `.gp4` and `.gp3` files and
-MIDI files (`.mid`, `.midi`), shows the whole song as tab, standard
-notation or both, for one track or several at once, and plays it with a
-General MIDI soundfont. Small fixes
-(a wrong fret, a note on the wrong string, a rhythm that doesn't add up)
-can be made in place and saved as a Guitar Pro 7 `.gp` file.
+An all-in-one music reader for learning songs. It opens Guitar Pro tabs
+(`.gp`, `.gpx`, `.gp5`, `.gp4`, `.gp3`), MIDI files (`.mid`, `.midi`)
+and Rocksmith custom songs (`.psarc`), and shows each part the way it's
+easiest to learn from: tab, standard notation or both, for one track or
+several at once; a highway for guitar and bass; notes falling onto a
+keyboard for piano, or onto a kit for drums. It plays along with a
+General MIDI soundfont (or a Rocksmith song's own recording) at any
+speed, with loops, in dark, light and OLED themes. Small fixes (a wrong
+fret, a note on the wrong string, a rhythm that doesn't add up) can be
+made in place and saved as a Guitar Pro 7 `.gp` file. For Windows and
+Linux, or in the browser at https://shredline.0x48.io.
 
 It also opens Rocksmith 2014 custom songs (`.psarc` with arrangement XML,
 as custom song tools make them; the game's own songs only have binary
@@ -118,7 +122,9 @@ for next time, with your settings. Saving downloads the `.gp`.
   alone. For `.gp` and `.gpx` files only the edited notes are rewritten,
   so everything else in the file is kept as it was.
 - Remembers each file's tracks, view, mixer, loop and speed, and the
-  window's place, in `%APPDATA%\shredline\state.json`.
+  window's place, in `state.json`: in `%APPDATA%\shredline` on Windows,
+  `~/.config/shredline` on Linux, and the browser's own storage on the
+  web.
 
 ## Keys
 
@@ -142,7 +148,7 @@ F1 in the app shows them all.
 | Alt+Up / Down | (editing) move the note a string up / down, same pitch |
 | 0-9, Del | (editing) fret, delete the note |
 | Num + / - | (editing) shorter / longer |
-| H S B V P X G L T A | (editing) hammer-on, slide, bend, vibrato, palm mute, dead, ghost, let ring, tie, accent |
+| H S B V P X O I L ; | (editing) hammer-on, slide, bend, vibrato, palm mute, dead, ghost, let ring, tie, accent |
 | Ctrl+Z, Ctrl+Y, Ctrl+S | undo, redo, save |
 
 ## Command line

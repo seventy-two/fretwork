@@ -15,6 +15,7 @@
 #include "pianoview.h"
 #include "drumview.h"
 #include "colours.h"
+#include "version.h"
 #include "imgui_internal.h"
 
 // The Bravura music font, from bravura_data.cpp.
@@ -50,10 +51,16 @@ bool writeFile(const std::string& path, const std::vector<uint8_t>& data) {
     {
         std::ofstream out(fs::u8path(tmp), std::ios::binary);
         out.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
-        if (!out) return false;
+        out.close();  // so a write that fails as it's flushed counts too
+        std::error_code ec;
+        if (!out) {
+            fs::remove(fs::u8path(tmp), ec);
+            return false;
+        }
     }
     std::error_code ec;
     fs::rename(fs::u8path(tmp), fs::u8path(path), ec);
+    if (ec) fs::remove(fs::u8path(tmp), ec);
     return !ec;
 }
 
@@ -354,7 +361,7 @@ void App::Drop(const std::vector<std::string>& paths) {
             Open(p);
             return;
         }
-    if (!paths.empty()) message("That isn't a Guitar Pro file", true);
+    if (!paths.empty()) message("Shredline can't open that: it reads tabs, MIDI and Rocksmith files", true);
 }
 
 void App::defaultTracks(int track) {
@@ -2017,7 +2024,7 @@ void App::emptyState(ImVec2 size) {
     // What to do: the key as a cap, then the rest.
     {
         const char* before = "Open a tab to start:";
-        const char* after = "searches your tabs, or drop a Guitar Pro file here.";
+        const char* after = "searches your music, or drop a tab, MIDI or Rocksmith file here.";
         const float capW = keycaps(dl, ImVec2(0, 0), "Ctrl+O", true);
         const float w = ImGui::CalcTextSize(before).x + 8 * k + capW + 8 * k + ImGui::CalcTextSize(after).x;
         float x = std::round(cx - w / 2);
@@ -3631,6 +3638,14 @@ void App::helpSheet() {
     ImGui::PushFont(title_);
     ImGui::TextUnformatted("Keyboard");
     ImGui::PopFont();
+    // Which Shredline this is, quietly at the top right.
+    {
+        const char* ver = "Shredline " SHREDLINE_VERSION;
+        const float vw = ImGui::CalcTextSize(ver).x;
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - vw));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(ImVec4(p.muted.x, p.muted.y, p.muted.z, 0.9f), "%s", ver);
+    }
     ImGui::Dummy(ImVec2(0, 4 * k));
     using Rows = std::initializer_list<std::pair<const char*, const char*>>;
     // Two columns of sections, each a key and what it does: one table, so

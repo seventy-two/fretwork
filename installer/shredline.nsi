@@ -104,7 +104,7 @@ Section "Shredline"
   File "/oname=ww2ogg-COPYING.txt" "..\res\ww2ogg-COPYING"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  CreateShortcut "$SMPROGRAMS\Shredline.lnk" "$INSTDIR\shredline.exe" "" "$INSTDIR\shredline.exe" 0 SW_SHOWNORMAL "" "Guitar Pro tab player"
+  CreateShortcut "$SMPROGRAMS\Shredline.lnk" "$INSTDIR\shredline.exe" "" "$INSTDIR\shredline.exe" 0 SW_SHOWNORMAL "" "All-in-one music reader for learning songs"
 
   WriteRegStr HKCU "${CLASSES}\Shredline.Tab" "" "Guitar Pro tab"
   WriteRegStr HKCU "${CLASSES}\Shredline.Tab\DefaultIcon" "" '"$INSTDIR\shredline.exe",0'
