@@ -54,7 +54,7 @@ static void check(const char* path, bool verbose) {
     // Played onsets per track and key, to match the file's against.
     std::map<std::pair<int, int>, std::vector<double>> played;
     for (const auto& e : q.events)
-        if (e.type == Event::On) played[{e.channel / kStringChannels, e.key}].push_back(e.time);
+        if (e.type == Event::On) played[{TrackOfChannel(e.channel), e.key}].push_back(e.time);
     std::map<std::pair<int, int>, std::vector<double>> wanted;
     for (const auto& n : MidiNoteTimes(data)) wanted[{n.track, n.key}].push_back(n.on);
     struct Stat {

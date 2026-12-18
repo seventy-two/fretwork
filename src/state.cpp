@@ -153,6 +153,8 @@ State readState(const json& j) {
             if (v.is_string()) s.colours[key] = v.get<std::string>();
     s.pianoInverse = val(j, "pianoInverse", false);
     s.masterVolume = std::clamp(val(j, "masterVolume", 0.9f), 0.0f, 1.0f);
+    s.soundfont = val(j, "soundfont", std::string("generaluser"));
+    if (s.soundfont != "generaluser" && s.soundfont != "fluidr3" && s.soundfont != "sonivox") s.soundfont = "generaluser";
     s.audioDelay = std::clamp(val(j, "audioDelay", 0), kDelayMin, kDelayMax);
     if (j.contains("libraryDirs") && j["libraryDirs"].is_array()) {
         s.libraryChosen = true;
@@ -262,6 +264,7 @@ void SaveState(const State& s, const std::string& path) {
     j["colours"] = s.colours;
     j["pianoInverse"] = s.pianoInverse;
     j["masterVolume"] = s.masterVolume;
+    j["soundfont"] = s.soundfont;
     j["audioDelay"] = s.audioDelay;
     if (s.libraryChosen) j["libraryDirs"] = s.libraryDirs;
     j["recent"] = s.recent;

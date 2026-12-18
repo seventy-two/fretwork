@@ -123,9 +123,20 @@ public:
                 for (const auto& st : track.staves) strings = std::max(strings, st.Strings());
                 for (int k = 1; k <= std::min(strings, kStringChannels - 1); k++) trackChannels_.push_back(ch.channel + k);
             }
+            // Strings muted, and an acoustic or clean guitar's harmonics,
+            // each on channels of their own.
+            harmonics_ = !ch.drums && ch.program >= 24 && ch.program <= 28;
+            const size_t plain = trackChannels_.size();
+            if (!ch.drums) {
+                for (size_t k = 0; k < plain; k++) trackChannels_.push_back(trackChannels_[k] + kTechStride);
+                if (harmonics_)
+                    for (size_t k = 0; k < plain; k++) trackChannels_.push_back(trackChannels_[k] + 2 * kTechStride);
+            }
             for (int c : trackChannels_) {
                 Channel x = ch;
                 x.channel = c;
+                x.kind = c / kTechStride;
+                if (x.kind == kHarmonicNotes) x.program = kHarmonicsProgram, x.bank = 0;
                 q_.channels.push_back(x);
             }
             for (const auto& st : track.staves) addStaff(track, st, ch);
@@ -214,7 +225,10 @@ private:
     // chan is the channel for a note on a string.
     int chan(const Channel& ch, const Note& n) const {
         if (ch.drums) return ch.channel;
-        return ch.channel + std::clamp(n.string, 1, kStringChannels - 1);
+        const int c = ch.channel + std::clamp(n.string, 1, kStringChannels - 1);
+        if (n.palmMute || n.dead) return c + kTechStride;
+        if (harmonics_ && n.harmonic != Harmonic::None && n.harmonic != Harmonic::Pinch) return c + 2 * kTechStride;
+        return c;
     }
 
     void expression(int channel, double t, float value) {
@@ -254,7 +268,7 @@ private:
                     if (first && v == 0) {
                         // Changes of instrument, volume and pan.
                         for (int c : trackChannels_) {
-                            if (beat.program >= 0) {
+                            if (beat.program >= 0 && c / kTechStride != kHarmonicNotes) {
                                 Event e;
                                 e.time = sec(onTick);
                                 e.type = Event::Program;
@@ -603,6 +617,7 @@ private:
     std::set<int> moved_;            // channels whose wheel is off centre
     std::set<const Note*> legatoTargets_;  // notes slid into, not picked
     std::vector<int> trackChannels_;  // the current track's channels
+    bool harmonics_ = false;          // its harmonics have channels of their own
 };
 
 }  // namespace

@@ -96,6 +96,16 @@ public:
     // (0 if it couldn't be reached) and the body; done may be called on
     // any thread. Where nothing can be fetched it's called at once with 0.
     virtual void Fetch(const std::string& url, std::function<void(int status, std::string body)> done) { done(0, {}); }
+    // FetchFile downloads a URL to a file (a UTF-8 path) in the
+    // background, through path + ".part": progress gets how far, 0–1, as
+    // it goes, and done whether it worked; either may be called on any
+    // thread.
+    virtual void FetchFile(const std::string& url, const std::string& path, std::function<void(double)> progress, std::function<void(bool)> done) {
+        done(false);
+    }
+    // Threads is whether work can be done on another thread: not in a
+    // browser.
+    virtual bool Threads() { return true; }
     // Services is where Shredline's own web services are (the lyrics
     // search): the site, or empty for the page's own (in a browser).
     virtual std::string Services() { return "https://shredline.0x48.io"; }
@@ -392,6 +402,17 @@ private:
     std::string lyricsFile_, lyricsArtist_, lyricsTitle_;
     int lyricsTrack_ = -1;
     int lyricsVersion_ = 0;  // counts changes to the lyrics in use
+    // The soundfont (app_sound.cpp): the one playing, and the one chosen
+    // on its way.
+    std::string sfUsing_ = "sonivox";
+    std::shared_ptr<struct SoundFontLoad> sfLoad_;
+    std::string sfFailed_, sfError_;  // the one that couldn't be had, and why
+    int sfLoadFrames_ = 0;
+    std::string soundFontPath(const std::string& key) const;
+    void soundFontApply();
+    void soundFontPoll();
+    bool soundFontBusy() const;
+    void soundFontSection(float width);
     void lyricsNames(std::string& artist, std::string& title) const;
     int lyricsTrackFor(bool needLyrics) const;
     void lyricsOnOpen();

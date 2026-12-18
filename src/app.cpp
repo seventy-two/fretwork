@@ -95,6 +95,7 @@ App::App(Platform* p) : plat_(p) {
     player_.SetClick(state_.metronome);
     player_.SetCountIn(state_.countIn);
     player_.SetMasterVolume(state_.masterVolume);
+    soundFontApply();
     Rescan();
     setTitle();
 }
@@ -202,7 +203,7 @@ bool App::InCaption(float x, float y) const {
 }
 
 bool App::Animating() const {
-    return player_.Playing() || dragging_ || moving_ || (now_ - toastAt_ < 4.5) || (scan_.valid() && !scanned_) || lyricsState_ == LyricsSearching;
+    return player_.Playing() || dragging_ || moving_ || (now_ - toastAt_ < 4.5) || (scan_.valid() && !scanned_) || lyricsState_ == LyricsSearching || soundFontBusy();
 }
 
 void App::message(const std::string& text, bool error) {
@@ -600,6 +601,7 @@ void App::Frame() {
     }
     speedRamp();
     lyricsPoll();
+    soundFontPoll();
     keys();
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();

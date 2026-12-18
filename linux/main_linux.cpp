@@ -30,6 +30,9 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <strings.h>
+#include <chrono>
+#include <atomic>
 
 #include "app.h"
 #include "imgui.h"
@@ -61,6 +64,38 @@ class LinuxPlatform : public fw::Platform {
 public:
     // Fetch runs curl, which every desktop Linux has; a URL with a quote
     // in (which an encoded one never has) isn't fetched.
+    // FetchFile runs curl too, watching the file grow for how far it's got.
+    void FetchFile(const std::string& url, const std::string& path, std::function<void(double)> progress, std::function<void(bool)> done) override {
+        if (url.find('\'') != std::string::npos || path.find('\'') != std::string::npos || std::getenv("SHREDLINE_OFFLINE")) return done(false);
+        std::thread([url, path, progress, done] {
+            const std::string part = path + ".part";
+            // The size, from the headers, to tell how far it's got.
+            double total = 0;
+            if (FILE* p = popen(("curl -sSIL --max-time 20 '" + url + "' 2>/dev/null").c_str(), "r")) {
+                char line[512];
+                while (fgets(line, sizeof line, p))
+                    if (strncasecmp(line, "content-length:", 15) == 0) total = std::atof(line + 15);
+                pclose(p);
+            }
+            std::atomic<bool> finished{false};
+            std::thread watch([&] {
+                while (!finished) {
+                    std::error_code ec;
+                    const auto got = std::filesystem::file_size(part, ec);
+                    if (!ec && total > 0) progress(double(got) / total);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                }
+            });
+            const int rc = std::system(("curl -sS -L -f --max-time 1800 -o '" + part + "' '" + url + "' 2>/dev/null").c_str());
+            finished = true;
+            watch.join();
+            std::error_code ec;
+            bool ok = rc == 0 && (total <= 0 || double(std::filesystem::file_size(part, ec)) == total);
+            if (ok) std::filesystem::rename(part, path, ec), ok = !ec;
+            if (!ok) std::filesystem::remove(part, ec);
+            done(ok);
+        }).detach();
+    }
     void Fetch(const std::string& url, std::function<void(int, std::string)> done) override {
         if (url.find('\'') != std::string::npos || std::getenv("SHREDLINE_OFFLINE")) return done(0, {});
         std::thread([url, done] {

@@ -28,12 +28,23 @@ struct Channel {
     int program = 0;
     int bank = 0;
     bool drums = false;
+    int kind = 0;  // a ChannelKind: plain, muted or harmonic notes
     float volume = 1;  // 0–1, as the file sets it
     float pan = 0.5f;  // 0 left, 1 right
 };
 
 constexpr int kStringChannels = 10;  // channel = track × 10 + string (0 for drums)
-constexpr int kClickChannel = 4000;
+// A string's notes played another way are on channels of their own, this
+// far on: muted (palm mutes and dead notes, muffled), then harmonics.
+constexpr int kTechStride = 4000;
+enum ChannelKind { kPlainNotes = 0, kMutedNotes = 1, kHarmonicNotes = 2 };
+constexpr int kClickChannel = 3 * kTechStride;
+// The muted channels' filter cap, in cents (about 900 Hz), and the
+// sound harmonics are played with (General MIDI's Guitar Harmonics).
+constexpr int kMutedFilter = 8150;
+constexpr int kHarmonicsProgram = 31;
+// TrackOfChannel is the track a note channel belongs to.
+inline int TrackOfChannel(int channel) { return (channel % kTechStride) / kStringChannels; }
 // Pitch-wheel range on guitar channels, in semitones: room for two-tone
 // bends and slides.
 constexpr int kWheelRange = 12;

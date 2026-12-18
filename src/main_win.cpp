@@ -20,6 +20,7 @@
 #include <winhttp.h>
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <string>
 #include <thread>
@@ -147,8 +148,77 @@ int httpGet(const std::string& url, std::string& body) {
     return status;
 }
 
+// httpGetFile downloads a URL with WinHTTP into a file, waiting for it,
+// telling progress how far it's got when the size is known.
+bool httpGetFile(const std::string& url, const std::wstring& path, const std::function<void(double)>& progress) {
+    std::wstring wurl(url.begin(), url.end());
+    URL_COMPONENTS u = {};
+    u.dwStructSize = sizeof u;
+    wchar_t host[256] = {}, upath[2048] = {};
+    u.lpszHostName = host;
+    u.dwHostNameLength = 256;
+    u.lpszUrlPath = upath;
+    u.dwUrlPathLength = 2048;
+    if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &u)) return false;
+    bool ok = false;
+    HINTERNET session = WinHttpOpen(L"Shredline", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET conn = session ? WinHttpConnect(session, host, u.nPort, 0) : nullptr;
+    HINTERNET req = conn ? WinHttpOpenRequest(conn, L"GET", upath, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                              u.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)
+                         : nullptr;
+    if (req) WinHttpSetTimeouts(req, 10000, 10000, 30000, 30000);
+    if (req && WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(req, nullptr)) {
+        DWORD code = 0, size = sizeof code;
+        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &size, WINHTTP_NO_HEADER_INDEX);
+        wchar_t lenText[32] = {};
+        DWORD lenSize = sizeof lenText;
+        double total = 0;
+        if (WinHttpQueryHeaders(req, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, lenText, &lenSize, WINHTTP_NO_HEADER_INDEX))
+            total = _wtof(lenText);
+        if (code == 200) {
+            const std::wstring part = path + L".part";
+            if (FILE* f = _wfopen(part.c_str(), L"wb")) {
+                double got = 0;
+                ok = true;
+                std::vector<char> buf(1 << 16);
+                for (;;) {
+                    DWORD read = 0;
+                    if (!WinHttpReadData(req, buf.data(), DWORD(buf.size()), &read)) {
+                        ok = false;
+                        break;
+                    }
+                    if (read == 0) break;
+                    if (fwrite(buf.data(), 1, read, f) != read) {
+                        ok = false;
+                        break;
+                    }
+                    got += read;
+                    if (total > 0) progress(got / total);
+                }
+                fclose(f);
+                ok = ok && (total <= 0 || got == total);
+                if (ok) ok = MoveFileExW(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+                if (!ok) DeleteFileW(part.c_str());
+            }
+        }
+    }
+    if (req) WinHttpCloseHandle(req);
+    if (conn) WinHttpCloseHandle(conn);
+    if (session) WinHttpCloseHandle(session);
+    return ok;
+}
+
 class WinPlatform : public fw::Platform {
 public:
+    void FetchFile(const std::string& url, const std::string& path, std::function<void(double)> progress, std::function<void(bool)> done) override {
+        if (test) return done(false);
+        std::thread([url, path, progress, done] {
+            const int n = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+            std::wstring w(size_t(std::max(0, n - 1)), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, w.data(), n);
+            done(httpGetFile(url, w, progress));
+        }).detach();
+    }
     void Fetch(const std::string& url, std::function<void(int, std::string)> done) override {
         if (test) return done(0, {});  // tests stay off the network
         std::thread([url, done] {

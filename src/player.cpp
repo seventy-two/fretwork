@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 
 #define TSF_IMPLEMENTATION
 #include "tsf/tsf.h"
@@ -29,6 +31,59 @@ bool Player::OpenOffline(const void* sf2, size_t size) {
     tsf_set_output(synth_, TSF_STEREO_INTERLEAVED, kRate, -6.0f);
     tsf_set_max_voices(synth_, 384);
     return true;
+}
+
+tsf* Player::LoadSoundFont(const std::string& path) {
+    std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
+    if (!in) return nullptr;
+    tsf_stream st;
+    st.data = &in;
+    st.read = [](void* d, void* ptr, unsigned int size) -> int {
+        auto& f = *static_cast<std::ifstream*>(d);
+        f.read(static_cast<char*>(ptr), std::streamsize(size));
+        return int(f.gcount());
+    };
+    st.skip = [](void* d, unsigned int count) -> int {
+        auto& f = *static_cast<std::ifstream*>(d);
+        f.seekg(std::streamoff(count), std::ios::cur);
+        return f.good() ? 1 : 0;
+    };
+    tsf* t = tsf_load(&st);
+    if (!t) return nullptr;
+    tsf_set_output(t, TSF_STEREO_INTERLEAVED, kRate, -6.0f);
+    tsf_set_max_voices(t, 384);
+    return t;
+}
+
+tsf* Player::LoadSoundFont(const void* sf2, size_t size) {
+    tsf* t = tsf_load_memory(sf2, int(size));
+    if (!t) return nullptr;
+    tsf_set_output(t, TSF_STEREO_INTERLEAVED, kRate, -6.0f);
+    tsf_set_max_voices(t, 384);
+    return t;
+}
+
+void Player::CloseSoundFont(tsf* synth) {
+    if (synth) tsf_close(synth);
+}
+
+void Player::UseSynth(tsf* synth) {
+    if (!synth) return;
+    tsf* old = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        old = synth_;
+        synth_ = synth;
+        setupChannels();
+        tsf_channel_set_presetnumber(synth_, kClickChannel, 0, 1);
+        tsf_channel_set_volume(synth_, kClickChannel, master_);
+        // Volume and pan automation up to here, as a seek does.
+        for (size_t i = 0; i < next_ && i < seq_.events.size(); i++) {
+            const Event& e = seq_.events[i];
+            if (e.type == Event::Program || e.type == Event::Volume || e.type == Event::Pan || e.type == Event::Expression) apply(e);
+        }
+    }
+    if (old) tsf_close(old);
 }
 
 bool Player::Open(const void* sf2, size_t size, std::string& err) {
@@ -100,6 +155,7 @@ void Player::setupChannels() {
         if (c.drums) tsf_channel_set_presetnumber(synth_, c.channel, c.program, 1);
         else if (!tsf_channel_set_bank_preset(synth_, c.channel, c.bank, c.program))
             tsf_channel_set_presetnumber(synth_, c.channel, c.program, 0);
+        tsf_channel_set_filtercap(synth_, c.channel, c.kind == kMutedNotes ? kMutedFilter : 0);
         autoVolume_[size_t(c.channel)] = c.volume;
         autoPan_[size_t(c.channel)] = c.pan;
         tsf_channel_set_pitchrange(synth_, c.channel, float(kWheelRange));

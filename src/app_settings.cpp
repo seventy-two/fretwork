@@ -219,6 +219,11 @@ void App::settingsWindow() {
         ImGui::PopTextWrapPos();
     };
 
+    if (plat_->Audio()) {
+        section("Instruments");
+        soundFontSection(width);
+    }
+
     // The sound delay: a slider with a step either side, and its test.
     section("Sound delay");
     note("Bluetooth headphones and some speakers play late. Set how late, and the notes are drawn to match what you hear.");

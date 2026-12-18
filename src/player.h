@@ -37,6 +37,16 @@ public:
     // and tools that call Render themselves.
     bool OpenOffline(const void* sf2, size_t size);
 
+    // LoadSoundFont reads an .sf2 file (a UTF-8 path) into a synth to
+    // swap in with UseSynth; it can run on any thread. Null if the file
+    // can't be read as a soundfont.
+    static tsf* LoadSoundFont(const std::string& path);
+    static tsf* LoadSoundFont(const void* sf2, size_t size);  // from memory: the bytes needn't last
+    static void CloseSoundFont(tsf* synth);  // one not used after all
+    // UseSynth plays with a synth from LoadSoundFont from now on, taking
+    // it over; what's sounding stops, and playing carries on.
+    void UseSynth(tsf* synth);
+
     // Load replaces what's played, stopping first; mixes are kept by track.
     void Load(Sequence seq);
     // Reload swaps in a rebuilt sequence (after an edit) at a place in it,

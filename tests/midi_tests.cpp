@@ -98,7 +98,7 @@ struct Heard {
 std::vector<Heard> heard(const Score& s, int track) {
     std::vector<Heard> out;
     for (const auto& e : BuildSequence(s).events)
-        if (e.type == Event::On && e.channel / kStringChannels == track) out.push_back({e.time, e.key});
+        if (e.type == Event::On && TrackOfChannel(e.channel) == track) out.push_back({e.time, e.key});
     std::sort(out.begin(), out.end());
     return out;
 }

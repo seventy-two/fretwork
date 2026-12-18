@@ -58,8 +58,39 @@ void persist() {
 std::string demoSong();
 fw::StartAt demoStart();
 
+// fetchFileJs fetches a URL into a file in the page's file system,
+// telling fw_fetchprogress how far it's got and fw_fetched when it's done.
+EM_JS(void, fetchFileJs, (int id, const char* urlPtr, const char* pathPtr), {
+    const url = UTF8ToString(urlPtr), path = UTF8ToString(pathPtr);
+    const answer = (status) => Module.ccall("fw_fetched", null, ["number", "number", "string"], [id, status, ""]);
+    (async () => {
+        const r = await fetch(url);
+        if (!r.ok) return answer(r.status);
+        const total = +r.headers.get("Content-Length") || 0;
+        const reader = r.body.getReader();
+        const parts = [];
+        let got = 0;
+        for (;;) {
+            const step = await reader.read();
+            if (step.done) break;
+            parts.push(step.value);
+            got += step.value.length;
+            if (total) Module.ccall("fw_fetchprogress", null, ["number", "number"], [id, got / total]);
+        }
+        const all = new Uint8Array(got);
+        let at = 0;
+        for (const part of parts) {
+            all.set(part, at);
+            at += part.length;
+        }
+        FS.writeFile(path, all);
+        answer(200);
+    })().catch(() => answer(0));
+});
+
 // Fetches waiting for the page's answer, by number.
 std::map<int, std::function<void(int, std::string)>> fetches;
+std::map<int, std::function<void(double)>> fetchProgress;
 int nextFetch = 1;
 
 class WebPlatform : public fw::Platform {
@@ -123,6 +154,17 @@ public:
     }
     std::string Download() override { return download; }
     std::string Demo() override { return demoSong(); }
+    bool Threads() override { return false; }
+    // FetchFile fetches with the page, reading as it comes for how far
+    // it's got, then writes the file.
+    void FetchFile(const std::string& url, const std::string& path, std::function<void(double)> progress, std::function<void(bool)> done) override {
+        const int id = nextFetch++;
+        fetchProgress[id] = std::move(progress);
+        fetches[id] = [done, path](int status, std::string) {
+            done(status == 200);
+        };
+        fetchFileJs(id, url.c_str(), path.c_str());
+    }
     // The page's own site serves the lyrics search.
     std::string Services() override { return ""; }
     void Fetch(const std::string& url, std::function<void(int, std::string)> done) override {
@@ -296,8 +338,15 @@ EMSCRIPTEN_KEEPALIVE void fw_import(const char* path) {
     if (ready && path) importFile(path);
 }
 
+// fw_fetchprogress is how far a FetchFile has got.
+EMSCRIPTEN_KEEPALIVE void fw_fetchprogress(int id, double done) {
+    auto it = fetchProgress.find(id);
+    if (it != fetchProgress.end()) it->second(done);
+}
+
 // fw_fetched is the page's answer to a Fetch.
 EMSCRIPTEN_KEEPALIVE void fw_fetched(int id, int status, const char* body) {
+    fetchProgress.erase(id);
     auto it = fetches.find(id);
     if (it == fetches.end()) return;
     auto done = std::move(it->second);

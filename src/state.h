@@ -97,6 +97,9 @@ struct State {
     bool pianoInverse = false;  // the piano view's key colours swapped: dark naturals, light sharps
     HighwayStyle highwayStyle = HighwayStyle::Lanes;
     float masterVolume = 0.9f;
+    // The soundfont to play with: "generaluser", "fluidr3" or "sonivox"
+    // (built in); the first two are downloaded the first time.
+    std::string soundfont = "generaluser";
     // How late the sound is heard, in ms, beyond what the output reports
     // (Bluetooth headphones add a few hundred): what's drawn waits for it.
     int audioDelay = 0;

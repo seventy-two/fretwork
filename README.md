@@ -125,7 +125,11 @@ for next time, with your settings. Saving downloads the `.gp`.
 - **Playing**: follows repeats, endings and jumps; per-track volume, pan,
   mute and solo; speed (with an optional ramp that speeds up each time
   round a loop), transposition, metronome and count-in. Drag across the
-  score to select beats or bars and loop them.
+  score to select beats or bars and loop them. Palm mutes and dead notes
+  sound muffled, and a clean guitar's harmonics bell-like.
+- **Instruments** (Settings): GeneralUser GS, the default, or FluidR3,
+  each downloaded from shredline.0x48.io the first time and kept; or
+  Sonivox, small and built in, which plays until the one chosen is ready.
 - **Loops**, in any view, from the strip under the toolbar (the whole
   song, bar by bar): Shift+drag across bars to loop them, double-click a
   section to loop it, drag a loop's end to make it longer or shorter. A
@@ -211,7 +215,8 @@ already open.
 
 Windows, with Visual Studio 2022 (or its Build Tools) and the C++ workload:
 run `build.bat`. It builds and runs the tests, then `build\shredline.exe`
-(Win32, Direct3D 11 and Dear ImGui; the soundfont is built in).
+(Win32, Direct3D 11 and Dear ImGui; the small Sonivox soundfont is built
+in, and the others are downloaded when chosen).
 
 Linux (for tests and screenshots: SDL3 and OpenGL): `make`, `make test`.
 The Linux build takes `--mute` and `--script file` to drive it under Xvfb;
@@ -249,3 +254,8 @@ draws the icon, `src/app.ico`.
   documents the header. The library isn't in the repo either: the builds
   fetch it from a fixed ww2ogg commit into `build/wwise` and check it.
 - Sonivox General MIDI soundfont (Apache 2.0, `res/sonivox-LICENSE`).
+- [GeneralUser GS](https://schristiancollins.com/generaluser.php) by
+  S. Christian Collins (its own licence, free to use in software),
+  and FluidR3 GM by Frank Wen (MIT), downloaded when chosen, not in the
+  repository; TinySoundFont is changed to muffle muted notes
+  (`tsf_channel_set_filtercap`).
