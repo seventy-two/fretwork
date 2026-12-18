@@ -6,3 +6,5 @@ a.out
 CLAUDE.md
 node_modules
 dist/
+/server/lyrics/lyrics
+/server/lyrics/shredline-lyrics
