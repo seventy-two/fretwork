@@ -286,11 +286,32 @@ void testDelayByEar() {
 
 }  // namespace
 
+void testFlipEach() {
+    // Once one flip for all three highway styles: an old file's starts
+    // each of them; now each is kept on its own.
+    std::string p = writeTemp("flip-old", R"({"highwayFlip":true})");
+    State old = LoadState(p);
+    fs::remove(p);
+    for (int i = 0; i < kHighwayStyles; i++) CHECK(old.highwayFlip[i]);
+    State a;
+    a.highwayStyle = HighwayStyle::Scroll;
+    a.Flip() = true;
+    CHECK(!a.highwayFlip[int(HighwayStyle::Lanes)] && !a.highwayFlip[int(HighwayStyle::Fretboard)]);
+    p = (fs::temp_directory_path() / "shredline-test-flip-round.json").string();
+    SaveState(a, p);
+    State b = LoadState(p);
+    fs::remove(p);
+    CHECK(!b.highwayFlip[0] && !b.highwayFlip[1] && b.highwayFlip[2]);
+    b.highwayStyle = HighwayStyle::Fretboard;
+    CHECK(!b.Flip());
+}
+
 void RunStateTests() {
     testWrongKinds();
     testNotJson();
     testVersions();
     testDelaySetting();
+    testFlipEach();
     testLibraryFolders();
     testDelayLine();
     testDelayByEar();

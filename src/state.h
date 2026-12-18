@@ -79,7 +79,11 @@ struct State {
     // 1 / (1 + depth) the size) and which way round the strings are.
     // Their ranges are above.
     float highwayAhead = 2, scrollSpeed = 1, highwayDepth = 4;
-    bool highwayFlip = false;
+    // Each highway style flipped or not: lanes, fretboard, scroll
+    // (HighwayStyle's order), each kept on its own.
+    bool highwayFlip[kHighwayStyles] = {};
+    bool& Flip() { return highwayFlip[int(highwayStyle)]; }
+    bool Flip() const { return highwayFlip[int(highwayStyle)]; }
     bool highwayNotes = false;  // note names on the highway in place of frets
     bool drumsLeftHanded = false;  // the drum view's kit the other way round
     bool drumsSplitKick = false;   // a double kick's notes in two halves, one a foot

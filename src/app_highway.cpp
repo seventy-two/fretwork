@@ -346,7 +346,7 @@ void App::stringsView(ImVec2 size, int track) {
     d.fretLarge = highwayFont_;
     d.fretboard = style == HighwayStyle::Fretboard;
     d.depth = state_.highwayDepth;
-    d.flip = state_.highwayFlip;
+    d.flip = state_.Flip();
     d.notes = state_.highwayNotes;
     d.scroll = style == HighwayStyle::Scroll;
     if (d.fretboard) {
@@ -392,7 +392,7 @@ void App::stringsView(ImVec2 size, int track) {
         const char* flipText = state_.highwayStyle == HighwayStyle::Lanes       ? "Lowest string on the right"
                                : state_.highwayStyle == HighwayStyle::Fretboard ? "Lowest string at the bottom (as tab)"
                                                                                 : "Lowest string at the top";
-        check(flipText, &state_.highwayFlip);
+        check(flipText, &state_.Flip());
         ImGui::TextDisabled("Colours");
         {
             // The strings, highest first as in tab, named by their tuning.

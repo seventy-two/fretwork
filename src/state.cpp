@@ -135,7 +135,15 @@ State readState(const json& j) {
     s.highwayAhead = std::clamp(val(j, "highwayAhead", 2.0f), kAheadMin, kAheadMax);
     s.scrollSpeed = std::clamp(val(j, "scrollSpeed", 1.0f), kScrollSpeedMin, kScrollSpeedMax);
     s.highwayDepth = std::clamp(val(j, "highwayDepth", 4.0f), kDepthMin, kDepthMax);
-    s.highwayFlip = val(j, "highwayFlip", false);
+    {
+        // Once one setting for all three styles: it's where each starts.
+        const bool all = val(j, "highwayFlip", false);
+        const auto& flips = j.find("highwayFlips");
+        for (int i = 0; i < kHighwayStyles; i++)
+            s.highwayFlip[i] = flips != j.end() && flips->is_array() && size_t(i) < flips->size() && (*flips)[size_t(i)].is_boolean()
+                                   ? (*flips)[size_t(i)].get<bool>()
+                                   : all;
+    }
     s.highwayNotes = val(j, "highwayNotes", false);
     s.drumsLeftHanded = val(j, "drumsLeftHanded", false);
     s.drumsSplitKick = val(j, "drumsSplitKick", false);
@@ -236,7 +244,7 @@ void SaveState(const State& s, const std::string& path) {
     j["highwayAhead"] = s.highwayAhead;
     j["scrollSpeed"] = s.scrollSpeed;
     j["highwayDepth"] = s.highwayDepth;
-    j["highwayFlip"] = s.highwayFlip;
+    j["highwayFlips"] = std::vector<bool>(s.highwayFlip, s.highwayFlip + kHighwayStyles);
     j["highwayNotes"] = s.highwayNotes;
     j["drumsLeftHanded"] = s.drumsLeftHanded;
     j["drumsSplitKick"] = s.drumsSplitKick;
