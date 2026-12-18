@@ -29,6 +29,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 
 #include "app.h"
 #include "imgui.h"
@@ -58,6 +59,25 @@ std::string exeDir() {
 
 class LinuxPlatform : public fw::Platform {
 public:
+    // Fetch runs curl, which every desktop Linux has; a URL with a quote
+    // in (which an encoded one never has) isn't fetched.
+    void Fetch(const std::string& url, std::function<void(int, std::string)> done) override {
+        if (url.find('\'') != std::string::npos || std::getenv("SHREDLINE_OFFLINE")) return done(0, {});
+        std::thread([url, done] {
+            std::string cmd = "curl -sS -L --max-time 20 -w '\\n%{http_code}' '" + url + "' 2>/dev/null";
+            std::string out;
+            if (FILE* p = popen(cmd.c_str(), "r")) {
+                char buf[8192];
+                for (size_t n; (n = fread(buf, 1, sizeof buf, p)) > 0 && out.size() < (16u << 20);) out.append(buf, n);
+                pclose(p);
+            }
+            // The status is the last line.
+            const size_t nl = out.rfind('\n');
+            const int status = nl == std::string::npos ? 0 : std::atoi(out.c_str() + nl + 1);
+            if (nl != std::string::npos) out.resize(nl);
+            done(status, std::move(out));
+        }).detach();
+    }
     std::vector<uint8_t> hf_;
     std::vector<uint8_t> wb_;
     bool mute = false;

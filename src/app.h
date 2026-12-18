@@ -92,6 +92,13 @@ public:
     // version offers the desktop app this way. Empty: nothing to offer.
     virtual std::string Download() { return {}; }
     virtual void StartDownload() {}
+    // Fetch gets a URL in the background and gives done the HTTP status
+    // (0 if it couldn't be reached) and the body; done may be called on
+    // any thread. Where nothing can be fetched it's called at once with 0.
+    virtual void Fetch(const std::string& url, std::function<void(int status, std::string body)> done) { done(0, {}); }
+    // Services is where Shredline's own web services are (the lyrics
+    // search): the site, or empty for the page's own (in a browser).
+    virtual std::string Services() { return "https://shredline.0x48.io"; }
     // Demo is a song to try, offered on the start screen (the browser
     // version's); empty for none.
     virtual std::string Demo() { return {}; }
@@ -204,6 +211,10 @@ private:
     struct HighwayButtons {
         const char *notes, *notesTip, *view, *viewTip, *list;
         bool styles = false;
+        // A button of the view's own before Notes, if any; extraClicked
+        // says it was clicked.
+        const char *extra = nullptr, *extraTip = nullptr;
+        bool* extraClicked = nullptr;
     };
     bool highwayButtons(ImVec2 at, ImVec2 size, const HighwayButtons& ids);
     void highwayListEnd();
@@ -369,7 +380,25 @@ private:
     PianoRoll piano_;
     int pianoTrack_ = -2, pianoStamp_ = -1;
     SingChart sing_;
-    int singTrack_ = -2, singStamp_ = -1;
+    int singTrack_ = -2, singStamp_ = -1, singLyrics_ = -1;
+    // Lyrics found online (app_lyrics.cpp): the search in flight, what it
+    // found, and the Find lyrics window's fields.
+    enum LyricsState { LyricsIdle, LyricsSearching, LyricsFound, LyricsNone, LyricsFailed, LyricsBusy };
+    std::shared_ptr<struct LyricsReply> lyricsReply_;
+    std::vector<FoundLyrics> lyricsResults_;
+    LyricsState lyricsState_ = LyricsIdle;
+    bool lyricsAuto_ = false;      // the search on opening, which takes the best by itself
+    bool lyricsRequested_ = false;  // the Find lyrics window, to open
+    std::string lyricsFile_, lyricsArtist_, lyricsTitle_;
+    int lyricsTrack_ = -1;
+    int lyricsVersion_ = 0;  // counts changes to the lyrics in use
+    void lyricsNames(std::string& artist, std::string& title) const;
+    int lyricsTrackFor(bool needLyrics) const;
+    void lyricsOnOpen();
+    void lyricsSearch(bool automatic);
+    void lyricsPoll();
+    void useLyrics(const FoundLyrics& f, int track);
+    void lyricsWindow();
     DrumChart drums_;
     int drumTrack_ = -2, drumStamp_ = -1;
     bool drumLeft_ = false;  // which way round drums_ was built

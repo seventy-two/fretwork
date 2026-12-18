@@ -17,7 +17,7 @@ IMGUI := third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_part
 	third_party/imgui/imgui_widgets.cpp
 # The app's own files: a new one goes here (the browser build takes this
 # list too) and in build.bat's APP.
-APP := src/app.cpp src/app_chrome.cpp src/app_dialogs.cpp src/app_highway.cpp src/app_keys.cpp src/app_mixer.cpp src/app_play.cpp \
+APP := src/app.cpp src/app_chrome.cpp src/app_dialogs.cpp src/app_highway.cpp src/app_keys.cpp src/app_lyrics.cpp src/app_mixer.cpp src/app_play.cpp \
 	src/app_score.cpp src/app_settings.cpp src/app_widgets.cpp src/scoreview.cpp src/highwayview.cpp src/pianoview.cpp src/singview.cpp src/drumview.cpp src/theme.cpp \
 	src/library.cpp src/state.cpp src/bravura_data.cpp linux/main_linux.cpp \
 	third_party/imgui/backends_linux/imgui_impl_sdl3.cpp third_party/imgui/backends_linux/imgui_impl_opengl3.cpp
@@ -111,7 +111,7 @@ WEB_CXXFLAGS := $(EMFLAGS) -std=c++17 -Wall -Wextra -Wno-unused-parameter -Wno-m
 WEB_SRC := $(CORE) $(CORE_X) $(IMGUI) $(filter-out linux/main_linux.cpp,$(APP)) web/main_web.cpp
 webobj = $(patsubst %.c,$(WEB_OUT)/%.o,$(patsubst %.cpp,$(WEB_OUT)/%.o,$(1)))
 WEB_LDFLAGS := $(EMFLAGS) -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB \
-	-lidbfs.js -sEXPORTED_FUNCTIONS=_main,_fw_ready,_fw_import,_fw_persist,_fw_download \
+	-lidbfs.js -sEXPORTED_FUNCTIONS=_main,_fw_ready,_fw_import,_fw_persist,_fw_download,_fw_fetched \
 	-sEXPORTED_RUNTIME_METHODS=ccall,FS,UTF8ToString,HEAPU8 --shell-file web/shell.html \
 	--preload-file res/sonivox.sf2@/res/sonivox.sf2 \
 	--preload-file $(FONTS)/DejaVuSans.ttf@/fonts/DejaVuSans.ttf \

@@ -174,7 +174,8 @@ void DrawSing(ImDrawList* dl, ImVec2 pos, ImVec2 size, const SingDraw& d) {
         fx::VGradient(dl, ImVec2(pos.x, panelTop), ImVec2(pos.x + size.x, pos.y + size.y), U32(shade, 0), U32(shade, 0.9f));
     }
     const int li = LineAt(c, d.now);
-    if (li < 0) return;
+    // A line comes up two bars before it's sung, not before.
+    if (li < 0 || d.now < LineLead(c, li)) return;
     const float bigSize = std::round(std::clamp(size.x / 34, 20 * k, 34 * k)), smallSize = std::round(bigSize * 0.66f);
     const float y0 = std::round(panelTop + lyricH * 0.22f), y1 = std::round(y0 + bigSize + 12 * k);
     auto drawLine = [&](int i, float y, float fs, bool active) {
@@ -212,12 +213,13 @@ void DrawSing(ImDrawList* dl, ImVec2 pos, ImVec2 size, const SingDraw& d) {
         }
     };
     drawLine(li, y0, bigSize, true);
-    if (li + 1 < int(c.lines.size())) drawLine(li + 1, y1, smallSize, false);
+    // The line after it underneath, if it comes up by the time this one ends.
+    if (li + 1 < int(c.lines.size()) && LineLead(c, li + 1) <= c.lines[size_t(li)].endSec) drawLine(li + 1, y1, smallSize, false);
     // Before a line starts: how long until it does, as a bar running down.
     const SingLine& l = c.lines[size_t(li)];
-    const double wait = l.sec - d.now;
-    if (wait > 0 && wait < 3) {
-        const float bw = 120 * k, f = float(wait / 3);
+    const double wait = l.sec - d.now, lead = l.sec - LineLead(c, li);
+    if (wait > 0 && lead > 0.05) {
+        const float bw = 120 * k, f = float(std::min(1.0, wait / lead));
         const float bx = std::round(pos.x + (size.x - bw) / 2), by = std::round(y0 - 12 * k);
         dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + std::round(3 * k)), U32(pal.staff, 0.3f), 2 * k);
         dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw * f, by + std::round(3 * k)), U32(lit, 0.9f), 2 * k);

@@ -17,6 +17,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <system_error>
@@ -55,6 +57,10 @@ void persist() {
 
 std::string demoSong();
 fw::StartAt demoStart();
+
+// Fetches waiting for the page's answer, by number.
+std::map<int, std::function<void(int, std::string)>> fetches;
+int nextFetch = 1;
 
 class WebPlatform : public fw::Platform {
 public:
@@ -117,6 +123,19 @@ public:
     }
     std::string Download() override { return download; }
     std::string Demo() override { return demoSong(); }
+    // The page's own site serves the lyrics search.
+    std::string Services() override { return ""; }
+    void Fetch(const std::string& url, std::function<void(int, std::string)> done) override {
+        const int id = nextFetch++;
+        fetches[id] = std::move(done);
+        EM_ASM(
+            {
+                const id = $0;
+                const answer = (status, text) => Module.ccall("fw_fetched", null, ["number", "number", "string"], [id, status, text]);
+                fetch(UTF8ToString($1)).then(r => r.text().then(t => answer(r.status, t))).catch(() => answer(0, ""));
+            },
+            id, url.c_str());
+    }
     fw::StartAt DemoStart() override { return demoStart(); }
     void StartDownload() override {
         // Following the link starts the download and leaves the page be:
@@ -275,6 +294,15 @@ EMSCRIPTEN_KEEPALIVE void fw_ready(const char* open) {
 // fw_import opens a file the page has written into the filesystem.
 EMSCRIPTEN_KEEPALIVE void fw_import(const char* path) {
     if (ready && path) importFile(path);
+}
+
+// fw_fetched is the page's answer to a Fetch.
+EMSCRIPTEN_KEEPALIVE void fw_fetched(int id, int status, const char* body) {
+    auto it = fetches.find(id);
+    if (it == fetches.end()) return;
+    auto done = std::move(it->second);
+    fetches.erase(it);
+    done(status, body ? body : "");
 }
 
 // fw_persist keeps settings now, as the page is hidden or closed.

@@ -224,6 +224,16 @@ State readState(const json& j) {
             fs_.scroll = val(f, "scroll", 0.0f);
             fs_.savedAs = val(f, "savedAs", std::string());
             fs_.used = val(f, "used", 0LL);
+            fs_.lyricsLooked = val(f, "lyricsLooked", false);
+            if (f.contains("lyrics") && f["lyrics"].is_object()) {
+                const json& l = f["lyrics"];
+                fs_.lyrics.id = val(l, "id", 0LL);
+                fs_.lyrics.artist = val(l, "artist", std::string());
+                fs_.lyrics.title = val(l, "title", std::string());
+                fs_.lyrics.plain = val(l, "plain", std::string());
+                fs_.lyrics.synced = val(l, "synced", std::string());
+                fs_.lyrics.track = val(l, "track", -1);
+            }
             s.files[path] = fs_;
         }
     }
@@ -289,6 +299,10 @@ void SaveState(const State& s, const std::string& path) {
         jf["scroll"] = f.scroll;
         if (!f.savedAs.empty()) jf["savedAs"] = f.savedAs;
         jf["used"] = f.used;
+        if (f.lyricsLooked) jf["lyricsLooked"] = true;
+        if (!f.lyrics.Empty())
+            jf["lyrics"] = {{"id", f.lyrics.id}, {"artist", f.lyrics.artist}, {"title", f.lyrics.title},
+                            {"plain", f.lyrics.plain}, {"synced", f.lyrics.synced}, {"track", f.lyrics.track}};
         files[p] = jf;
     }
     j["files"] = files;

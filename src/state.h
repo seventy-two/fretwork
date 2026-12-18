@@ -10,6 +10,7 @@
 #include "layout.h"
 #include "loops.h"
 #include "player.h"
+#include "sing.h"
 #include "theme.h"
 
 namespace fw {
@@ -37,6 +38,10 @@ struct FileState {
     double rampStart = 0.6, rampStep = 0.05, rampTarget = 1.0;
     float scroll = 0;
     std::string savedAs;  // where this file's edits were saved, if not over it
+    // Lyrics found online for its vocal track, sung in place of the tab's
+    // own; and whether they've been looked for when it opened.
+    FoundLyrics lyrics;
+    bool lyricsLooked = false;
     long long used = 0;  // when it was last open, for trimming
 };
 

@@ -110,8 +110,15 @@ for next time, with your settings. Saving downloads the `.gp`.
   voice instrument, or carrying the lyrics): the notes scroll past a line
   as bars at their pitch, as in SingStar, with each syllable under its
   note and the lyrics along the bottom a line at a time, filling in as
-  they're sung, the next line underneath. Tabs that write the words as
-  text over the notes show those lines instead.
+  they're sung, the next line underneath, each coming up two bars before
+  it's sung. Tabs that write the words as text over the notes show those
+  lines instead.
+- **Lyrics found online**: a tab with a vocal track but no words gets them
+  from [LRCLIB](https://lrclib.net) when it opens, split into syllables
+  and spread over the vocal notes, a line to each phrase. The Sing view's
+  Lyrics button searches by artist and song to pick other lyrics, or to
+  put the tab's own back. Only the artist and song name are sent, to
+  Shredline's own search (`server/lyrics`), which asks LRCLIB.
 - **Colours**: each highway's View list has presets (Distinct, Fancy and
   Subtle) and a swatch per string, hand or drum, to pick its colour;
   "Default colours" puts them back.

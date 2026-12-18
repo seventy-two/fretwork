@@ -17,11 +17,15 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <windowsx.h>
+#include <winhttp.h>
 
 #include <algorithm>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
+
+#pragma comment(lib, "winhttp.lib")
 
 #include "app.h"
 #include "imgui.h"
@@ -103,8 +107,56 @@ Args parseArgs(const wchar_t* cmdLine) {
     return a;
 }
 
+// httpGet fetches a URL with WinHTTP, waiting for it: the status (0 if it
+// couldn't be reached) and the body.
+int httpGet(const std::string& url, std::string& body) {
+    std::wstring wurl(url.begin(), url.end());
+    URL_COMPONENTS u = {};
+    u.dwStructSize = sizeof u;
+    wchar_t host[256] = {}, path[2048] = {};
+    u.lpszHostName = host;
+    u.dwHostNameLength = 256;
+    u.lpszUrlPath = path;
+    u.dwUrlPathLength = 2048;
+    wchar_t extra[2048] = {};
+    u.lpszExtraInfo = extra;
+    u.dwExtraInfoLength = 2048;
+    if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &u)) return 0;
+    int status = 0;
+    HINTERNET session = WinHttpOpen(L"Shredline", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET conn = session ? WinHttpConnect(session, host, u.nPort, 0) : nullptr;
+    std::wstring target = std::wstring(path) + extra;
+    HINTERNET req = conn ? WinHttpOpenRequest(conn, L"GET", target.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                              u.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)
+                         : nullptr;
+    if (req) WinHttpSetTimeouts(req, 10000, 10000, 15000, 20000);
+    if (req && WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(req, nullptr)) {
+        DWORD code = 0, size = sizeof code;
+        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &size, WINHTTP_NO_HEADER_INDEX);
+        status = int(code);
+        for (DWORD avail = 0; WinHttpQueryDataAvailable(req, &avail) && avail > 0 && body.size() < (16u << 20);) {
+            std::string chunk(avail, '\0');
+            DWORD read = 0;
+            if (!WinHttpReadData(req, chunk.data(), avail, &read) || read == 0) break;
+            body.append(chunk.data(), read);
+        }
+    }
+    if (req) WinHttpCloseHandle(req);
+    if (conn) WinHttpCloseHandle(conn);
+    if (session) WinHttpCloseHandle(session);
+    return status;
+}
+
 class WinPlatform : public fw::Platform {
 public:
+    void Fetch(const std::string& url, std::function<void(int, std::string)> done) override {
+        if (test) return done(0, {});  // tests stay off the network
+        std::thread([url, done] {
+            std::string body;
+            int status = httpGet(url, body);
+            done(status, std::move(body));
+        }).detach();
+    }
     bool test = false;
     bool Audio() override { return !test; }
     // Tests keep their settings apart from the real ones.

@@ -202,7 +202,7 @@ bool App::InCaption(float x, float y) const {
 }
 
 bool App::Animating() const {
-    return player_.Playing() || dragging_ || moving_ || (now_ - toastAt_ < 4.5) || (scan_.valid() && !scanned_);
+    return player_.Playing() || dragging_ || moving_ || (now_ - toastAt_ < 4.5) || (scan_.valid() && !scanned_) || lyricsState_ == LyricsSearching;
 }
 
 void App::message(const std::string& text, bool error) {
@@ -285,6 +285,7 @@ bool App::Open(const std::string& path, const StartAt& at) {
     state_.Touch(path_);
     restoreFileState(at);
     loadSequence(false);
+    lyricsOnOpen();
     layoutDirty_ = true;
     setTitle();
     SaveSettings();
@@ -598,6 +599,7 @@ void App::Frame() {
         scanned_ = true;
     }
     speedRamp();
+    lyricsPoll();
     keys();
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -664,6 +666,7 @@ void App::Frame() {
         settingsRequested_ = false;
     }
     settingsWindow();
+    lyricsWindow();
     toast();
 }
 

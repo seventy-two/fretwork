@@ -306,7 +306,30 @@ void testFlipEach() {
     CHECK(!b.Flip());
 }
 
+void testFoundLyrics() {
+    // Lyrics found for a file, and that they were looked for, are kept.
+    State a;
+    FileState& f = a.files["/songs/a.gp"];
+    f.lyrics.id = 1162363;
+    f.lyrics.artist = "DragonForce";
+    f.lyrics.title = "E.P.M.";
+    f.lyrics.plain = "In a lifetime of decay\nSudden cry";
+    f.lyrics.synced = "[00:48.10] In a lifetime of decay";
+    f.lyrics.track = 0;
+    f.lyricsLooked = true;
+    a.files["/songs/b.gp"];  // nothing found, never looked
+    std::string p = (fs::temp_directory_path() / "shredline-test-lyrics.json").string();
+    SaveState(a, p);
+    State b = LoadState(p);
+    fs::remove(p);
+    const FileState& g = b.files["/songs/a.gp"];
+    CHECK(g.lyricsLooked && g.lyrics.id == 1162363 && g.lyrics.artist == "DragonForce" && g.lyrics.title == "E.P.M.");
+    CHECK(g.lyrics.plain == f.lyrics.plain && g.lyrics.synced == f.lyrics.synced && g.lyrics.track == 0);
+    CHECK(!b.files["/songs/b.gp"].lyricsLooked && b.files["/songs/b.gp"].lyrics.Empty());
+}
+
 void RunStateTests() {
+    testFoundLyrics();
     testWrongKinds();
     testNotJson();
     testVersions();

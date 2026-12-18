@@ -148,13 +148,15 @@ bool App::highwayButtons(ImVec2 at, ImVec2 size, const HighwayButtons& ids) {
     // The three styles are one control, as the views on the toolbar
     // are; Notes and View are a button each beside it.
     const float notesW = ImGui::CalcTextSize("Notes").x + 20 * k, viewW = ImGui::CalcTextSize("View    ").x + 20 * k, gap = 9 * k;
-    const float w = ids.styles ? sw + gap + notesW + gap + viewW : notesW + gap + viewW, ph = ImGui::GetFontSize() + 14 * k;
+    const float extraW = ids.extra ? ImGui::CalcTextSize(ids.extra, nullptr, true).x + 20 * k + gap : 0;
+    const float w = (ids.styles ? sw + gap + notesW + gap + viewW : notesW + gap + viewW) + extraW, ph = ImGui::GetFontSize() + 14 * k;
     hwStyleW_ = w;
     ImVec2 pa(std::round(at.x + size.x - w - 14 * k), std::round(at.y + 10 * k));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     auto frame = [&](float x, float fw) { floatFrame(dl, ImVec2(x - 1, pa.y - 1), ImVec2(x + fw + 1, pa.y + ph + 1)); };
-    const float notesX = ids.styles ? pa.x + sw + gap : pa.x;
+    const float notesX = (ids.styles ? pa.x + sw + gap : pa.x) + extraW;
     if (ids.styles) frame(pa.x, sw);
+    if (ids.extra) frame(notesX - extraW, extraW - gap);
     frame(notesX, notesW);
     frame(notesX + notesW + gap, viewW);
     ImGui::SetCursorScreenPos(pa);
@@ -163,6 +165,11 @@ bool App::highwayButtons(ImVec2 at, ImVec2 size, const HighwayButtons& ids) {
             if (i) ImGui::SameLine(0, 0);
             if (pill(names[i], state_.highwayStyle == HighwayStyle(i), tips[i])) state_.highwayStyle = HighwayStyle(i);
         }
+        ImGui::SameLine(0, gap);
+    }
+    if (ids.extra) {
+        const bool hit = pill(ids.extra, false, ids.extraTip);
+        if (ids.extraClicked) *ids.extraClicked = hit;
         ImGui::SameLine(0, gap);
     }
     if (pill(ids.notes, state_.highwayNotes, ids.notesTip)) state_.highwayNotes = !state_.highwayNotes;
@@ -258,10 +265,11 @@ void App::pianoView(ImVec2 size, int track) {
 // them, with the lyrics underneath. It shows more of the song than the
 // other views, for reading ahead.
 void App::singView(ImVec2 size, int track) {
-    if (track != singTrack_ || singStamp_ != seqStamp_) {
-        sing_ = BuildSingChart(score_, seq_, track);
+    if (track != singTrack_ || singStamp_ != seqStamp_ || singLyrics_ != lyricsVersion_) {
+        sing_ = BuildSingChart(score_, seq_, track, &view_.lyrics);
         singTrack_ = track;
         singStamp_ = seqStamp_;
+        singLyrics_ = lyricsVersion_;
     }
     double pos = smoothPosition();
     SingDraw d;
@@ -274,7 +282,17 @@ void App::singView(ImVec2 size, int track) {
     highwayShown(pos, d.ahead);
     ImVec2 at = ImGui::GetCursorScreenPos();
     DrawSing(ImGui::GetWindowDrawList(), at, size, d);
-    if (highwayButtons(at, size, {"Notes##sn", "Note names on the notes (N)", "View    ##sv", "How far ahead", "sgview"})) {
+    bool findLyrics = false;
+    HighwayButtons ids{"Notes##sn", "Note names on the notes (N)", "View    ##sv", "How far ahead", "sgview"};
+    ids.extra = "Lyrics##sl";
+    ids.extraTip = sing_.found ? "Lyrics found online: change them, or put back the tab's own" : "Find lyrics online for this track";
+    ids.extraClicked = &findLyrics;
+    const bool listOpen = highwayButtons(at, size, ids);
+    if (findLyrics) {
+        lyricsRequested_ = true;
+        view_.highwayTrack = track;
+    }
+    if (listOpen) {
         aheadSlider("##sa");
         highwayListEnd();
     }

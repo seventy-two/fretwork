@@ -947,6 +947,89 @@ void testSing() {
     CHECK_EQ(LineAt(c, 1.0), 0);
     CHECK_EQ(LineAt(c, 4.5), 1);
     CHECK_EQ(LineAt(c, 99), 1);
+    // Words into syllables, punctuation kept on the ends.
+    auto split = [](const char* w) {
+        std::string out;
+        for (const auto& p : SplitWord(w)) out += (out.empty() ? "" : "|") + p;
+        return out;
+    };
+    CHECK_EQ(split("lifetime"), std::string("life|time"));
+    CHECK_EQ(split("yesterday,"), std::string("yes|ter|day,"));
+    CHECK_EQ(split("forgotten"), std::string("for|got|ten"));
+    CHECK_EQ(split("raging"), std::string("ra|ging"));
+    CHECK_EQ(split("time"), std::string("time"));
+    CHECK_EQ(split("lives"), std::string("lives"));
+    CHECK_EQ(split("the"), std::string("the"));
+    CHECK_EQ(split("table"), std::string("ta|ble"));
+    CHECK_EQ(split("lonely"), std::string("lone|ly"));
+    CHECK_EQ(split("forever"), std::string("fo|re|ver"));
+    CHECK_EQ(split("something"), std::string("some|thing"));
+    CHECK_EQ(split("(destiny)"), std::string("(des|ti|ny)"));
+    // Lines to sing: timings, sections and backing vocals out.
+    {
+        FoundLyrics f;
+        f.plain = "ignored";
+        f.synced = "[00:48.10] In a lifetime (ooh) of decay\r\n\n[00:50.56]  [Chorus]\n[00:51.00] Sudden  cry\n";
+        auto ls = LyricLines(f);
+        CHECK_EQ(ls.size(), size_t(2));
+        if (ls.size() == 2) CHECK(ls[0] == "In a lifetime of decay" && ls[1] == "Sudden cry");
+        f.synced.clear();
+        CHECK(LyricLines(f).size() == 1 && LyricLines(f)[0] == "ignored");
+    }
+    // Spread over notes: two phrases of four notes each, a breath between,
+    // and a line the notes haven't room for left out.
+    {
+        std::vector<std::pair<double, double>> notes;
+        for (int i = 0; i < 4; i++) notes.push_back({i * 0.5, i * 0.5 + 0.4});
+        for (int i = 0; i < 4; i++) notes.push_back({4 + i * 0.5, 4 + i * 0.5 + 0.4});
+        std::vector<std::string> lyric;
+        std::vector<bool> starts;
+        SpreadLyrics({"Hello my friend", "Sing it to me", "and this is a line too long to fit anywhere at all"}, notes, lyric, starts);
+        CHECK(lyric[0] == "Hel-" && lyric[1] == "lo" && lyric[2] == "my" && lyric[3] == "friend");
+        CHECK(lyric[4] == "Sing" && lyric[7] == "me");
+        CHECK(starts[0] && starts[4] && !starts[1]);
+        // Fewer notes than syllables: they share.
+        SpreadLyrics({"wilderness"}, {{0, 0.4}, {0.5, 0.9}}, lyric, starts);
+        CHECK(lyric.size() == 2 && lyric[0] == "wilder-" && lyric[1] == "ness");
+        // One extra note holds the last syllable.
+        SpreadLyrics({"go on"}, {{0, 0.4}, {0.5, 0.9}, {1.0, 1.4}}, lyric, starts);
+        CHECK(lyric[0] == "go" && lyric[1] == "on" && lyric[2].empty());
+    }
+    // A chart with found lyrics uses them in place of its own, a line each.
+    {
+        FoundLyrics f;
+        f.track = 0;
+        f.plain = "Hello world\nI sing on";
+        SingChart fc = BuildSingChart(s, q, 0, &f);
+        CHECK(fc.found && fc.lines.size() == 2);
+        if (fc.syllables.size() >= 2) CHECK(fc.syllables[0].text == "Hel" && fc.syllables[0].joined);
+        f.track = 1;  // for another track: not used
+        CHECK(!BuildSingChart(s, q, 0, &f).found);
+    }
+    CHECK(HasLyrics(tr));
+    // Picking the song from what's found.
+    {
+        CHECK_EQ(Unbracketed(" E.P.M. (ver 2 by someone) "), std::string("E.P.M."));
+        auto found = [](const char* artist, const char* title, double secs, bool synced) {
+            FoundLyrics f;
+            f.artist = artist;
+            f.title = title;
+            f.duration = secs;
+            f.plain = "words";
+            if (synced) f.synced = "[00:01.00] words";
+            return f;
+        };
+        std::vector<FoundLyrics> fs = {found("DragonForce", "E.P.M. (Live)", 460, false), found("Someone Else", "E.P.M.", 444, true),
+                                       found("DragonForce", "E.P.M.", 444, true), found("DragonForce", "Fury of the Storm", 444, true)};
+        CHECK_EQ(BestLyrics(fs, "Dragonforce", "E.P.M", 440), 2);
+        CHECK_EQ(BestLyrics(fs, "DragonForce", "Valley of the Damned", 440), -1);
+        CHECK_EQ(BestLyrics({found("DragonForce", "The Flame of Youth", 400, true)}, "Dragonforce", "Flame of Youth", 0), 0);
+        CHECK_EQ(BestLyrics({found("DragonForce", "Fury", 400, true)}, "Dragonforce", "Fur", 0), -1);
+        fs[2].instrumental = true;
+        CHECK_EQ(BestLyrics(fs, "DragonForce", "E.P.M.", 440), 0);
+    }
+    // A line comes up two bars ahead, or at the song's start if sooner.
+    CHECK(std::fabs(LineLead(c, 0)) < 1e-9 && std::fabs(LineLead(c, 1)) < 1e-9);
 }
 
 void testPiano() {
