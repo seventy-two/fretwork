@@ -1059,6 +1059,11 @@ void App::colourGrid(const std::vector<std::pair<std::string, std::pair<ImVec4, 
         for (const auto& it : items) state_.colours.erase(it.first);
 }
 
+std::string App::downloadText(const std::string& what) {
+    const size_t sp = what.find(' ');
+    return sp == std::string::npos ? " for " + what : " " + what.substr(sp + 1) + " for " + what.substr(0, sp);
+}
+
 bool App::check(const char* label, bool* v) {
     const Palette& p = PaletteOf(state_.theme);
     const float k = scale_, fade = ImGui::GetStyle().Alpha, box = std::round(18 * k);
@@ -1277,6 +1282,15 @@ void App::drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
         ImVec2 tab[4] = {P(-0.95f, -0.4f), P(-0.95f, -0.85f), P(-0.25f, -0.85f), P(0.05f, -0.5f)};
         dl->AddPolyline(tab, 4, col, 0, t);
         box(-1, -0.5f, 1, 0.85f, 2 * scale_, tw);
+        break;
+    }
+    case Icon::Download: {
+        // An arrow down into a tray.
+        dl->AddLine(P(0, -0.95f), P(0, 0.35f), col, t);
+        ImVec2 head[3] = {P(-0.5f, -0.15f), P(0, 0.38f), P(0.5f, -0.15f)};
+        dl->AddPolyline(head, 3, col, 0, t);
+        ImVec2 tray[4] = {P(-0.9f, 0.3f), P(-0.9f, 0.9f), P(0.9f, 0.9f), P(0.9f, 0.3f)};
+        dl->AddPolyline(tray, 4, col, 0, t);
         break;
     }
     case Icon::Save:
@@ -1660,8 +1674,15 @@ void App::toolbar() {
     if (iconButton("##redo", Icon::Redo, false, "Redo (Ctrl+Y)", hist_.CanRedo())) {
         if (hist_.Redo(score_, caret_)) afterEdit();
     }
-    // Right-hand side of the first row: theme and help.
+    // Right-hand side of the first row: theme and help, and in the
+    // browser the desktop app to download.
     float right = o.x + w - 10 * k - 32 * k * 2 - 4 * k;
+    if (const std::string dlFor = plat_->Download(); !dlFor.empty() && loaded_) {
+        ImGui::SameLine();
+        ImGui::SetCursorScreenPos(ImVec2(right - 36 * k - 6 * k, o.y + (h - 32 * k) / 2));
+        const std::string tip = "Download Shredline" + downloadText(dlFor);
+        if (iconButton("##download", Icon::Download, false, tip.c_str())) plat_->StartDownload();
+    }
     ImGui::SameLine();
     ImGui::SetCursorScreenPos(ImVec2(right, o.y + (h - 32 * k) / 2));
     const char* themeTip = state_.theme == Theme::Dark ? "Theme: dark (Ctrl+T)" : state_.theme == Theme::Oled ? "Theme: OLED black (Ctrl+T)" : "Theme: light (Ctrl+T)";
@@ -2024,6 +2045,29 @@ void App::emptyState(ImVec2 size) {
         dl->AddText(ImVec2(std::round(cx - ts.x / 2), std::round(a.y + (bs.y - ts.y) / 2) + (held ? 1 : 0)), U32(p.accentText, in), "Open a tab");
         ImGui::PopFont();
         y += 40 * k;
+    }
+    // In the browser: the desktop app to download, quieter than Open.
+    if (const std::string dlFor = plat_->Download(); !dlFor.empty()) {
+        y += 10 * k;
+        const std::string label = "Download" + downloadText(dlFor);
+        ImGui::PushFont(bold_);
+        const ImVec2 ts = ImGui::CalcTextSize(label.c_str());
+        ImGui::PopFont();
+        const float iw = 14 * k, pad = 16 * k;
+        ImVec2 bs(std::max(150 * k, ts.x + iw + 8 * k + 2 * pad), 34 * k), a(std::round(cx - bs.x / 2), std::round(y)), b(a.x + bs.x, a.y + bs.y);
+        ImGui::SetCursorScreenPos(a);
+        if (ImGui::InvisibleButton("##downloadbig", bs)) plat_->StartDownload();
+        const bool held = ImGui::IsItemActive();
+        const float lit = ease(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.0f : 0.0f, 16);
+        fx::VGradient(dl, a, b, fx::Fade(fx::Blend(U32(p.frame), U32(p.hover), lit), in), fx::Fade(fx::Blend(U32(p.frame), U32(p.hover), held ? 1.0f : lit * 0.6f), in));
+        dl->AddRect(a, b, fx::Fade(fx::Blend(U32(p.border), U32(p.accent), lit), in), 0, 0, 1);
+        const float x0 = std::round(cx - (iw + 8 * k + ts.x) / 2), my = a.y + bs.y / 2 + (held ? 1 : 0);
+        drawIcon(dl, Icon::Download, ImVec2(x0 + iw / 2, my), iw * 0.5f, fx::Fade(fx::Blend(U32(p.text), U32(p.accent), lit), in));
+        ImGui::PushFont(bold_);
+        dl->AddText(ImVec2(x0 + iw + 8 * k, std::round(my - ts.y / 2)), U32(p.text, in), label.c_str());
+        ImGui::PopFont();
+        if (ImGui::IsItemHovered()) tooltip("The desktop app: faster, opens your tab folders, and works offline");
+        y += bs.y + 6 * k;
     }
     // Recent files.
     if (!recent.empty()) {

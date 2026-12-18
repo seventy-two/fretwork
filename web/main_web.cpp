@@ -88,6 +88,13 @@ public:
         return false;  // the page calls fw_import when a file is chosen
     }
     bool WindowButtons() override { return false; }
+    std::string Download() override { return download; }
+    void StartDownload() override {
+        // Following the link starts the download and leaves the page be:
+        // GitHub serves the file as an attachment.
+        EM_ASM({ if (Module.fwDownload) location.href = Module.fwDownload; });
+    }
+    std::string download;  // set by fw_download
     void Saved(const std::string& path, const std::vector<uint8_t>& data) override {
         std::string name = fs::path(path).filename().string();
         EM_ASM({
@@ -171,6 +178,10 @@ extern "C" {
 
 // fw_ready is called once /data is back from IndexedDB: the app starts,
 // with the file named in ?open= or else the demo on a first visit.
+// fw_download is called once the page knows the desktop app to offer:
+// what for ("Windows" or "Linux", then its version if known).
+EMSCRIPTEN_KEEPALIVE void fw_download(const char* what) { platform.download = what ? what : ""; }
+
 EMSCRIPTEN_KEEPALIVE void fw_ready(const char* open) {
     app = std::make_unique<fw::App>(&platform);
     float scale = float(emscripten_get_device_pixel_ratio());
@@ -236,6 +247,31 @@ int main() {
                 Module.ccall("fw_ready", null, ["string"], [null]);
             });
         });
+    });
+    // The desktop app for this computer, if there's one: the installer for
+    // Windows, the x86-64 tarball for Linux, from the latest release.
+    // Nothing for phones, Macs, or ARM Linux. If GitHub's API can't be
+    // reached, the button goes to the release's page instead.
+    EM_ASM({
+        const ua = navigator.userAgent || "";
+        const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+        let os = null;
+        if (/Win/i.test(plat) || /Windows NT/.test(ua)) os = "Windows";
+        else if (/Linux/i.test(plat + " " + ua) && !/Android|CrOS|aarch64|arm/i.test(plat + " " + ua)) os = "Linux";
+        if (!os) return;
+        const ending = os == "Windows" ? "-setup.exe" : "-linux-x86_64.tar.gz";
+        const page = "https://github.com/seventy-two/shredline/releases/latest";
+        const offer = (url, version) => {
+            Module.fwDownload = url;
+            Module.ccall("fw_download", null, ["string"], [version ? os + " " + version : os]);
+        };
+        fetch("https://api.github.com/repos/seventy-two/shredline/releases/latest", {headers: {Accept: "application/vnd.github+json"}})
+            .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+            .then(rel => {
+                const asset = (rel.assets || []).find(a => a.name.endsWith(ending));
+                offer(asset ? asset.browser_download_url : page, asset ? String(rel.tag_name || "").replace(/^v/, "") : "");
+            })
+            .catch(e => { console.warn("shredline: no release found", e); offer(page, ""); });
     });
     emscripten_set_main_loop(frame, 0, false);
     return 0;

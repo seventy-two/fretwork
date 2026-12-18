@@ -103,7 +103,7 @@ WEB_SRC := $(CORE) $(CORE_X) $(IMGUI) src/app.cpp src/scoreview.cpp src/highwayv
 	third_party/imgui/backends_linux/imgui_impl_sdl3.cpp third_party/imgui/backends_linux/imgui_impl_opengl3.cpp
 webobj = $(patsubst %.c,$(WEB_OUT)/%.o,$(patsubst %.cpp,$(WEB_OUT)/%.o,$(1)))
 WEB_LDFLAGS := $(EMFLAGS) -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB \
-	-lidbfs.js -sEXPORTED_FUNCTIONS=_main,_fw_ready,_fw_import,_fw_persist \
+	-lidbfs.js -sEXPORTED_FUNCTIONS=_main,_fw_ready,_fw_import,_fw_persist,_fw_download \
 	-sEXPORTED_RUNTIME_METHODS=ccall,FS,UTF8ToString,HEAPU8 --shell-file web/shell.html \
 	--preload-file res/sonivox.sf2@/res/sonivox.sf2 \
 	--preload-file $(FONTS)/DejaVuSans.ttf@/fonts/DejaVuSans.ttf \

@@ -70,6 +70,11 @@ public:
     // Saved is told of each file saved, with its bytes (the browser offers
     // it as a download).
     virtual void Saved(const std::string& path, const std::vector<uint8_t>& data) {}
+    // Download says what the app can be downloaded for here, as "Windows"
+    // or "Linux", with its version after a space if known: the browser
+    // version offers the desktop app this way. Empty: nothing to offer.
+    virtual std::string Download() { return {}; }
+    virtual void StartDownload() {}
 };
 
 // Where to start, from the command line.
@@ -200,7 +205,7 @@ private:
     bool modified() const { return hist_.Version() != savedVersion_; }
 
     // --- widgets ---
-    enum class Icon { Open, Save, Play, Pause, Stop, Start, Loop, Metronome, CountIn, Mixer, Tracks, Page, Line, Theme, Edit, Undo, Redo, Help, Minimise, Maximise, Restore, Close, Speed, Search, Tick, Warn };
+    enum class Icon { Open, Save, Play, Pause, Stop, Start, Loop, Metronome, CountIn, Mixer, Tracks, Page, Line, Theme, Edit, Undo, Redo, Help, Minimise, Maximise, Restore, Close, Speed, Search, Tick, Warn, Download };
     bool iconButton(const char* id, Icon icon, bool active = false, const char* tip = nullptr, bool enabled = true);
     void drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col);
     bool pill(const char* label, bool active, const char* tip = nullptr);
@@ -231,6 +236,8 @@ private:
     float keycaps(ImDrawList* dl, ImVec2 at, const char* keys, bool measure = false);
     // check is a tick box with its label.
     bool check(const char* label, bool* v);
+    // downloadText turns Platform::Download's answer into " 1.2.0 for Windows".
+    static std::string downloadText(const std::string& what);
     void colourPick(const std::string& key, ImVec4 now, const char* name);
     void colourGrid(const std::vector<std::pair<std::string, std::pair<ImVec4, std::string>>>& items, int perRow);
     // slider is the mixer's: a slim track filled up to a grab.
