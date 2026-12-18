@@ -3,5 +3,5 @@
 // Plain #defines only: the Windows resource compiler reads this too.
 #pragma once
 
-#define SHREDLINE_VERSION "1.2.0"
-#define SHREDLINE_VERSION_RC 1, 2, 0, 0
+#define SHREDLINE_VERSION "1.2.1"
+#define SHREDLINE_VERSION_RC 1, 2, 1, 0
