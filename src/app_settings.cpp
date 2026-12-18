@@ -41,8 +41,10 @@ void App::setFullScreen(bool on) {
     if (plat_->FullScreen() == on) return;
     plat_->SetFullScreen(on);
     // The title bar goes, and its buttons with it: say how to get back
-    // (a browser says so itself).
-    if (on && plat_->WindowButtons()) message("Full screen: F11 or Esc leaves it");
+    // (a browser says so itself), until that's been done.
+    static const char* const hint = "Full screen: F11 or Esc leaves it";
+    if (on && plat_->WindowButtons()) message(hint);
+    else if (!on && toast_ == hint) toastAt_ = -10;
 }
 
 // --- the delay test ---
