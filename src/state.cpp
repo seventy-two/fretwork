@@ -147,8 +147,8 @@ State readState(const json& j) {
                     loop.to = val(l, "to", 0);
                     if (loop.from >= 0 && loop.to > loop.from) fs_.loops.push_back(loop);
                 }
-            // Before loops were kept by name a file had the one: it's kept.
-            if (s.version < 2 && fs_.loops.empty() && fs_.hasLoop && fs_.loopFrom >= 0 && fs_.loopTo > fs_.loopFrom)
+            // Before loops were kept by name a file had the one: kept if it was looping (a selection left with looping off was only a selection).
+            if (s.version < 2 && fs_.loops.empty() && fs_.hasLoop && fs_.looping && fs_.loopFrom >= 0 && fs_.loopTo > fs_.loopFrom)
                 fs_.loops.push_back({std::string(), fs_.loopFrom, fs_.loopTo});
             fs_.rest = std::clamp(val(f, "rest", 0), 0, kRestMax);
             fs_.restBars = val(f, "restBars", false);
