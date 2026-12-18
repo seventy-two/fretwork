@@ -366,13 +366,24 @@ private:
             };
             // Each note of a tie chain bends, and each beat dips the bar,
             // over its own span; one without holds where the last left off.
+            // But a bend on the first note only (as Guitar Pro 3 to 5 write
+            // it) is over the whole chain: tied on, the string stays bent.
+            auto bends_ = [](const Note* m) {
+                bool has = false;
+                for (const auto& bp : m->bend) has |= bp.value != 0;
+                return has && m->bend.size() >= 2;
+            };
+            bool firstOnly = spans.size() > 1 && bends_(spans.front().note);
+            for (size_t k = 1; k < spans.size() && firstOnly; k++) firstOnly = spans[k].note->bend.empty();
             std::vector<Key> bends, whammies;
+            if (firstOnly) {
+                double a = sec(spans.front().from), b = sec(std::min(spans.back().to, offTick));
+                if (b > a) shape(n.bend, a, b, bends);
+            }
             for (const auto& sp : spans) {
                 double a = sec(sp.from), b = sec(std::min(sp.to, offTick));
                 if (b <= a) continue;
-                bool has = false;
-                for (const auto& bp : sp.note->bend) has |= bp.value != 0;
-                if (has && sp.note->bend.size() >= 2) shape(sp.note->bend, a, b, bends);
+                if (!firstOnly && bends_(sp.note)) shape(sp.note->bend, a, b, bends);
                 if (sp.beat->whammy.size() >= 2) shape(sp.beat->whammy, a, b, whammies);
                 if (sp.note->vibrato || sp.beat->whammyVibrato) {
                     double from = &sp == &spans.front() ? a + (b - a) * 0.2 : a;

@@ -311,6 +311,49 @@ Highway highwayOf(const std::vector<std::vector<Beat>>& bars, double tempo) {
     return BuildHighway(s, q, 0);
 }
 
+// The pitch wheel's highest point on a string's channel, and when.
+std::pair<double, int> wheelPeak(const Sequence& q) {
+    std::pair<double, int> best{0, 8192};
+    for (const auto& e : q.events)
+        if (e.type == Event::Wheel && e.wheel > best.second) best = {e.time, e.wheel};
+    return best;
+}
+
+void testTiedBend() {
+    // At 60 bpm: an eighth bent a whole tone and back (as Guitar Pro 5
+    // writes it, the shape on the first note only) tied on to an eighth
+    // and a quarter. The bend is over all three, two seconds: it peaks
+    // in the middle, not inside the first eighth.
+    auto make = [](bool ownBends) {
+        std::vector<MasterBar> mb{bar()};
+        mb[0].tempos.push_back({0, 60, {}});
+        Score s = scoreOf(mb);
+        std::vector<Beat> beats{hwBeat(3, 7, 8), hwBeat(3, 7, 8), hwBeat(3, 7, 4), hwBeat(3, 9, 2)};
+        beats[0].notes[0].bend = {{0, 0}, {30, 4}, {60, 0}};
+        beats[1].notes[0].tieDestination = beats[2].notes[0].tieDestination = true;
+        if (ownBends) {
+            // Guitar Pro 6 on: each tied note has its own part of it.
+            beats[0].notes[0].bend = {{0, 0}, {60, 4}};
+            beats[1].notes[0].bend = {{0, 4}, {60, 0}};
+        }
+        s.tracks[0].staves[0].bars[0].voices[0].beats = beats;
+        Finish(s);
+        return BuildSequence(s);
+    };
+    auto whole = wheelPeak(make(false));
+    CHECK(whole.second > 8192 + 8192 / kWheelRange * 2 * 9 / 10);
+    CHECK(whole.first > 0.9 && whole.first < 1.05);
+    // Each note's own bend is still its own: up by the end of the first
+    // eighth, back by the end of the second.
+    auto own = wheelPeak(make(true));
+    CHECK(own.first > 0.4 && own.first < 0.55);
+    const Sequence q = make(true);
+    int at = 8192;
+    for (const auto& e : q.events)
+        if (e.type == Event::Wheel && e.time < 1.2) at = e.wheel;
+    CHECK(at < 8192 + 200);
+}
+
 void testHighway() {
     // A repeated bar at 60 bpm: 5 hammered to 7, the 7 tied over a half.
     auto b = std::vector<MasterBar>{bar()};
@@ -856,6 +899,7 @@ int main() {
     testLoopRounds();
     testHighwayCamera();
     testHighwayRuns();
+    testTiedBend();
     testHighwayHand();
     testHighwayLookAhead();
     testPiano();
