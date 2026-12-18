@@ -296,7 +296,9 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         for (double o : offsets) {
             double a = std::max(past, d.selA + o - d.now), b = std::min(d.ahead, d.selB + o - d.now);
             if (b > a) dl->AddRectFilled(ImVec2(xOf(a), top), ImVec2(xOf(b), bottom), U32(pal.select, 0.6f));
-            if (loop && o > 0) {
+            // Where a loop comes round: each later round's start, and
+            // this one's while it's still ahead (in a rest between rounds).
+            if (loop && (o > 0 || d.selA > d.now)) {
                 double t = d.selA + o - d.now;
                 if (t > past && t < d.ahead) dl->AddLine(ImVec2(xOf(t), top - 6 * k), ImVec2(xOf(t), bottom + 6 * k), U32(pal.accent, 0.8f), 2.5f * k);
             }
@@ -318,6 +320,8 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
     // and hand positions above the staff.
     float labelY = top - 22 * k, chordY = top - 44 * k;
     float lastRight = -1e9f;
+    // A rest between a loop's rounds is counted in beat lines too.
+    for (double t : RestBeats(d)) dl->AddLine(ImVec2(xOf(t), top), ImVec2(xOf(t), bottom), U32(pal.staff, 0.3f), 1 * k);
     for (double o : offsets) {
         double lo = d.now - o + past, hi = d.now - o + d.ahead;
         auto it = std::lower_bound(hw.lines.begin(), hw.lines.end(), lo, [](const HighwayLine& l, double v) { return l.sec < v; });
@@ -776,7 +780,7 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
             double a = std::max(past, d.selA + o - d.now), b = std::min(d.ahead, d.selB + o - d.now);
             if (b <= a) continue;
             quad(-1, 1, a, b, U32(pal.select, 0.6f));
-            if (rounds.loop && o > 0) {
+            if (rounds.loop && (o > 0 || d.selA > d.now)) {
                 double t = d.selA + o - d.now;
                 if (t > past && t < d.ahead)
                     dl->AddLine(ImVec2(P.X(-1, t), P.Y(t)), ImVec2(P.X(1, t), P.Y(t)), U32(pal.accent, 0.8f), 2.5f * k * P.Scale(t));
@@ -817,7 +821,12 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         }
     }
 
-    // Bar and beat lines across, bar numbers and sections beside them.
+    // Bar and beat lines across, bar numbers and sections beside them;
+    // beat lines through a rest between a loop's rounds too.
+    for (double t : RestBeats(d)) {
+        const float y = P.Y(t);
+        dl->AddLine(ImVec2(P.X(-1, t), y), ImVec2(P.X(1, t), y), U32(pal.staff, 0.35f * (1 - float(t / d.ahead))), std::max(1.0f, 1.0f * k * P.Scale(t)));
+    }
     for (double o : rounds.offsets) {
         double lo = d.now - o + past, hi = d.now - o + d.ahead;
         auto it = std::lower_bound(hw.lines.begin(), hw.lines.end(), lo, [](const HighwayLine& l, double v) { return l.sec < v; });
@@ -1289,7 +1298,7 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
             double a = std::max(past, d.selA + o - d.now), b = std::min(d.ahead, d.selB + o - d.now);
             if (b <= a) continue;
             floorQuad(X(roadL), X(roadR), a, b, U32(pal.select, 0.6f));
-            if (rounds.loop && o > 0) {
+            if (rounds.loop && (o > 0 || d.selA > d.now)) {
                 double t = d.selA + o - d.now;
                 if (t > past && t < d.ahead) dl->AddLine(at(X(roadL), 0, t), at(X(roadR), 0, t), U32(pal.accent, 0.8f), 2.5f * k * proj(0, 0, t).scale);
             }
@@ -1348,7 +1357,12 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
     };
 
     // Bar and beat lines across the road, bar numbers and sections beside
-    // them, chord names over the strings' height.
+    // them, chord names over the strings' height; beat lines through a
+    // rest between a loop's rounds too.
+    for (double t : RestBeats(d)) {
+        Camera::Point l = proj(X(roadL), 0, t), r = proj(X(roadR), 0, t);
+        dl->AddLine(ImVec2(l.x, l.y), ImVec2(r.x, r.y), U32(pal.staff, 0.35f * (1 - float(t / d.ahead))), std::max(1.0f, 1.0f * k * proj(0, 0, t).scale));
+    }
     for (double o : rounds.offsets) {
         double lo = d.now - o + past, hi = d.now - o + d.ahead;
         auto it = std::lower_bound(hw.lines.begin(), hw.lines.end(), lo, [](const HighwayLine& l, double v) { return l.sec < v; });

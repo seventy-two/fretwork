@@ -5,10 +5,12 @@
 //   shredline [--mute] [--size WxH] [--scale S] [--script file] [--bar N]
 //            [--loop A-B] [file]
 //
-// Script lines: wait N | key NAME [ctrl] [shift] [alt] | click X Y |
-// drag X1 Y1 X2 Y2 | move X Y | type TEXT | wheel DY [ctrl] | shot FILE.ppm |
-// theme dark|light|oled | zoom Z | play SECONDS | open FILE | quit |
-// animating (prints whether the app still wants frames: 0 once all is still)
+// Script lines: wait N | key NAME [ctrl] [shift] [alt] | click X Y [shift] |
+// dclick X Y | rclick X Y | drag X1 Y1 X2 Y2 [shift] | move X Y | type TEXT |
+// wheel DY [ctrl] | shot FILE.ppm | theme dark|light|oled | zoom Z |
+// play SECONDS | open FILE | quit |
+// animating (prints whether the app still wants frames: 0 once all is still) |
+// pos (prints where playing is: position, rest left, times round, speed)
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
 #include <unistd.h>
@@ -238,20 +240,31 @@ struct Script {
             float x, y;
             in >> x >> y;
             moveMouse(io, x, y);
-        } else if (cmd == "click") {
+        } else if (cmd == "click" || cmd == "dclick" || cmd == "rclick") {
             float x, y;
-            in >> x >> y;
+            std::string mod;
+            in >> x >> y >> mod;
+            const bool shift = mod == "shift";
+            const int button = cmd == "rclick" ? 1 : 0;
             moveMouse(io, x, y);
-            pending.push_back([&io] { io.AddMouseButtonEvent(0, true); });
-            pending.push_back([&io] { io.AddMouseButtonEvent(0, false); });
+            if (shift) io.AddKeyEvent(ImGuiMod_Shift, true);
+            for (int i = 0; i < (cmd == "dclick" ? 2 : 1); i++) {
+                pending.push_back([&io, button] { io.AddMouseButtonEvent(button, true); });
+                pending.push_back([&io, button] { io.AddMouseButtonEvent(button, false); });
+            }
+            if (shift) pending.push_back([&io] { io.AddKeyEvent(ImGuiMod_Shift, false); });
         } else if (cmd == "drag") {
             float x1, y1, x2, y2;
-            in >> x1 >> y1 >> x2 >> y2;
+            std::string mod;
+            in >> x1 >> y1 >> x2 >> y2 >> mod;
+            const bool shift = mod == "shift";
             moveMouse(io, x1, y1);
+            if (shift) io.AddKeyEvent(ImGuiMod_Shift, true);
             pending.push_back([&io] { io.AddMouseButtonEvent(0, true); });
             for (int i = 1; i <= 6; i++)
                 pending.push_back([&io, x1, y1, x2, y2, i] { moveMouse(io, x1 + (x2 - x1) * i / 6, y1 + (y2 - y1) * i / 6); });
             pending.push_back([&io] { io.AddMouseButtonEvent(0, false); });
+            if (shift) pending.push_back([&io] { io.AddKeyEvent(ImGuiMod_Shift, false); });
         } else if (cmd == "wheel") {
             float dy;
             std::string mod;
@@ -283,6 +296,8 @@ struct Script {
             app->Open(rest.substr(rest.find_first_not_of(' ')));
         } else if (cmd == "animating") {
             std::printf("animating %d\n", app->Animating() ? 1 : 0);
+        } else if (cmd == "pos") {
+            std::printf("%s\n", app->PlayReport().c_str());
         } else if (cmd == "quit") {
             running = false;
         }

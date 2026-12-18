@@ -251,10 +251,36 @@ void App::toolbar() {
             tooltip(("Tuning of " + score_.tracks[size_t(view_.tracks[0].track)].name + ", low string first").c_str());
         }
     }
-    group(230);
+    group(246);
     if (iconButton("##loop", Icon::Loop, loop_, vs_.hasSelection ? "Loop the selection (Ctrl+L)" : "Loop the song (Ctrl+L)", loaded_)) {
         loop_ = !loop_;
         applyRange();
+    }
+    {
+        // Joined to it, an arrow for the loops kept with the song (a
+        // right click on the button or on the overview strip lists them too).
+        const bool open = ImGui::IsPopupOpen("loops");
+        if (loaded_ && ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+            loopsRequested_ = true;
+            loopsAt_ = ImGui::GetIO().MousePos;
+        }
+        ImGui::SameLine(0, 0);
+        ImVec2 at = ImGui::GetCursorScreenPos();
+        ImGui::BeginDisabled(!loaded_);
+        const bool clicked = ImGui::InvisibleButton("##loops", ImVec2(16 * k, 32 * k));
+        const bool hov = ImGui::IsItemHovered() && loaded_;
+        const float lit = ease(ImGui::GetItemID(), hov ? 1.0f : 0.0f, 20);
+        ImGui::EndDisabled();
+        if (lit > 0) dl->AddRectFilled(at, ImVec2(at.x + 16 * k, at.y + 32 * k), U32(p.hover, lit * 0.8f));
+        ImVec2 c(std::round(at.x + 8 * k), std::round(at.y + 16 * k));
+        const ImU32 col = !loaded_ ? U32(p.muted, 0.5f) : open ? U32(p.accent) : fx::Blend(U32(p.muted), U32(p.text), lit * 0.8f);
+        dl->AddTriangleFilled(ImVec2(c.x - 4 * k, c.y - 2 * k), ImVec2(c.x + 4 * k, c.y - 2 * k), ImVec2(c.x, c.y + 3 * k), col);
+        tooltip("Loops kept with this song, and the rest between rounds");
+        if (clicked && loaded_) {
+            loopsRequested_ = true;
+            loopsAt_ = ImVec2(at.x - 32 * k, at.y + 32 * k + 7 * k);
+        }
+        loopsPopup();
     }
     ImGui::SameLine();
     if (iconButton("##metro", Icon::Metronome, state_.metronome, "Metronome (M)")) {
@@ -662,12 +688,33 @@ void App::overview() {
         if (done < 1) fx::VGradient(dl, ImVec2(mid, y), ImVec2(r, bottom), quiet, fx::Fade(quiet, 0.6f));
     }
 
-    // The selection, what's on screen, and what's playing.
+    // The loops kept with the song: a fine line along the strip's foot
+    // under each, so they can be found.
+    const int current = vs_.hasSelection ? FindLoop(view_.loops, vs_.selFrom, vs_.selTo) : -1;
+    for (size_t i = 0; i < view_.loops.size(); i++) {
+        if (int(i) == current) continue;
+        int a = 0, z = 0;
+        LoopBars(score_, view_.loops[i].from, view_.loops[i].to, a, z);
+        const float l = std::round(xOf(a)) + 1, r = std::max(l + 2, std::round(xOf(z + 1)) - 1);
+        dl->AddRectFilled(ImVec2(l, bottom - std::round(2 * k)), ImVec2(r, bottom), U32(p.accent, light ? 0.6f : 0.55f));
+    }
+    // The selection, what's on screen, and what's playing. A selection
+    // that's looping is marked more firmly: a line of the accent along
+    // its head and foot, and a grip at each end to drag.
     if (vs_.hasSelection) {
-        double a = barOfTick(vs_.selFrom), z = barOfTick(std::max(vs_.selFrom, vs_.selTo - 1)) + 1;
-        dl->AddRectFilled(ImVec2(xOf(a), top), ImVec2(xOf(z), bottom), U32(p.accent, 0.22f));
-        dl->AddRectFilled(ImVec2(std::round(xOf(a)), top), ImVec2(std::round(xOf(a)) + 1, bottom), U32(p.accent, 0.8f));
-        dl->AddRectFilled(ImVec2(std::round(xOf(z)) - 1, top), ImVec2(std::round(xOf(z)), bottom), U32(p.accent, 0.8f));
+        int first = 0, last = 0;
+        LoopBars(score_, vs_.selFrom, vs_.selTo, first, last);
+        const float l = std::round(xOf(first)), r = std::max(l + 2, std::round(xOf(last + 1)));
+        dl->AddRectFilled(ImVec2(l, top), ImVec2(r, bottom), U32(p.accent, loop_ ? 0.26f : 0.2f));
+        dl->AddRectFilled(ImVec2(l, top), ImVec2(l + 1, bottom), U32(p.accent, 0.8f));
+        dl->AddRectFilled(ImVec2(r - 1, top), ImVec2(r, bottom), U32(p.accent, 0.8f));
+        if (loop_) {
+            const float t = std::round(2 * k), g = std::round(3 * k);
+            dl->AddRectFilled(ImVec2(l, top), ImVec2(r, top + t), U32(p.accent));
+            dl->AddRectFilled(ImVec2(l, bottom - t), ImVec2(r, bottom), U32(p.accent));
+            dl->AddRectFilled(ImVec2(l, top), ImVec2(std::min(l + g, r), bottom), U32(p.accent));
+            dl->AddRectFilled(ImVec2(std::max(r - g, l), top), ImVec2(r, bottom), U32(p.accent));
+        }
     }
     {
         int first = -1, last = -1;
@@ -717,35 +764,136 @@ void App::overview() {
         dl->AddTriangleFilled(ImVec2(x - 4 * k, top - 2 * k), ImVec2(x + 4 * k, top - 2 * k), ImVec2(x, top + 3 * k), U32(p.accent));
     }
 
-    // A click or drag jumps there; hovering names the bar and its section.
+    // A click or drag jumps there. Shift+drag marks bars to loop, a
+    // double click loops the section (or with no sections, the bar), the
+    // loop's ends drag, and a right click lists the loops kept. Hovering
+    // names the bar and its section.
     ImGui::SetCursorScreenPos(o);
     ImGui::InvisibleButton("##overview", ImVec2(w, h));
-    if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
-        float mx = ImGui::GetIO().MousePos.x;
+    const bool hovered = ImGui::IsItemHovered(), active = ImGui::IsItemActive();
+    ImGuiIO& io = ImGui::GetIO();
+    const auto& mbs = score_.masterBars;
+    auto endOf = [&](int b) { return mbs[size_t(b)].start + mbs[size_t(b)].Duration(); };
+    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+        // Under the strip, so the loops stay in sight.
+        loopsRequested_ = true;
+        loopsAt_ = ImVec2(io.MousePos.x - 20 * k, o.y + h + 3 * k);
+    }
+    if (hovered || active) {
+        const float mx = io.MousePos.x;
         int bar = std::clamp(int((mx - x0) / bw), 0, bars - 1);
-        if (ImGui::IsItemActive() && (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::GetIO().MouseDelta.x != 0)) {
-            if (bar != overviewBar_ || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-                overviewBar_ = bar;
-                seekTick(score_.masterBars[size_t(bar)].start);
-                ensureVisible(bar, true);
-                followSystem_ = -1;
+        // An end of the loop under the pointer, to drag.
+        int selFirst = 0, selLast = 0;
+        StripDrag grab = StripDrag::Seek;
+        if (vs_.hasSelection) {
+            LoopBars(score_, vs_.selFrom, vs_.selTo, selFirst, selLast);
+            const float ds = std::fabs(mx - xOf(selFirst)), de = std::fabs(mx - xOf(selLast + 1)), reach = 4 * k;
+            if (!io.KeyShift && std::min(ds, de) <= reach) grab = ds < de ? StripDrag::Start : StripDrag::End;
+        }
+        auto seekBar = [&](int b) {
+            overviewBar_ = b;
+            seekTick(mbs[size_t(b)].start);
+            ensureVisible(b, true);
+            followSystem_ = -1;
+        };
+        if (ImGui::IsItemActivated()) {
+            stripMoved_ = false;
+            stripLoop_ = -1;
+            if (io.KeyShift) {
+                // Marking a loop: from this bar to wherever it's let go.
+                stripDrag_ = StripDrag::Mark;
+                stripAnchor_ = bar;
+            } else if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                int a = bar, z = bar;
+                if (!SectionBars(score_, bar, a, z)) a = z = bar;
+                loopBars(a, z);
+                stripDrag_ = StripDrag::Done;
+            } else if (grab != StripDrag::Seek) {
+                stripDrag_ = grab;
+                stripLoop_ = FindLoop(view_.loops, vs_.selFrom, vs_.selTo);
+            } else {
+                stripDrag_ = StripDrag::Seek;
+                seekBar(bar);
             }
         }
+        if (active) {
+            if (stripDrag_ == StripDrag::Seek && io.MouseDelta.x != 0 && bar != overviewBar_) seekBar(bar);
+            // The ends being dragged are shown as they go and take
+            // effect when let go, as a selection dragged on the score.
+            if (stripDrag_ == StripDrag::Mark) {
+                vs_.hasSelection = true;
+                vs_.selFrom = mbs[size_t(std::min(stripAnchor_, bar))].start;
+                vs_.selTo = endOf(std::max(stripAnchor_, bar));
+                stripMoved_ = true;
+            } else if (stripDrag_ == StripDrag::Start || stripDrag_ == StripDrag::End) {
+                // The end follows the pointer to the nearest bar line.
+                int line = std::clamp(int(std::lround((mx - x0) / bw)), 0, bars);
+                int from = vs_.selFrom, to = vs_.selTo;
+                if (stripDrag_ == StripDrag::Start) from = mbs[size_t(std::min(line, selLast))].start;
+                else to = endOf(std::max(line - 1, selFirst));
+                if (from != vs_.selFrom || to != vs_.selTo) {
+                    vs_.selFrom = from;
+                    vs_.selTo = to;
+                    stripMoved_ = true;
+                }
+            }
+        }
+        const bool marking = active && stripDrag_ != StripDrag::Seek && stripDrag_ != StripDrag::Done;
+        if (grab != StripDrag::Seek || (marking && stripDrag_ != StripDrag::Mark)) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
         std::string sec;
         for (int a : starts)
             if (a <= bar) {
-                const auto& mb = score_.masterBars[size_t(a)];
+                const auto& mb = mbs[size_t(a)];
                 sec = mb.section.empty() ? mb.sectionLetter : mb.section;
             }
         // The bar under the pointer lights up.
         dl->AddRectFilled(ImVec2(xOf(bar), top), ImVec2(std::max(xOf(bar) + 1, xOf(bar + 1)), bottom), U32(p.text, light ? 0.12f : 0.16f));
+        // A kept loop there is named too (the shortest, if several are).
+        const SavedLoop* under = nullptr;
+        for (const auto& l : view_.loops) {
+            int a = 0, z = 0;
+            LoopBars(score_, l.from, l.to, a, z);
+            if (bar >= a && bar <= z && (!under || l.to - l.from < under->to - under->from)) under = &l;
+        }
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(9 * k, 6 * k));
         if (ImGui::BeginTooltip()) {
             popupBegun();
-            ImGui::Text("Bar %d%s%s", bar + 1, sec.empty() ? "" : "  \xC2\xB7  ", sec.c_str());
+            if (marking) {
+                int a = 0, z = 0;
+                LoopBars(score_, vs_.selFrom, vs_.selTo, a, z);
+                if (a == z) ImGui::Text("Loop bar %d", a + 1);
+                else ImGui::Text("Loop bars %d\xE2\x80\x93%d", a + 1, z + 1);
+            } else {
+                ImGui::Text("Bar %d%s%s", bar + 1, sec.empty() ? "" : "  \xC2\xB7  ", sec.c_str());
+                if (under) ImGui::TextColored(p.accent, "Loop: %s", loopName(*under).c_str());
+            }
             ImGui::EndTooltip();
         }
         ImGui::PopStyleVar();
+    }
+    if (ImGui::IsItemDeactivated()) {
+        if (stripDrag_ == StripDrag::Mark) {
+            int a = 0, z = 0;
+            LoopBars(score_, vs_.selFrom, vs_.selTo, a, z);
+            loopBars(a, z);
+        } else if ((stripDrag_ == StripDrag::Start || stripDrag_ == StripDrag::End) && stripMoved_) {
+            // A kept loop whose end was dragged is kept as it is now.
+            if (stripLoop_ >= 0 && stripLoop_ < int(view_.loops.size())) {
+                view_.loops[size_t(stripLoop_)].from = vs_.selFrom;
+                view_.loops[size_t(stripLoop_)].to = vs_.selTo;
+            }
+            setSelection(vs_.selFrom, vs_.selTo);
+            if (!player_.Playing()) player_.Seek(selectionStart());
+            ensureVisible(barOfTick(vs_.selFrom), false);
+            lastUserScroll_ = -10;
+        } else if (stripDrag_ == StripDrag::Start || stripDrag_ == StripDrag::End) {
+            // Pressed on an end and let go: a click, which jumps there.
+            int bar = std::clamp(int((io.MousePos.x - x0) / bw), 0, bars - 1);
+            seekTick(mbs[size_t(bar)].start);
+            ensureVisible(bar, true);
+            followSystem_ = -1;
+        }
+        stripDrag_ = StripDrag::Seek;
     }
     if (!ImGui::IsItemActive()) overviewBar_ = -1;
     dl->AddLine(ImVec2(o.x, o.y + h - 1), ImVec2(o.x + w, o.y + h - 1), U32(p.border), 1);
@@ -797,7 +945,19 @@ void App::statusBar() {
         }
         if (vs_.hasSelection) {
             int a = barOfTick(vs_.selFrom) + 1, b = barOfTick(vs_.selTo - 1) + 1;
-            put(a == b ? "Selected: bar " + std::to_string(a) : "Selected: bars " + std::to_string(a) + "\xE2\x80\x93" + std::to_string(b), U32(p.accent));
+            const std::string bars = a == b ? "bar " + std::to_string(a) : "bars " + std::to_string(a) + "\xE2\x80\x93" + std::to_string(b);
+            // A kept loop goes by its name.
+            const int kept = FindLoop(view_.loops, vs_.selFrom, vs_.selTo);
+            if (kept < 0) put("Selected: " + bars, U32(p.accent));
+            else if (const SavedLoop& l = view_.loops[size_t(kept)]; l.name.empty()) put("Loop: " + loopName(l), U32(p.accent));
+            else put("Loop: " + l.name + "  \xC2\xB7  " + bars, U32(p.accent));
+        }
+        if (double rest = player_.Resting(); rest > 0 && player_.Playing()) {
+            // Resting between a loop's rounds: the beats to go.
+            int beats = 4;
+            double beatSec = 0.5;
+            seq_.BarBeats(player_.Position(), beats, beatSec);
+            put("Rest  " + std::to_string(std::max(1, int(std::ceil(rest / std::max(1e-3, beatSec) - 1e-6)))), U32(p.accent));
         }
         int bad = 0;
         for (bool b : vs_.badBars) bad += b;

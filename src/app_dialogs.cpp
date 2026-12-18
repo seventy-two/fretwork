@@ -71,6 +71,174 @@ void App::speedPopup() {
     ImGui::PopStyleVar();
 }
 
+void App::loopsPopup() {
+    const float k = scale_;
+    if (loopsRequested_) {
+        ImGui::OpenPopup("loops");
+        loopsRequested_ = false;
+        loopRenaming_ = -1;
+    }
+    // The list's width: names and their bars, and two small buttons.
+    const float width = 300 * k;
+    {
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        ImVec2 at(std::clamp(loopsAt_.x, vp->Pos.x + 8 * k, std::max(vp->Pos.x + 8 * k, vp->Pos.x + vp->Size.x - width - 34 * k)), loopsAt_.y);
+        ImGui::SetNextWindowPos(at, ImGuiCond_Appearing);
+    }
+    popupFade("loops");
+    if (!ImGui::BeginPopup("loops")) {
+        popupClosed("loops");
+        return;
+    }
+    popupBegun("loops");
+    const Palette& p = PaletteOf(state_.theme);
+    const float fade = ImGui::GetStyle().Alpha;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * k, 6 * k));
+    ImGui::TextDisabled("Loops");
+    const float rowH = ImGui::GetFontSize() + 12 * k, btn = rowH, nameW = width - 2 * btn;
+    // A small button at a row's end.
+    auto mini = [&](const char* id, Icon icon, const char* tip) {
+        ImVec2 at = ImGui::GetCursorScreenPos();
+        const bool clicked = ImGui::InvisibleButton(id, ImVec2(btn, rowH));
+        const float lit = ease(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.0f : 0.0f, 20);
+        if (lit > 0) dl->AddRectFilled(at, ImVec2(at.x + btn, at.y + rowH), U32(p.hover, lit * 0.8f * fade));
+        drawIcon(dl, icon, ImVec2(std::round(at.x + btn / 2), std::round(at.y + rowH / 2)), 5.5f * k, fx::Blend(U32(p.muted, fade), U32(p.text, fade), lit));
+        tooltip(tip);
+        return clicked;
+    };
+    // A row's words: what it's numbered, its name, and its bars at the
+    // right unless the name ends with them already.
+    auto words = [&](ImVec2 at, const char* mark, const std::string& name, int from, int to, ImU32 col) {
+        const float ty = std::round(at.y + (rowH - ImGui::GetFontSize()) / 2);
+        int a = 0, z = 0;
+        LoopBars(score_, from, to, a, z);
+        std::string bars = a == z ? std::to_string(a + 1) : std::to_string(a + 1) + "\xE2\x80\x93" + std::to_string(z + 1);
+        const bool said = name.size() > bars.size() && name.compare(name.size() - bars.size(), bars.size(), bars) == 0 &&
+                          name[name.size() - bars.size() - 1] == ' ';
+        float right = at.x + nameW - 8 * k;
+        if (!said) {
+            right -= ImGui::CalcTextSize(bars.c_str()).x;
+            dl->AddText(ImVec2(std::round(right), ty), U32(p.muted, fade), bars.c_str());
+            right -= 10 * k;
+        }
+        dl->AddText(ImVec2(std::round(at.x + 9 * k), ty), U32(p.muted, fade), mark);
+        const ImVec4 clip(at.x, at.y, right, at.y + rowH);
+        dl->AddText(nullptr, 0, ImVec2(std::round(at.x + 28 * k), ty), col, name.c_str(), nullptr, 0, &clip);
+    };
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 1 * k));
+    const int current = vs_.hasSelection ? FindLoop(view_.loops, vs_.selFrom, vs_.selTo) : -1;
+    int drop = -1;
+    for (int i = 0; i < int(view_.loops.size()); i++) {
+        SavedLoop& l = view_.loops[size_t(i)];
+        ImGui::PushID(i);
+        ImVec2 at = ImGui::GetCursorScreenPos();
+        const std::string name = loopName(l);
+        if (loopRenaming_ == i) {
+            // Its name being typed: Enter keeps it; left empty, it goes
+            // back to the name it was given.
+            ImGui::SetCursorScreenPos(ImVec2(at.x + 22 * k, at.y));
+            ImGui::SetNextItemWidth(nameW - 22 * k);
+            if (loopRenameFocus_) {
+                ImGui::SetKeyboardFocusHere();
+                loopRenameFocus_ = false;
+            }
+            const bool enter = ImGui::InputText("##name", loopNameText_, sizeof loopNameText_, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+            if (enter || ImGui::IsItemDeactivated()) {
+                std::string typed = ClipLoopName(loopNameText_);
+                l.name = typed == LoopName(score_, l.from, l.to) ? std::string() : typed;
+                loopRenaming_ = -1;
+            }
+        } else {
+            const bool clicked = ImGui::InvisibleButton("##pick", ImVec2(nameW, rowH));
+            const float lit = ease(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.0f : 0.0f, 20), on = ease(ImGui::GetItemID() + 1, i == current ? 1.0f : 0.0f, 14);
+            const ImVec2 b(at.x + nameW, at.y + rowH);
+            if (lit > 0) dl->AddRectFilled(at, b, U32(p.hover, lit * 0.8f * (1 - 0.7f * on) * fade));
+            // The one that's the loop now: a wash of the accent, fading to the right.
+            if (on > 0) fx::HGradient(dl, at, b, U32(p.accent, 0.22f * on * fade), U32(p.accent, 0.04f * on * fade));
+            // Numbered as their keys are.
+            const std::string mark = i < 9 ? std::to_string(i + 1) : std::string();
+            words(at, mark.c_str(), name, l.from, l.to, fx::Blend(U32(p.text, (0.86f + 0.14f * lit) * fade), U32(p.accent, fade), on));
+            if (clicked) pickLoop(i);
+        }
+        ImGui::SameLine(0, 0);
+        ImGui::SetCursorScreenPos(ImVec2(at.x + nameW, at.y));
+        if (mini("##name-it", Icon::Edit, "Name it")) {
+            loopRenaming_ = i;
+            loopRenameFocus_ = true;
+            std::snprintf(loopNameText_, sizeof loopNameText_, "%s", name.c_str());
+        }
+        ImGui::SameLine(0, 0);
+        if (mini("##drop", Icon::Close, "Drop it")) drop = i;
+        ImGui::PopID();
+    }
+    if (drop >= 0) {
+        view_.loops.erase(view_.loops.begin() + drop);
+        loopRenaming_ = -1;
+    }
+    // What's marked now, if it isn't one of them: a click keeps it.
+    if (vs_.hasSelection && current < 0) {
+        ImVec2 at = ImGui::GetCursorScreenPos();
+        const bool clicked = ImGui::InvisibleButton("##keep", ImVec2(width, rowH));
+        const float lit = ease(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.0f : 0.0f, 20);
+        if (lit > 0) dl->AddRectFilled(at, ImVec2(at.x + width, at.y + rowH), U32(p.hover, lit * 0.8f * fade));
+        words(at, "+", LoopName(score_, vs_.selFrom, vs_.selTo), vs_.selFrom, vs_.selTo, U32(p.text, (0.7f + 0.3f * lit) * fade));
+        const char* keep = "Keep";
+        const float kw = ImGui::CalcTextSize(keep).x;
+        dl->AddText(ImVec2(std::round(at.x + width - kw - 10 * k), std::round(at.y + (rowH - ImGui::GetFontSize()) / 2)), U32(p.accent, fade), keep);
+        tooltip("Keep what's marked as a loop of this song");
+        if (clicked) {
+            keepLoop();
+            loopRenaming_ = -1;  // they're in the song's order: the one being named may have moved
+        }
+    } else if (view_.loops.empty()) {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+        ImGui::TextColored(ImVec4(p.muted.x, p.muted.y, p.muted.z, 0.9f), "None yet. Shift+drag along the strip under the toolbar, or drag on the score, to mark one; then keep it here.");
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::PopStyleVar();
+    ImGui::Dummy(ImVec2(width, 0));
+    ImGui::Separator();
+    if (check("Loop on", &loop_)) applyRange();
+    if (vs_.hasSelection) {
+        const char* clear = "Clear##loops";
+        ImGui::SameLine(width - ImGui::CalcTextSize(clear, nullptr, true).x - 20 * k + ImGui::GetStyle().WindowPadding.x);
+        if (pill(clear, false, "Drop what's marked (Esc): the whole song plays")) {
+            clearSelection();
+            loopRenaming_ = -1;
+        }
+    }
+    // The rest between rounds: so many beats, or bars.
+    ImGui::TextDisabled("Rest between rounds");
+    bool rested = false;
+    if (stepButton("##restless", false, view_.rest > 0, "A shorter rest")) view_.rest--, rested = true;
+    ImGui::SameLine();
+    {
+        char buf[16];
+        std::snprintf(buf, sizeof buf, view_.rest > 0 ? "%d" : "off", view_.rest);
+        ImVec2 at = ImGui::GetCursorScreenPos(), ts = ImGui::CalcTextSize(buf);
+        const float w = 34 * k, hh = ImGui::GetFrameHeight();
+        dl->AddText(ImVec2(std::round(at.x + (w - ts.x) / 2), std::round(at.y + (hh - ts.y) / 2)), U32(view_.rest > 0 ? p.text : p.muted, fade), buf);
+        ImGui::Dummy(ImVec2(w, hh));
+    }
+    ImGui::SameLine();
+    if (stepButton("##restmore", true, view_.rest < kRestMax, "A longer rest before the loop comes round, to reset your hands")) view_.rest++, rested = true;
+    ImGui::SameLine(0, 12 * k);
+    ImGui::BeginDisabled(view_.rest <= 0);
+    if (pill(view_.rest == 1 ? "beat##rest" : "beats##rest", !view_.restBars && view_.rest > 0)) view_.restBars = false, rested = true;
+    ImGui::SameLine(0, 0);
+    if (pill(view_.rest == 1 ? "bar##rest" : "bars##rest", view_.restBars && view_.rest > 0)) view_.restBars = true, rested = true;
+    ImGui::EndDisabled();
+    if (rested) player_.SetRest(view_.rest, view_.restBars);
+    if (view_.rest > 0) {
+        const bool counted = state_.countIn || state_.metronome;
+        ImGui::TextColored(ImVec4(p.muted.x, p.muted.y, p.muted.z, 0.9f), "%s", counted ? "Counted, as the count-in or metronome is on." : "Silent: the count-in (C) counts it.");
+    }
+    ImGui::PopStyleVar();
+    ImGui::EndPopup();
+    ImGui::PopStyleVar();
+}
+
 void App::tracksPopup() {
     popupFade("tracks");
     if (!ImGui::BeginPopup("tracks")) {
@@ -548,7 +716,13 @@ void App::helpSheet() {
                   {"P X O I", "palm mute, dead, ghost, let ring"},
                   {"L ;", "tie, accent"},
                   {"Ctrl+Z, Ctrl+Y", "undo, redo"},
-                  {"Ctrl+S", "save as .gp"}}}});
+                  {"Ctrl+S", "save as .gp"}}},
+                {"Loops, on the strip under the toolbar",
+                 {{"Shift+drag", "loop those bars"},
+                  {"Double-click", "loop that section"},
+                  {"Drag", "a loop's end, to make it longer or shorter"},
+                  {"Right-click", "the loops kept, and a rest between rounds"},
+                  {"1\xE2\x80\x93" "9", "go to a kept loop"}}}});
         ImGui::EndTable();
     }
     ImGui::PopStyleVar(2);

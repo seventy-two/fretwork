@@ -123,6 +123,13 @@ void App::keys() {
         editKeys();
         return;
     }
+    // 1 to 9: the loops kept with the song.
+    if (!ctrl && !alt && !shift)
+        for (int i = 0; i < 9 && i < int(view_.loops.size()); i++)
+            if (pressed(ImGuiKey(ImGuiKey_1 + i)) || pressed(ImGuiKey(ImGuiKey_Keypad1 + i))) {
+                pickLoop(i);
+                message("Loop: " + loopName(view_.loops[size_t(i)]));
+            }
     if (!ctrl && !alt && pressed(ImGuiKey_C)) {
         state_.countIn = !state_.countIn;
         player_.SetCountIn(state_.countIn);

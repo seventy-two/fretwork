@@ -111,6 +111,11 @@ void App::highwayBasics(ViewDraw& d, double pos) {
     d.selA = a;
     d.selB = b;
     d.looping = loop_;
+    d.rest = restSec();
+    if (d.rest > 0) {
+        int beats = 4;
+        seq_.BarBeats(a, beats, d.restBeat);
+    }
     d.label = ui_;
     d.k = scale_;
     d.theme = state_.theme;
@@ -119,7 +124,7 @@ void App::highwayBasics(ViewDraw& d, double pos) {
 // highwayShown notes, for the overview strip, where we are and the bars
 // coming down.
 void App::highwayShown(double pos, double ahead) {
-    vs_.cursorTick = (player_.Playing() || pos > 0.001) && !seq_.plays.empty() ? seq_.WrittenTick(score_, pos) : -1;
+    vs_.cursorTick = (player_.Playing() || pos > 0.001) && !seq_.plays.empty() ? seq_.WrittenTick(score_, cursorSec(pos)) : -1;
     if (!seq_.plays.empty()) {
         hwFirstBar_ = seq_.plays[size_t(std::max(0, seq_.PlayAt(pos)))].bar;
         hwLastBar_ = seq_.plays[size_t(std::max(0, seq_.PlayAt(std::min(seq_.length, pos + ahead))))].bar;

@@ -174,13 +174,18 @@ void DrawPiano(ImDrawList* dl, ImVec2 pos, ImVec2 size, const PianoDraw& d) {
             if (b <= a) continue;
             dl->AddRectFilled(ImVec2(fx0, yOf(b)), ImVec2(fx1, yOf(a)), U32(pal.select, 0.45f));
             double t = d.selA + o - d.now;
-            if (loop && o > 0 && t > 0 && t < d.ahead) {
+            if (loop && t > 0 && t < d.ahead) {
                 const float y = std::round(yOf(t));
                 dl->AddRectFilled(ImVec2(fx0, y - std::round(1 * k)), ImVec2(fx1, y + std::round(1 * k)), U32(pal.accent, 0.8f));
             }
         }
 
-    // Bars and beats across, each bar's number in the margin.
+    // Bars and beats across, each bar's number in the margin; beats
+    // through a rest between a loop's rounds too.
+    for (double t : RestBeats(d)) {
+        const float y = std::round(yOf(t));
+        dl->AddRectFilled(ImVec2(fx0, y), ImVec2(fx1, y + 1), U32(pal.staff, (light ? 0.22f : 0.17f) * (1 - float(t / d.ahead) * 0.6f)));
+    }
     for (double o : offsets)
         for (const auto& l : r.lines) {
             double t = l.sec + o - d.now;

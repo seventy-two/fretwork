@@ -55,6 +55,10 @@ public:
     void SetSpeed(double s);  // 1 is the tab's tempo
     void SetClick(bool on);   // the metronome
     void SetCountIn(bool on); // a bar of clicks before playing from a stop
+    // SetRest puts a rest between a loop's rounds: `count` beats, or bars
+    // if `bars`, of the bar the loop starts in (Sequence::RestSec); 0 for
+    // none. Its beats click if the count-in or the metronome is on.
+    void SetRest(int count, bool bars);
     void SetTranspose(int semitones);
     void SetMix(int track, const Mix& m);
     // SetRecording gives a recording to play along (16-bit stereo frames at
@@ -70,6 +74,9 @@ public:
     // speed; during a count-in it stays where playing will start.
     double Position() const { return pos_; }
     bool CountingIn() const { return countIn_ > 0; }
+    // Resting is how much is left of a rest between a loop's rounds, in
+    // song seconds; 0 when not in one. Position waits at the loop's start.
+    double Resting() const { return rest_; }
     // Latency is how long after the audio thread renders a moment it's
     // heard: the sound output's buffering, in seconds (0 when muted).
     double Latency() const;
@@ -103,6 +110,13 @@ private:
     std::atomic<double> countIn_{0};  // seconds of count-in left
     double countBeat_ = 0.5;          // its beat length
     int countBeats_ = 0, countDone_ = 0;
+    // The rest between a loop's rounds: what's asked for, and the one
+    // being counted through (seconds left, its beats, a bar's beats).
+    int restCount_ = 0;
+    bool restBars_ = false;
+    std::atomic<double> rest_{0};
+    double restBeat_ = 0.5;
+    int restBeats_ = 0, restDone_ = 0, restBar_ = 4;
     double speed_ = 1;
     double from_ = 0, to_ = 0;
     bool loop_ = false, click_ = false, countInOn_ = false;

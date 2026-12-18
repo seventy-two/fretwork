@@ -607,6 +607,11 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
         fx::HGradient(dl, a, b, U32(pal.accent, 0.2f * fade), U32(pal.accent, 0));
         dl->AddText(lf, sectionSize, at, U32(pal.accent, fade), name.c_str());
     };
+    // A rest between a loop's rounds is counted in beat lines too.
+    for (double t : RestBeats(d)) {
+        const float y = std::round(yOf(t)) + 0.5f;
+        dl->AddLine(ImVec2(x0, y), ImVec2(x1, y), U32(pal.staff, (light ? 0.4f : 0.32f) * (1 - float(t / d.ahead) * 0.7f)), 1);
+    }
     for (double o : offsets)
         for (const auto& l : c.lines) {
             double t = l.sec + o - d.now;

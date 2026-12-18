@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace fw {
 
@@ -189,6 +190,70 @@ void App::speedRamp() {
     }
 }
 
+// --- loops ---
+
+void App::loopBars(int first, int last) {
+    const auto& mbs = score_.masterBars;
+    if (mbs.empty()) return;
+    first = std::clamp(first, 0, int(mbs.size()) - 1);
+    last = std::clamp(last, first, int(mbs.size()) - 1);
+    loop_ = true;
+    setSelection(mbs[size_t(first)].start, mbs[size_t(last)].start + mbs[size_t(last)].Duration());
+    // Playing, the player goes to it by itself if it isn't in it already.
+    if (!player_.Playing()) player_.Seek(selectionStart());
+    ensureVisible(first, false);
+    lastUserScroll_ = -10;
+}
+
+void App::pickLoop(int i) {
+    if (i < 0 || i >= int(view_.loops.size())) return;
+    const SavedLoop& l = view_.loops[size_t(i)];
+    loop_ = true;
+    setSelection(l.from, l.to);
+    player_.Seek(selectionStart());
+    ensureVisible(barOfTick(l.from), false);
+    lastUserScroll_ = -10;
+}
+
+int App::keepLoop() {
+    if (!vs_.hasSelection || vs_.selTo <= vs_.selFrom) return -1;
+    int at = FindLoop(view_.loops, vs_.selFrom, vs_.selTo);
+    if (at >= 0) return at;
+    if (int(view_.loops.size()) >= kMaxLoops) {
+        message("That's as many loops as a song keeps: drop one first", true);
+        return -1;
+    }
+    view_.loops.push_back({std::string(), vs_.selFrom, vs_.selTo});
+    // In the song's order.
+    std::stable_sort(view_.loops.begin(), view_.loops.end(), [](const SavedLoop& a, const SavedLoop& b) { return a.from < b.from; });
+    return FindLoop(view_.loops, vs_.selFrom, vs_.selTo);
+}
+
+std::string App::loopName(const SavedLoop& l) const { return l.name.empty() ? LoopName(score_, l.from, l.to) : l.name; }
+
+double App::restSec() const {
+    double a = 0, b = 0;
+    if (!loop_ || view_.rest <= 0 || !selectionSpan(a, b)) return 0;
+    return seq_.RestSec(a, view_.rest, view_.restBars);
+}
+
+double App::cursorSec(double pos) const {
+    double a = 0, b = 0;
+    // Playing a selection, the player is never before its start: a view's
+    // time is, through a rest and for a moment after coming round.
+    if (player_.Playing() && selectionSpan(a, b)) return std::max(pos, a);
+    return pos;
+}
+
+std::string App::PlayReport() const {
+    char buf[200];
+    double a = 0, b = 0;
+    const bool sel = selectionSpan(a, b);
+    std::snprintf(buf, sizeof buf, "pos %.3f rest %.3f loops %d speed %.2f playing %d looping %d sel %.3f-%.3f kept %d", player_.Position(), player_.Resting(),
+                  player_.Loops(), speed_, player_.Playing() ? 1 : 0, loop_ ? 1 : 0, sel ? a : 0.0, sel ? b : 0.0, int(view_.loops.size()));
+    return buf;
+}
+
 void App::Advance(double dt) {
     if (audio_) return;
     unsigned frames = unsigned(std::min(dt, 0.25) * Player::kRate);
@@ -204,8 +269,14 @@ double App::smoothPosition() {
     double pos = player_.Position(), dt = std::clamp(now_ - shownAt_, 0.0, 0.1);
     shownAt_ = now_;
     if (!player_.Playing() || player_.CountingIn()) return shownPos_ = pos;
+    // In a rest between a loop's rounds the player waits at the loop's
+    // start: the views are short of it by what's left, so the next
+    // round's notes come up through the rest.
+    const double rest = player_.Resting();
+    pos -= rest;
     // What's heard now, not what's just been rendered.
-    pos = std::max(0.0, pos - player_.Latency() * speed_);
+    pos -= player_.Latency() * speed_;
+    if (rest <= 0) pos = std::max(0.0, pos);
     double shown = shownPos_ + dt * speed_, err = pos - shown;
     if (std::fabs(err) > 0.15) shown = pos;
     else shown += err * std::min(1.0, dt * 10);

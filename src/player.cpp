@@ -128,6 +128,7 @@ void Player::Load(Sequence seq) {
     from_ = to_ = 0;
     loops_ = 0;
     countIn_ = 0;
+    rest_ = 0;
     if (synth_) setupChannels();
     seekLocked(0);
 }
@@ -177,6 +178,7 @@ void Player::Seek(double sec) {
     std::lock_guard<std::mutex> lock(mu_);
     seekLocked(sec);
     countIn_ = 0;
+    rest_ = 0;
 }
 
 void Player::Play() {
@@ -185,21 +187,10 @@ void Player::Play() {
     double end = to_ > from_ ? to_ : seq_.length;
     if (pos_ >= end - 1e-6 || pos_ < from_ - 1e-6) seekLocked(from_);
     loops_ = 0;
+    rest_ = 0;
     if (countInOn_) {
         // A bar's beats at the tempo where playing starts.
-        int p = seq_.PlayAt(pos_);
-        countBeats_ = 4;
-        countBeat_ = 0.5;
-        if (p >= 0) {
-            const auto& pl = seq_.plays[size_t(p)];
-            int beats = 0;
-            for (const auto& e : seq_.clicks)
-                if (e.type == Event::On && e.time >= pl.sec - 1e-9 && e.time < pl.endSec - 1e-9) beats++;
-            if (beats > 0) {
-                countBeats_ = beats;
-                countBeat_ = (pl.endSec - pl.sec) / beats;
-            }
-        }
+        seq_.BarBeats(pos_, countBeats_, countBeat_);
         countDone_ = 0;
         countIn_ = countBeats_ * countBeat_;
     }
@@ -210,11 +201,14 @@ void Player::Pause() {
     std::lock_guard<std::mutex> lock(mu_);
     playing_ = false;
     countIn_ = 0;
+    rest_ = 0;
     silence();
 }
 
 void Player::SetRange(double from, double to, bool loop) {
     std::lock_guard<std::mutex> lock(mu_);
+    // A rest before the old range's start isn't one before the new one's.
+    if (std::max(0.0, from) != from_) rest_ = 0;
     from_ = std::max(0.0, from);
     to_ = to;
     loop_ = loop;
@@ -234,6 +228,12 @@ void Player::SetClick(bool on) {
 void Player::SetCountIn(bool on) {
     std::lock_guard<std::mutex> lock(mu_);
     countInOn_ = on;
+}
+
+void Player::SetRest(int count, bool bars) {
+    std::lock_guard<std::mutex> lock(mu_);
+    restCount_ = std::max(0, count);
+    restBars_ = bars;
 }
 
 void Player::SetTranspose(int semitones) {
@@ -331,6 +331,20 @@ void Player::Render(float* out, unsigned frames) {
                     countIn_ = 0;
                     tsf_channel_note_off_all(synth_, kClickChannel);
                 }
+            } else if (rest_ > 0) {
+                // A rest between a loop's rounds: counted like a count-in if
+                // that or the metronome is on, each bar's first beat marked.
+                double elapsed = restBeats_ * restBeat_ - rest_;
+                while (restDone_ < restBeats_ && restDone_ * restBeat_ <= elapsed + step) {
+                    bool first = restDone_ % std::max(1, restBar_) == 0;
+                    if (click_ || countInOn_) tsf_channel_note_on(synth_, kClickChannel, first ? 76 : 77, first ? 1.0f : 0.75f);
+                    restDone_++;
+                }
+                rest_ = rest_ - step;
+                if (rest_ <= 0) {
+                    rest_ = 0;
+                    tsf_channel_note_off_all(synth_, kClickChannel);
+                }
             } else {
                 double pos = pos_;
                 double end = to_ > from_ ? std::min(to_, seq_.length) : seq_.length;
@@ -354,6 +368,13 @@ void Player::Render(float* out, unsigned frames) {
                     if (loop_ && to_ > from_) {
                         seekLocked(from_);
                         pos = from_;
+                        if (restCount_ > 0) {
+                            // Round again after a rest, at the tempo it starts at.
+                            seq_.BarBeats(from_, restBar_, restBeat_);
+                            restBeats_ = restCount_ * (restBars_ ? restBar_ : 1);
+                            restDone_ = 0;
+                            rest_ = restBeats_ * restBeat_;
+                        }
                     } else {
                         playing_ = false;
                         silence();
