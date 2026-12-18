@@ -94,11 +94,14 @@ wembooks: $(WEMBOOKS)
 # The browser build (Emscripten: source emsdk_env.sh first): build/web holds
 # index.html, shredline.js, .wasm and .data (soundfont, fonts, Wwise
 # codebooks, demo song), ready to serve as they are. The fonts come from
-# the system, not the repo.
+# the system, not the repo. WEB_DEMO is the song a first visit opens
+# (any tab; the made-up demo by default), served as WEB_DEMO_AS.
 EMXX ?= em++
 EMCC ?= emcc
 WEB_OUT := build/webobj
 FONTS ?= /usr/share/fonts/truetype/dejavu
+WEB_DEMO ?= build/demo.gp
+WEB_DEMO_AS ?= Shredline Demo.gp
 EMFLAGS := -O2 -fwasm-exceptions -sUSE_SDL=3
 WEB_CXXFLAGS := $(EMFLAGS) -std=c++17 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -MMD -MP \
 	-DIMGUI_USER_CONFIG=\"imconfig_fw.h\" -Isrc -Ithird_party -Ithird_party/imgui -Ithird_party/imgui/backends_linux
@@ -112,10 +115,10 @@ WEB_LDFLAGS := $(EMFLAGS) -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_ME
 	--preload-file $(FONTS)/DejaVuSans-Bold.ttf@/fonts/DejaVuSans-Bold.ttf \
 	--preload-file $(HWFONT)@/fonts/ChakraPetch-Bold.ttf \
 	--preload-file $(WEMBOOKS)@/res/packed_codebooks_aoTuV_603.bin \
-	--preload-file "build/demo.gp@/demo/Shredline Demo.gp"
+	--preload-file "$(WEB_DEMO)@/demo/$(WEB_DEMO_AS)"
 
 web: build/web/index.html
-build/web/index.html: $(call webobj,$(WEB_SRC) $(CORE_C)) web/shell.html build/demo.gp $(HWFONT) $(WEMBOOKS)
+build/web/index.html: $(call webobj,$(WEB_SRC) $(CORE_C)) web/shell.html $(WEB_DEMO) $(HWFONT) $(WEMBOOKS)
 	@mkdir -p build/web
 	$(EMXX) $(call webobj,$(WEB_SRC) $(CORE_C)) $(WEB_LDFLAGS) -o $@
 build/demo.gp: build/demo
