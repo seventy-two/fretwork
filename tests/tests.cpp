@@ -376,6 +376,34 @@ void testTiedVibrato() {
     CHECK(late > 10);
 }
 
+void testSlideIntoTie() {
+    // At 60 bpm, a quarter 12 slid (legato) into an eighth 17 with
+    // vibrato, tied on to a quarter and a half: the 12 isn't let go, nor
+    // picked again, until the tie ends at 4 s, and it wobbles to the end.
+    std::vector<MasterBar> mb{bar(), bar()};
+    mb[0].tempos.push_back({0, 60, {}});
+    Score s = scoreOf(mb);
+    std::vector<Beat> beats{hwBeat(1, 12, 4), hwBeat(1, 17, 8), hwBeat(1, 17, 4), hwBeat(1, 17, 2)};
+    beats[0].notes[0].slideOut = Slide::Legato;
+    beats[1].notes[0].vibrato = true;
+    beats[2].notes[0].tieDestination = beats[3].notes[0].tieDestination = true;
+    s.tracks[0].staves[0].bars[0].voices[0].beats = beats;
+    s.tracks[0].staves[0].bars[1].voices[0].beats = {hwBeat(1, 5, 1)};
+    Finish(s);
+    Sequence q = BuildSequence(s);
+    int ons = 0, late = 0;
+    double off = 0;
+    for (const auto& e : q.events) {
+        if (e.time > 3.9) continue;
+        if (e.type == Event::On) ons++;
+        if (e.type == Event::Off) off = std::max(off, e.time);
+        if (e.type == Event::Wheel && e.time > 2.5 && e.time < 3.9) late++;
+    }
+    CHECK_EQ(ons, 1);
+    CHECK(off == 0 || off > 3.9);
+    CHECK(late > 10);
+}
+
 void testHighway() {
     // A repeated bar at 60 bpm: 5 hammered to 7, the 7 tied over a half.
     auto b = std::vector<MasterBar>{bar()};
@@ -923,6 +951,7 @@ int main() {
     testHighwayRuns();
     testTiedBend();
     testTiedVibrato();
+    testSlideIntoTie();
     testHighwayHand();
     testHighwayLookAhead();
     testPiano();

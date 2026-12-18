@@ -416,7 +416,25 @@ private:
                         // on through the one it slides to.
                         const Beat* nb = beatAt(st, v, q);
                         bool st2 = nb->tupletNumerator != nb->tupletDenominator;
-                        extendTo = std::max(extendTo, sec(std::min(tickOf(q.play, nb->start + nb->ticks, st2), endTick_)));
+                        const double arrive = sec(tickOf(q.play, nb->start, st2));
+                        const double own = sec(std::min(tickOf(q.play, nb->start + nb->ticks, st2), endTick_));
+                        // ...and through whatever's tied to that, with the
+                        // vibrato it has (it's never picked, so this is
+                        // where it's played).
+                        double to = own;
+                        bool vib = target->vibrato;
+                        for (Pos r = q; next(st, v, r);) {
+                            const Beat* tb = beatAt(st, v, r);
+                            const Note* tied = nullptr;
+                            for (const auto& nn : tb->notes)
+                                if (nn.tieDestination && nn.string == target->string) tied = &nn;
+                            if (!tied) break;
+                            bool st3 = tb->tupletNumerator != tb->tupletDenominator;
+                            to = sec(std::min(tickOf(r.play, tb->start + tb->ticks, st3), endTick_));
+                            vib |= tied->vibrato;
+                        }
+                        extendTo = std::max(extendTo, to);
+                        if (vib && to - arrive > 0.15) wobbles.push_back({arrive + (own - arrive) * 0.2, to - 0.02, 0.3});
                         legatoTargets_.insert(target);
                     }
                 }
@@ -427,7 +445,10 @@ private:
             }
             if (n.slideIn == Slide::IntoFromBelow || n.slideIn == Slide::IntoFromAbove)
                 curves.push_back({{tOn, n.slideIn == Slide::IntoFromBelow ? -3.0 : 3.0}, {tOn + std::min(0.08, len * 0.2), 0}});
-            if (len <= 0.15) wobbles.clear();
+            // Too short a note for vibrato (but not one it slides on to).
+            if (len <= 0.15)
+                wobbles.erase(std::remove_if(wobbles.begin(), wobbles.end(), [&](const Wobble& w) { return w.from < tOff; }),
+                              wobbles.end());
             if (!curves.empty() || !wobbles.empty()) {
                 // A curve is 0 before its first point (unless that's at the
                 // start), straight between points, and holds after its last.
