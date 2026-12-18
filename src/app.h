@@ -1,6 +1,9 @@
 // Shredline's window: the toolbar, the score, the mixer and the dialogs.
 // Platform-neutral; main_win.cpp and linux/main_linux.cpp give it a
-// window and a Platform.
+// window and a Platform. The App class is the one class; its code is in
+// app.cpp (starting up, files, the frame) and an app_*.cpp for each part
+// of the window (chrome, score, highway, mixer, dialogs, keys, widgets)
+// and for playing.
 #pragma once
 
 #include <chrono>

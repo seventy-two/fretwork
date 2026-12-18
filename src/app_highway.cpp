@@ -135,7 +135,7 @@ bool App::highwayButtons(ImVec2 at, ImVec2 size, const HighwayButtons& ids) {
     const float k = scale_;
     static const char* names[kHighwayStyles] = {"Lanes##hs", "Fretboard##hs", "Scroll##hs"};
     static const char* tips[kHighwayStyles] = {"A lane per string, as in Guitar Hero (Shift+H)", "Notes at their fret and string, as in Rocksmith (Shift+H)",
-                                  "A tab staff scrolling past a play line, as in a classic rhythm game (Shift+H)"};
+                                               "A tab staff scrolling past a play line, as in a classic rhythm game (Shift+H)"};
     float sw = 0;
     if (ids.styles)
         for (const char* nm : names) sw += ImGui::CalcTextSize(nm, nullptr, true).x + 20 * k;
@@ -193,7 +193,7 @@ bool App::viewSlider(const char* title, const char* id, float* v, float lo, floa
     return changed;
 }
 
-// aheadSlider is the row that sets how far ahead the lanes show.
+// aheadSlider is the row that sets how far ahead a view shows.
 void App::aheadSlider(const char* id) {
     viewSlider("Shows ahead (Ctrl+wheel)", id, &state_.highwayAhead, kAheadMin, kAheadMax);
     ImGui::Text("%.1f s", state_.highwayAhead);
