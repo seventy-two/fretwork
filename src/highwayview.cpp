@@ -383,8 +383,17 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
             }
             if (lastOn[size_t(s)] >= 0) {
                 size_t j = size_t(lastOn[size_t(s)]);
+                // Notes are centred on their time, so two neighbours share
+                // the gap between them: each is kept to it less a space, so
+                // they never touch. A muted pair gets more space, as their
+                // rails would otherwise close it and a muted run read as
+                // one block.
                 float gap = float(items[i].t - items[j].t) * pps;
-                width[j] = std::min(width[j], std::max(6 * k, gap - 3 * k));
+                bool muted = items[j].g->palmMute || items[i].g->palmMute;
+                float sep = muted ? std::max(5 * k, gap * 0.22f) : 3 * k;
+                float cap = std::max(std::min(6 * k, gap * 0.6f), gap - sep);
+                width[j] = std::min(width[j], cap);
+                width[i] = std::min(width[i], cap);
                 nextT[j] = items[i].t;
             }
             lastOn[size_t(s)] = int(i);
