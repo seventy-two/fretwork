@@ -9,6 +9,7 @@
 #include "gp.h"
 #include "highway.h"
 #include "piano.h"
+#include "sing.h"
 #include "layout.h"
 #include "notation.h"
 #include "playorder.h"
@@ -885,6 +886,69 @@ void testColours() {
     SetChosenColours({});
 }
 
+void testSing() {
+    // Which tracks are sung.
+    Track t;
+    t.staves.emplace_back();
+    t.program = 81;  // a synth lead, as vocal tracks often are
+    t.name = "Vocal";
+    CHECK(IsVocal(t));
+    t.name = "Lead Guitar";
+    CHECK(!IsVocal(t));
+    t.name = "Bruce";
+    CHECK(!IsVocal(t));  // no lyrics, no voice
+    t.program = 53;
+    CHECK(IsVocal(t));
+
+    // At 60 bpm, a beat a second: "Hel-lo world" over four beats, the last
+    // a space (the word held on), a beat's rest, then "I Sing on".
+    auto bars = std::vector<MasterBar>{bar(), bar()};
+    bars[0].tempos.push_back({0, 60, {}});
+    Score s = scoreOf(bars);
+    Track& tr = s.tracks[0];
+    tr.name = "Bruce";
+    const char* words[2][4] = {{"Hel-", "lo", "world", " "}, {nullptr, "I", "Sing", "on"}};
+    for (int bi = 0; bi < 2; bi++) {
+        auto& beats = tr.staves[0].bars[size_t(bi)].voices[0].beats;
+        beats.clear();
+        for (int i = 0; i < 4; i++) {
+            Beat bt;
+            bt.duration = 4;
+            if (words[bi][i]) {
+                Note n;
+                n.string = 3;
+                n.fret = i;
+                bt.notes.push_back(n);
+                bt.lyric = words[bi][i];
+            }
+            beats.push_back(bt);
+        }
+    }
+    Finish(s);
+    CHECK(!IsVocal(tr));  // too few lyrics to tell by them alone
+    Sequence q = BuildSequence(s);
+    SingChart c = BuildSingChart(s, q, 0);
+    CHECK_EQ(c.notes.size(), size_t(7));
+    CHECK_EQ(c.syllables.size(), size_t(6));
+    if (c.syllables.size() == 6) {
+        CHECK(c.syllables[0].text == "Hel" && c.syllables[0].joined && !c.syllables[1].joined);
+        // "world" lasts through the note held on a space.
+        CHECK(std::fabs(c.syllables[2].sec - 2) < 1e-6 && std::fabs(c.syllables[2].endSec - 4) < 1e-6);
+        CHECK(c.notes[3].syllable == 2);
+    }
+    // The rest is a breath: two lines; "Sing" so soon after "I" starts none.
+    CHECK_EQ(c.lines.size(), size_t(2));
+    if (c.lines.size() == 2) {
+        CHECK(c.lines[0].first == 0 && c.lines[0].count == 3 && c.lines[1].count == 3);
+        CHECK(std::fabs(c.lines[1].sec - 5) < 1e-6);
+    }
+    CHECK(c.lo < c.hi);
+    // The line shown: the one sung, or the next in a gap, or the last.
+    CHECK_EQ(LineAt(c, 1.0), 0);
+    CHECK_EQ(LineAt(c, 4.5), 1);
+    CHECK_EQ(LineAt(c, 99), 1);
+}
+
 void testPiano() {
     // Key ranges: whole octaves, at least three, on the keyboard.
     int a = 0, b = 0;
@@ -1030,6 +1094,7 @@ int main() {
     testHighwayHand();
     testHighwayLookAhead();
     testPiano();
+    testSing();
     testColours();
     RunEditTests();
     RunWriterTests();

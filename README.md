@@ -7,7 +7,8 @@ An all-in-one music reader for learning songs. It opens Guitar Pro tabs
 and Rocksmith custom songs (`.psarc`), and shows each part the way it's
 easiest to learn from: tab, standard notation or both, for one track or
 several at once; a highway for guitar and bass; notes falling onto a
-keyboard for piano, or onto a kit for drums. It plays along with a
+keyboard for piano, or onto a kit for drums; a vocal part's notes and
+lyrics to sing along with. It plays along with a
 General MIDI soundfont (or a Rocksmith song's own recording) at any
 speed, with loops, in dark, light and OLED themes. Small fixes (a wrong
 fret, a note on the wrong string, a rhythm that doesn't add up) can be
@@ -105,8 +106,15 @@ for next time, with your settings. Saving downloads the `.gp`.
   and cymbals rock as they're struck; open and closed hi-hat, ghost
   notes, accents, flams and rolls each look their own. A left-handed kit
   a split double kick (each foot on its own half) and the kit's width are in View.
-- **Colours**: each highway's View list has a swatch per string, hand or
-  drum, to pick its colour; "Default colours" puts them back.
+- **Sing** (on the highway, for a vocal part: one named for a voice, on a
+  voice instrument, or carrying the lyrics): the notes scroll past a line
+  as bars at their pitch, as in SingStar, with each syllable under its
+  note and the lyrics along the bottom a line at a time, filling in as
+  they're sung, the next line underneath. Tabs that write the words as
+  text over the notes show those lines instead.
+- **Colours**: each highway's View list has presets (Distinct, Fancy and
+  Subtle) and a swatch per string, hand or drum, to pick its colour;
+  "Default colours" puts them back.
 - **Playing**: follows repeats, endings and jumps; per-track volume, pan,
   mute and solo; speed (with an optional ramp that speeds up each time
   round a loop), transposition, metronome and count-in. Drag across the

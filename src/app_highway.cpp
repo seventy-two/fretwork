@@ -11,6 +11,7 @@
 #include "drumview.h"
 #include "highwayview.h"
 #include "pianoview.h"
+#include "singview.h"
 
 namespace fw {
 
@@ -31,7 +32,7 @@ std::vector<int> App::highwayTracks() const {
     std::vector<int> out;
     for (int t = 0; t < int(score_.tracks.size()); t++) {
         const Track& tr = score_.tracks[size_t(t)];
-        if (!tr.staves.empty() && (IsDrums(tr) || !tr.Main().tuning.empty())) out.push_back(t);
+        if (!tr.staves.empty() && (IsDrums(tr) || IsVocal(tr) || !tr.Main().tuning.empty())) out.push_back(t);
     }
     return out;
 }
@@ -253,6 +254,33 @@ void App::pianoView(ImVec2 size, int track) {
     highwayEnd(at, size, track);
 }
 
+// The sing view: a vocal part's notes scrolling past, as SingStar shows
+// them, with the lyrics underneath. It shows more of the song than the
+// other views, for reading ahead.
+void App::singView(ImVec2 size, int track) {
+    if (track != singTrack_ || singStamp_ != seqStamp_) {
+        sing_ = BuildSingChart(score_, seq_, track);
+        singTrack_ = track;
+        singStamp_ = seqStamp_;
+    }
+    double pos = smoothPosition();
+    SingDraw d;
+    d.chart = &sing_;
+    highwayBasics(d, pos);
+    d.ahead = double(state_.highwayAhead) * 2 * speed_;
+    d.names = state_.highwayNotes;
+    d.lyric = scoreBold_;
+    d.number = highwaySmall_ ? highwaySmall_ : scoreBold_;
+    highwayShown(pos, d.ahead);
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    DrawSing(ImGui::GetWindowDrawList(), at, size, d);
+    if (highwayButtons(at, size, {"Notes##sn", "Note names on the notes (N)", "View    ##sv", "How far ahead", "sgview"})) {
+        aheadSlider("##sa");
+        highwayListEnd();
+    }
+    highwayEnd(at, size, track);
+}
+
 void App::drumView(ImVec2 size, int track) {
     if (track != drumTrack_ || drumStamp_ != seqStamp_ || drumLeft_ != state_.drumsLeftHanded) {
         drums_ = BuildDrumChart(score_, seq_, track, state_.drumsLeftHanded);
@@ -306,6 +334,7 @@ void App::highwayView(ImVec2 size) {
     ImGui::PopStyleVar();
     int track = highwayTrack();
     if (track >= 0 && IsDrums(score_.tracks[size_t(track)])) drumView(size, track);
+    else if (track >= 0 && IsVocal(score_.tracks[size_t(track)])) singView(size, track);
     else if (track >= 0 && IsKeyboard(score_.tracks[size_t(track)])) pianoView(size, track);
     else stringsView(size, track);
     ImGui::EndChild();

@@ -21,6 +21,7 @@
 #include "imgui.h"
 #include "highway.h"
 #include "piano.h"
+#include "sing.h"
 #include "layout.h"
 #include "library.h"
 #include "player.h"
@@ -180,6 +181,7 @@ private:
     // pianoView is the highway for a keyboard part: notes falling onto a
     // keyboard, in the highway's child window.
     void pianoView(ImVec2 size, int track);
+    void singView(ImVec2 size, int track);
     // drumView is the highway for a drum track: notes falling onto a kit
     // with the pieces the track plays, in the highway's child window.
     void drumView(ImVec2 size, int track);
@@ -366,6 +368,8 @@ private:
     Highway hw_;
     PianoRoll piano_;
     int pianoTrack_ = -2, pianoStamp_ = -1;
+    SingChart sing_;
+    int singTrack_ = -2, singStamp_ = -1;
     DrumChart drums_;
     int drumTrack_ = -2, drumStamp_ = -1;
     bool drumLeft_ = false;  // which way round drums_ was built
