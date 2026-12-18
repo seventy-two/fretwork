@@ -105,9 +105,16 @@ public:
         }
         return wb_;
     }
+    // FontFile is DejaVu Sans: the copy shipped beside the app, else the
+    // system's, wherever its distribution keeps it.
     std::string FontFile(bool bold) override {
-        const char* f = bold ? "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" : "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
-        return f;
+        const std::string name = bold ? "DejaVuSans-Bold.ttf" : "DejaVuSans.ttf";
+        for (const std::string& dir : {exeDir() + "/fonts/", std::string("/usr/share/fonts/truetype/dejavu/"), std::string("/usr/share/fonts/dejavu-sans-fonts/"),
+                                       std::string("/usr/share/fonts/TTF/"), std::string("/usr/share/fonts/dejavu/")}) {
+            std::error_code ec;
+            if (std::filesystem::exists(dir + name, ec)) return dir + name;
+        }
+        return "/usr/share/fonts/truetype/dejavu/" + name;
     }
     const std::vector<uint8_t>& SoundFont() override {
         if (sf_.empty()) {

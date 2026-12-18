@@ -1,5 +1,6 @@
 #include <winres.h>
 #include "resource.h"
+#include "version.h"
 
 IDI_APP ICON "app.ico"
 // The General MIDI soundfont the player uses (Sonivox, Apache 2.0).
@@ -13,8 +14,8 @@ IDR_HWFONT RCDATA "..\\build\\fonts\\ChakraPetch-Bold.ttf"
 IDR_WEMBOOKS RCDATA "..\\build\\wwise\\packed_codebooks_aoTuV_603.bin"
 
 1 VERSIONINFO
-FILEVERSION 1, 0, 0, 0
-PRODUCTVERSION 1, 0, 0, 0
+FILEVERSION SHREDLINE_VERSION_RC
+PRODUCTVERSION SHREDLINE_VERSION_RC
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -24,8 +25,8 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "Shredline"
             VALUE "ProductName", "Shredline"
-            VALUE "FileVersion", "1.2.0"
-            VALUE "ProductVersion", "1.2.0"
+            VALUE "FileVersion", SHREDLINE_VERSION
+            VALUE "ProductVersion", SHREDLINE_VERSION
         END
     END
     BLOCK "VarFileInfo"
