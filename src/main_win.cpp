@@ -20,6 +20,7 @@
 #include <winhttp.h>
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -479,7 +480,27 @@ void applyDarkFrame() {
     DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &v, sizeof(v));
 }
 
-constexpr UINT_PTR kMoveTimer = 1;  // draws while the window is dragged
+// While the window is dragged or sized: the thread asking for frames.
+constexpr UINT kMoveFrame = WM_APP + 7;
+std::thread moveFrames;
+std::atomic<bool> moving{false}, moveFramePending{false};
+
+void startMoveFrames(HWND h) {
+    if (moving.exchange(true)) return;
+    moveFrames = std::thread([h] {
+        while (moving) {
+            // The next refresh of the desktop; a sleep if that fails.
+            if (FAILED(DwmFlush())) Sleep(8);
+            if (moving && !moveFramePending.exchange(true)) PostMessageW(h, kMoveFrame, 0, 0);
+        }
+    });
+}
+
+void stopMoveFrames() {
+    if (!moving.exchange(false)) return;
+    if (moveFrames.joinable()) moveFrames.join();
+    moveFramePending = false;
+}
 
 void renderFrame() {
     static bool rendering = false;
@@ -569,17 +590,16 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam) {
         }
         return 0;
     // Dragging or sizing the window runs Windows' own loop until it's let
-    // go, which ours waits behind: a timer keeps drawing meanwhile, so
-    // playing goes on moving.
-    case WM_ENTERSIZEMOVE: SetTimer(h, kMoveTimer, USER_TIMER_MINIMUM, nullptr); return 0;
-    case WM_TIMER:
-        if (wParam == kMoveTimer) {
-            renderFrame();
-            return 0;
-        }
-        break;
+    // go, which ours waits behind: meanwhile a thread waits for each
+    // screen refresh and asks for a frame, so playing goes on moving, in
+    // step with the screen.
+    case WM_ENTERSIZEMOVE: startMoveFrames(h); return 0;
+    case kMoveFrame:
+        moveFramePending = false;
+        renderFrame();
+        return 0;
     case WM_EXITSIZEMOVE:
-        KillTimer(h, kMoveTimer);
+        stopMoveFrames();
         platform.savePlace();
         return 0;
     case WM_GETMINMAXINFO: {
