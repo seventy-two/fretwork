@@ -13,6 +13,7 @@
 #include "gpwrite.h"
 #include "highwayview.h"
 #include "pianoview.h"
+#include "drumview.h"
 #include "imgui_internal.h"
 
 // The Bravura music font, from bravura_data.cpp.
@@ -2048,17 +2049,17 @@ void App::setHighway(bool on) {
     }
 }
 
-std::vector<int> App::stringedTracks() const {
+std::vector<int> App::highwayTracks() const {
     std::vector<int> out;
     for (int t = 0; t < int(score_.tracks.size()); t++) {
         const Track& tr = score_.tracks[size_t(t)];
-        if (!tr.Percussion() && !tr.staves.empty() && !tr.Main().tuning.empty()) out.push_back(t);
+        if (!tr.staves.empty() && (IsDrums(tr) || !tr.Main().tuning.empty())) out.push_back(t);
     }
     return out;
 }
 
 int App::highwayTrack() const {
-    auto st = stringedTracks();
+    auto st = highwayTracks();
     if (std::find(st.begin(), st.end(), view_.highwayTrack) != st.end()) return view_.highwayTrack;
     for (const auto& v : view_.tracks)
         if (std::find(st.begin(), st.end(), v.track) != st.end()) return v.track;
@@ -2071,7 +2072,7 @@ int App::highwayTrack() const {
 void App::highwayTrackPicker(ImVec2 at, float right, int track) {
     const Palette& p = PaletteOf(state_.theme);
     const float k = scale_;
-    auto st = stringedTracks();
+    auto st = highwayTracks();
     if (st.empty() || track < 0) return;
     auto nameOf = [&](int t) {
         const Track& tr = score_.tracks[size_t(t)];
@@ -2117,7 +2118,7 @@ void App::highwayTrackPicker(ImVec2 at, float right, int track) {
         std::string row = nameOf(t) + "##hwr" + std::to_string(t);
         if (ImGui::Selectable(row.c_str(), t == track, 0, ImVec2(220 * k, 0))) view_.highwayTrack = t;
         ImGui::SameLine(230 * k);
-        ImGui::TextColored(p.muted, "%s", instrumentName(tr.program));
+        ImGui::TextColored(p.muted, "%s", IsDrums(tr) ? "Drums" : instrumentName(tr.program));
     }
     ImGui::EndPopup();
     ImGui::PopStyleVar();
@@ -2203,6 +2204,88 @@ void App::pianoView(ImVec2 size, int track) {
     highwayTrackPicker(ImVec2(std::round(at.x + 14 * k), std::round(at.y + 10 * k)), at.x + size.x - hwStyleW_ - 28 * k, track);
 }
 
+void App::drumView(ImVec2 size, int track) {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_;
+    if (track != drumTrack_ || drumStamp_ != seqStamp_ || drumLeft_ != state_.drumsLeftHanded) {
+        drums_ = BuildDrumChart(score_, seq_, track, state_.drumsLeftHanded);
+        drumTrack_ = track;
+        drumStamp_ = seqStamp_;
+        drumLeft_ = state_.drumsLeftHanded;
+    }
+    double pos = smoothPosition();
+    DrumDraw d;
+    d.chart = &drums_;
+    d.now = pos;
+    d.ahead = double(state_.highwayAhead) * speed_;
+    double a = 0, b = 0;
+    d.selection = selectionSpan(a, b);
+    d.selA = a;
+    d.selB = b;
+    d.looping = loop_;
+    d.names = state_.highwayNotes;
+    d.label = ui_;
+    d.number = highwaySmall_ ? highwaySmall_ : scoreBold_;
+    d.k = k;
+    d.theme = state_.theme;
+    // For the overview strip: where we are, and the bars coming down.
+    vs_.cursorTick = (player_.Playing() || pos > 0.001) && !seq_.plays.empty() ? seq_.WrittenTick(score_, pos) : -1;
+    if (!seq_.plays.empty()) {
+        hwFirstBar_ = seq_.plays[size_t(std::max(0, seq_.PlayAt(pos)))].bar;
+        hwLastBar_ = seq_.plays[size_t(std::max(0, seq_.PlayAt(std::min(seq_.length, pos + d.ahead))))].bar;
+    }
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    DrawDrums(dl, at, size, d);
+    // Notes and View, top right, as on the highway.
+    {
+        const float notesW = ImGui::CalcTextSize("Notes").x + 20 * k, viewW = ImGui::CalcTextSize("View    ").x + 20 * k, gap = 9 * k;
+        const float w = notesW + gap + viewW, ph = ImGui::GetFontSize() + 14 * k;
+        hwStyleW_ = w;
+        ImVec2 pa(std::round(at.x + size.x - w - 14 * k), std::round(at.y + 10 * k));
+        floatFrame(dl, ImVec2(pa.x - 1, pa.y - 1), ImVec2(pa.x + notesW + 1, pa.y + ph + 1));
+        floatFrame(dl, ImVec2(pa.x + notesW + gap - 1, pa.y - 1), ImVec2(pa.x + w + 1, pa.y + ph + 1));
+        ImGui::SetCursorScreenPos(pa);
+        if (pill("Notes##dn", state_.highwayNotes, "Each piece's name on its notes (N)")) state_.highwayNotes = !state_.highwayNotes;
+        ImGui::SameLine(0, gap);
+        const bool viewOpen = ImGui::IsPopupOpen("drview");
+        if (pill("View    ##dv", viewOpen, "How far ahead, which way round the kit is")) ImGui::OpenPopup("drview");
+        ImVec2 c(std::round(pa.x + w - 13 * k), std::round(pa.y + ph / 2));
+        dl->AddTriangleFilled(ImVec2(c.x - 4 * k, c.y - 2 * k), ImVec2(c.x + 4 * k, c.y - 2 * k), ImVec2(c.x, c.y + 3 * k), U32(viewOpen ? p.accent : p.muted));
+        ImGui::SetNextWindowPos(ImVec2(pa.x + w + 1, pa.y + ph + 5 * k), ImGuiCond_Appearing, ImVec2(1, 0));
+        popupFade("drview");
+        if (!ImGui::BeginPopup("drview")) {
+            popupClosed("drview");
+        } else {
+            popupBegun("drview");
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * k, 8 * k));
+            ImGui::TextDisabled("Shows ahead (Ctrl+wheel)");
+            slider("##da", &state_.highwayAhead, 0.8f, 6.0f, 220 * k, U32(p.accent));
+            ImGui::SameLine(0, 10 * k);
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("%.1f s", state_.highwayAhead);
+            check("Left-handed kit", &state_.drumsLeftHanded);
+            ImGui::PopStyleVar();
+            ImGui::EndPopup();
+            ImGui::PopStyleVar();
+        }
+    }
+    // The wheel moves through the song a beat at a time; Ctrl+wheel shows
+    // more or less of what's coming.
+    ImGuiIO& io = ImGui::GetIO();
+    if (ImGui::IsWindowHovered() && io.MouseWheel != 0) {
+        if (io.KeyCtrl) {
+            float f = io.MouseWheel > 0 ? 1.1f : 1 / 1.1f;
+            state_.highwayAhead = std::clamp(state_.highwayAhead / f, 0.8f, 6.0f);
+        } else {
+            double beat = std::max(0.05, seq_.BeatSecAt(score_, player_.Position()));
+            player_.Seek(std::clamp(player_.Position() - double(io.MouseWheel) * beat, 0.0, seq_.length));
+        }
+    }
+    chromeShadow(dl, at, size);
+    highwayTrackPicker(ImVec2(std::round(at.x + 14 * k), std::round(at.y + 10 * k)), at.x + size.x - hwStyleW_ - 28 * k, track);
+}
+
 void App::highwayView(ImVec2 size) {
     const Palette& p = PaletteOf(state_.theme);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, U32(p.paper));
@@ -2210,8 +2293,9 @@ void App::highwayView(ImVec2 size) {
     ImGui::BeginChild("highway", size, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoMove);
     ImGui::PopStyleVar();
     int track = highwayTrack();
-    if (track >= 0 && IsKeyboard(score_.tracks[size_t(track)])) {
-        pianoView(size, track);
+    if (track >= 0 && (IsDrums(score_.tracks[size_t(track)]) || IsKeyboard(score_.tracks[size_t(track)]))) {
+        if (IsDrums(score_.tracks[size_t(track)])) drumView(size, track);
+        else pianoView(size, track);
         ImGui::EndChild();
         ImGui::PopStyleColor();
         return;
@@ -3556,7 +3640,7 @@ void App::keys() {
         int n = int(score_.tracks.size());
         if (view_.highway) {
             // On the highway: the next track it can show.
-            auto st = stringedTracks();
+            auto st = highwayTracks();
             auto it = std::find(st.begin(), st.end(), highwayTrack());
             if (it != st.end() && st.size() > 1) {
                 int i = int(it - st.begin()), m = int(st.size());

@@ -10,12 +10,12 @@ CFLAGS ?= -O2
 LDLIBS := -lpthread -ldl -lm
 
 CORE := src/model.cpp src/gp.cpp src/gp345.cpp src/gpif.cpp src/gpwrite.cpp src/drumkit_data.cpp src/notation.cpp \
-	src/playorder.cpp src/sequence.cpp src/player.cpp src/backing.cpp src/edit.cpp src/layout.cpp src/highway.cpp src/piano.cpp src/psarc.cpp src/rocksmith.cpp src/wem.cpp src/midi.cpp src/fingering.cpp
+	src/playorder.cpp src/sequence.cpp src/player.cpp src/backing.cpp src/edit.cpp src/layout.cpp src/highway.cpp src/piano.cpp src/drums.cpp src/psarc.cpp src/rocksmith.cpp src/wem.cpp src/midi.cpp src/fingering.cpp
 CORE_C := third_party/miniz/miniz.c src/miniaudio.c src/stb_vorbis.c
 CORE_X := third_party/pugixml/pugixml.cpp
 IMGUI := third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp \
 	third_party/imgui/imgui_widgets.cpp
-APP := src/app.cpp src/scoreview.cpp src/highwayview.cpp src/pianoview.cpp src/theme.cpp src/library.cpp src/state.cpp src/bravura_data.cpp linux/main_linux.cpp \
+APP := src/app.cpp src/scoreview.cpp src/highwayview.cpp src/pianoview.cpp src/drumview.cpp src/theme.cpp src/library.cpp src/state.cpp src/bravura_data.cpp linux/main_linux.cpp \
 	third_party/imgui/backends_linux/imgui_impl_sdl3.cpp third_party/imgui/backends_linux/imgui_impl_opengl3.cpp
 
 obj = $(patsubst %.c,$(OUT)/%.o,$(patsubst %.cpp,$(OUT)/%.o,$(1)))
@@ -26,7 +26,7 @@ all: build/shredline build/tests tools build/fonts/ChakraPetch-Bold.ttf build/ww
 build/shredline: $(CORE_O) $(call obj,$(IMGUI) $(APP))
 	$(CXX) $(LDFLAGS) -o $@ $^ $(shell pkg-config --libs sdl3) $(LDLIBS)
 
-build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp tests/rocksmith_tests.cpp tests/wem_tests.cpp tests/midi_tests.cpp src/scoreview.cpp $(IMGUI))
+build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp tests/rocksmith_tests.cpp tests/wem_tests.cpp tests/midi_tests.cpp tests/drum_tests.cpp src/scoreview.cpp $(IMGUI))
 	$(CXX) -o $@ $^ $(LDLIBS)
 
 test: build/tests
@@ -98,7 +98,7 @@ FONTS ?= /usr/share/fonts/truetype/dejavu
 EMFLAGS := -O2 -fwasm-exceptions -sUSE_SDL=3
 WEB_CXXFLAGS := $(EMFLAGS) -std=c++17 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -MMD -MP \
 	-DIMGUI_USER_CONFIG=\"imconfig_fw.h\" -Isrc -Ithird_party -Ithird_party/imgui -Ithird_party/imgui/backends_linux
-WEB_SRC := $(CORE) $(CORE_X) $(IMGUI) src/app.cpp src/scoreview.cpp src/highwayview.cpp src/pianoview.cpp src/theme.cpp src/library.cpp \
+WEB_SRC := $(CORE) $(CORE_X) $(IMGUI) src/app.cpp src/scoreview.cpp src/highwayview.cpp src/pianoview.cpp src/drumview.cpp src/theme.cpp src/library.cpp \
 	src/state.cpp src/bravura_data.cpp web/main_web.cpp \
 	third_party/imgui/backends_linux/imgui_impl_sdl3.cpp third_party/imgui/backends_linux/imgui_impl_opengl3.cpp
 webobj = $(patsubst %.c,$(WEB_OUT)/%.o,$(patsubst %.cpp,$(WEB_OUT)/%.o,$(1)))

@@ -92,6 +92,13 @@ for next time, with your settings. Saving downloads the `.gp`.
   fall onto a keyboard, as in Synthesia, each in its key's column and as
   long as it's held; the right hand green, the left blue; keys light as
   they sound.
+- **Drums** (on the highway, for a drum part): the kit seen from the
+  drummer's seat, only the pieces the part plays (from a three-piece to
+  a double-kick kit with every tom and cymbal), each with a lane above it
+  for its notes to fall down; the kick as a bar right across. Drums dip
+  and cymbals rock as they're struck; open and closed hi-hat, ghost
+  notes, accents, flams and rolls each look their own. A left-handed kit
+  is in View.
 - **Playing**: follows repeats, endings and jumps; per-track volume, pan,
   mute and solo; speed (with an optional ramp that speeds up each time
   round a loop), transposition, metronome and count-in. Drag across the

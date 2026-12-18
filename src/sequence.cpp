@@ -6,10 +6,8 @@
 #include <set>
 
 namespace fw {
-namespace {
 
-// GP5's drum numbers that aren't General MIDI notes, as alphaTab maps them.
-int drumKey(int n) {
+int DrumKey(int n) {
     static const std::map<int, int> m = {{27, 42}, {28, 60}, {29, 59}, {30, 49}, {31, 40}, {32, 31}, {33, 37}, {34, 38},
                                          {91, 38}, {92, 46}, {93, 51}, {94, 51}, {95, 55}, {96, 52}, {97, 49}, {98, 57},
                                          {99, 56}, {100, 56}, {101, 56}, {102, 56}, {103, 56}, {104, 60}, {105, 60},
@@ -20,12 +18,7 @@ int drumKey(int n) {
     return it == m.end() ? n : it->second;
 }
 
-constexpr double kPi = 3.14159265358979323846;
-constexpr int kGraceTicks = 60;  // a 64th
-
-// swing moves a tick within a bar for its triplet feel: pairs of eighths
-// (or sixteenths) played long-short.
-int swing(TripletFeel feel, int t) {
+int SwingTick(TripletFeel feel, int t) {
     int unit;      // the pair's length
     double first;  // the first note's share of it
     switch (feel) {
@@ -41,6 +34,10 @@ int swing(TripletFeel feel, int t) {
     double mapped = r < half ? r * first / 0.5 : unit * first + (r - half) * (1 - first) / 0.5;
     return base + int(std::lround(mapped));
 }
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
 
 // Where a beat is in the playing: which play, which beat of the voice.
 struct Pos {
@@ -174,7 +171,7 @@ private:
     int tickOf(int play, int rel, bool straight) const {
         const auto& p = q_.plays[size_t(play)];
         const auto& mb = s_.masterBars[size_t(p.bar)];
-        return p.tick + (straight ? rel : swing(mb.tripletFeel, rel));
+        return p.tick + (straight ? rel : SwingTick(mb.tripletFeel, rel));
     }
 
     void wheel(int channel, double t, double semitones) {
@@ -276,7 +273,7 @@ private:
                         for (const auto& n : gb.notes) {
                             if (!drums && (n.string < 1 || n.dead)) continue;
                             centre(chan(ch, n), sec(at));
-                            int key = st.percussion ? drumKey(n.fret) : PitchOf(st, n);
+                            int key = st.percussion ? DrumKey(n.fret) : PitchOf(st, n);
                             note(chan(ch, n), key, Velocity(n) * 0.8f, sec(at), sec(at + kGraceTicks - 2));
                         }
                     }
@@ -347,7 +344,7 @@ private:
         if (n.letRing) dur = std::max(dur, std::min(dur * 3, barEnd + kTicksPerQuarter * 2 - onTick));
         int offTick = std::min(onTick + dur, endTick_);
         const double tOn = sec(onTick), tOff = sec(offTick);
-        const int key = st.percussion ? drumKey(n.fret) : PitchOf(st, n);
+        const int key = st.percussion ? DrumKey(n.fret) : PitchOf(st, n);
         if (!st.percussion) centre(c, tOn);
         double extendTo = tOff;  // a legato slide carries the note on
         // Bends, whammy, slides and vibrato move this channel's pitch wheel:
