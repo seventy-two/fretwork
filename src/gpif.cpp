@@ -224,6 +224,9 @@ public:
             if (ref < 1 || ref > 5) ref = 2;
             tempos_[bar].push_back({toFloat(text(a.child("Position"))), v * refs[ref], text(a.child("Text")),
                                     std::strcmp(text(a.child("Linear")), "true") == 0});
+            // Played, not written: as Shredline saves the tempo changes
+            // that follow a recording or a performance.
+            tempos_[bar].back().hidden = std::strcmp(text(a.child("Visible")), "false") == 0;
         }
 
         for (auto t : root.child("Tracks").children("Track")) parseTrack(t);
