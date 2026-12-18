@@ -111,6 +111,16 @@ for next time, with your settings. Saving downloads the `.gp`.
   mute and solo; speed (with an optional ramp that speeds up each time
   round a loop), transposition, metronome and count-in. Drag across the
   score to select beats or bars and loop them.
+- **Loops**, in any view, from the strip under the toolbar (the whole
+  song, bar by bar): Shift+drag across bars to loop them, double-click a
+  section to loop it, drag a loop's end to make it longer or shorter. A
+  song keeps as many loops as you like, each by name ("Solo", "Bridge
+  riff"; to start with, the section it covers): the arrow beside the loop
+  button, or a right click on the strip, lists them to pick, name and
+  drop, and 1 to 9 go straight to one. The same list sets a rest between
+  rounds, in beats or bars, to reset your hands: the next round's notes
+  come up through it, and the count-in or the metronome counts it if
+  either is on.
 - **Fixes**: press E to edit. Arrows move the caret, digits set frets,
   **Alt+Up/Down moves a note to the next string at the same pitch**, and
   there are keys for durations, dots, triplets, inserting and deleting
@@ -121,7 +131,7 @@ for next time, with your settings. Saving downloads the `.gp`.
   or `.gp3` is saved next to it as `<name>.gp` and the original is left
   alone. For `.gp` and `.gpx` files only the edited notes are rewritten,
   so everything else in the file is kept as it was.
-- Remembers each file's tracks, view, mixer, loop and speed, and the
+- Remembers each file's tracks, view, mixer, loops and speed, and the
   window's place, in `state.json`: in `%APPDATA%\shredline` on Windows,
   `~/.config/shredline` on Linux, and the browser's own storage on the
   web.
@@ -135,7 +145,13 @@ F1 in the app shows them all.
 | Space | play / pause |
 | Home | back to the start (of the selection) |
 | Drag, Shift+click | select beats and bars to loop |
-| Ctrl+L | loop on / off |
+| Ctrl+L, F9 | loop on / off |
+| Shift+drag on the strip | loop those bars |
+| Double-click on the strip | loop that section |
+| Drag a loop's end on the strip | make it longer or shorter |
+| Right-click on the strip | the loops kept, and a rest between rounds |
+| 1-9 | go to a kept loop |
+| Esc | drop the selection |
 | M, C | metronome, count-in |
 | V | pages / one long line |
 | H, Shift+H | highway; its style (lanes / fretboard / scroll) |
