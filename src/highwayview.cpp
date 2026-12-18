@@ -4,6 +4,7 @@
 #include <cmath>
 #include <vector>
 
+#include "colours.h"
 #include "fx.h"
 
 namespace fw {
@@ -236,6 +237,7 @@ void tapRim(ImDrawList* dl, const Quad& q, ImVec4 fill, bool light, float alpha,
 }  // namespace
 
 ImVec4 LaneColour(int string, int strings, Theme theme) {
+    if (int c = Chosen().strings[StringSlot(string, strings)]; c >= 0) return ColourOf(c);
     static const unsigned six[6] = {0xF05A5E, 0xF2C94C, 0x4C9BF2, 0xF2994A, 0x5CCB7A, 0xB58CF8};
     static const unsigned low[2] = {0x45C8C8, 0xF27EC0};
     int i = string - 1 - std::max(0, strings - 6);

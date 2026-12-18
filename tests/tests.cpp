@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 
+#include "colours.h"
 #include "gp.h"
 #include "highway.h"
 #include "piano.h"
@@ -672,6 +673,24 @@ void testEightString() {
 void RunRocksmithTests();
 void RunMidiTests();
 
+// Colours picked in the View lists: strings by their place, so the
+// same colour lands on the same place whatever the instrument, and only
+// readable settings count.
+void testColours() {
+    CHECK(StringSlot(1, 6) == 2 && StringSlot(6, 6) == 7);
+    CHECK(StringSlot(1, 7) == 1 && StringSlot(2, 7) == 2);
+    CHECK(StringSlot(1, 8) == 0 && StringSlot(8, 8) == 7);
+    CHECK(StringSlot(1, 4) == 2 && StringSlot(4, 4) == 5);
+    CHECK(StringSlot(1, 9) == 0);  // a ninth string shares the eighth's
+    CHECK(HexOf(ImVec4(1, 0.5f, 0, 1)) == "#FF8000");
+    SetChosenColours({{"string2", "#FF8000"}, {"hand1", "#00ff00"}, {"drum.snare", "#123456"}, {"drum.nope", "#FFFFFF"}, {"hand0", "red"}, {"string3", "#12345G"}});
+    CHECK(Chosen().strings[2] == 0xFF8000 && Chosen().strings[3] == -1);
+    CHECK(Chosen().hands[1] == 0x00FF00 && Chosen().hands[0] == -1);
+    CHECK(Chosen().drums[size_t(Piece::Snare)] == 0x123456 && Chosen().drums[size_t(Piece::Kick)] == -1);
+    SetChosenColours({});
+    CHECK(Chosen().strings[2] == -1);
+}
+
 void testPiano() {
     // Key ranges: whole octaves, at least three, on the keyboard.
     int a = 0, b = 0;
@@ -811,6 +830,7 @@ int main() {
     testHighwayHand();
     testHighwayLookAhead();
     testPiano();
+    testColours();
     RunEditTests();
     RunWriterTests();
     RunRocksmithTests();

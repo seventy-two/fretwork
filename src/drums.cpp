@@ -280,7 +280,7 @@ float PieceHalfWidth(Piece p) {
     }
 }
 
-DrumLayout LayOutDrums(const DrumKit& kit, float w, float h, float k) {
+DrumLayout LayOutDrums(const DrumKit& kit, float w, float h, float k, float spread) {
     DrumLayout l;
     l.lanes = kit.columns;
     const bool kick = kit.Find(Piece::Kick) >= 0;
@@ -295,7 +295,7 @@ DrumLayout LayOutDrums(const DrumKit& kit, float w, float h, float k) {
     const float uMax = std::max(1.0f, kitMax / kKitHeight);
     // Many pieces stand a lane and a half or more from the kick and clear
     // it as they are; two or three would crowd it, so their lanes are wider.
-    const float widest = uMax * std::clamp(7.2f / span, 1.45f, kick ? 3.2f : 2.2f);
+    const float widest = uMax * std::clamp(7.2f / span, 1.45f, kick ? 3.2f : 2.2f) * std::clamp(spread, 0.5f, 2.0f);
     l.cap = kick ? std::clamp(uMax * 0.38f, 20 * k, 30 * k) : 0;
     l.lane = std::max(8.0f, std::min((w - 2 * margin - 2 * l.cap) / span, widest));
     l.unit = std::min(uMax, l.lane / 1.3f);

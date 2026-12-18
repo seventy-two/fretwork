@@ -231,6 +231,8 @@ private:
     float keycaps(ImDrawList* dl, ImVec2 at, const char* keys, bool measure = false);
     // check is a tick box with its label.
     bool check(const char* label, bool* v);
+    void colourPick(const std::string& key, ImVec4 now, const char* name);
+    void colourGrid(const std::vector<std::pair<std::string, std::pair<ImVec4, std::string>>>& items, int perRow);
     // slider is the mixer's: a slim track filled up to a grab.
     // With `from`, it's filled out from that value (a pan's centre, no
     // transposing) rather than up from its low end, and has a notch there.

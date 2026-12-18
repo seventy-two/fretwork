@@ -278,6 +278,19 @@ void testLayout() {
         CHECK(narrow.unit <= narrow.lane / 1.3f + 0.01f);
         CHECK(narrow.left >= 0 && narrow.right <= 800);
     }
+    // Kit width: wider and narrower than it fits, still centred, still
+    // in the panel, and no wider than the panel lets it be.
+    {
+        const DrumKit kit = MakeKit({36, 38, 42, 49, 51, 48, 45});
+        const DrumLayout one = LayOutDrums(kit, 1600, 745, 1), wide = LayOutDrums(kit, 1600, 745, 1, 1.5f), thin = LayOutDrums(kit, 1600, 745, 1, 0.6f);
+        CHECK(wide.lane > one.lane && thin.lane < one.lane);
+        for (const DrumLayout* l : {&one, &wide, &thin}) {
+            CHECK(l->left >= 0 && l->right <= 1600);
+            CHECK(std::fabs((l->left + l->right) / 2 - 800) <= 1);
+        }
+        const DrumLayout cramped = LayOutDrums(kit, 700, 745, 1), crampedWide = LayOutDrums(kit, 700, 745, 1, 1.6f);
+        CHECK(crampedWide.right <= 700 && crampedWide.lane <= cramped.lane * 1.6f);
+    }
 }
 
 void testDoubleKick() {

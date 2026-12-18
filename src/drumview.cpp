@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "colours.h"
 #include "fx.h"
 #include "highway.h"
 
@@ -412,6 +413,7 @@ void target(ImDrawList* dl, ImVec2 c, float w, float h, ImVec4 col, ImVec4 groun
 }  // namespace
 
 ImVec4 PieceColour(Piece p, Theme theme) {
+    if (int chosen = Chosen().drums[size_t(p)]; chosen >= 0) return ColourOf(chosen);
     ImVec4 c;
     switch (p) {
     case Piece::Kick: return PaletteOf(theme).accent;
@@ -453,7 +455,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
     }
 
     // Where everything goes: LayOutDrums has the reasons.
-    const DrumLayout lay = LayOutDrums(kit, size.x, size.y, k);
+    const DrumLayout lay = LayOutDrums(kit, size.x, size.y, k, d.spread);
     const int lanes = kit.columns;
     const float p = lay.lane, u = lay.unit, cap = lay.cap;
     const float x0 = pos.x + lay.x0, x1 = pos.x + lay.x1, gx0 = x0 - cap, gx1 = x1 + cap;  // the lanes, and the ground with its two columns

@@ -147,7 +147,8 @@ struct DrumLayout {
 // scale k: lanes as wide as there's room for but no wider than keeps the
 // kit under them looking like one (a few pieces get more room each, to
 // stand clear of the kick), the kit up to three eighths of the height,
-// and the whole centred.
-DrumLayout LayOutDrums(const DrumKit& kit, float w, float h, float k);
+// and the whole centred. Spread makes the lanes, and the kit under them,
+// wider (above 1) or narrower than that, as far as the panel allows.
+DrumLayout LayOutDrums(const DrumKit& kit, float w, float h, float k, float spread = 1);
 
 }  // namespace fw

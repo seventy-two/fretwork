@@ -47,6 +47,10 @@ State LoadState(const std::string& path) {
     s.highwayNotes = j.value("highwayNotes", false);
     s.drumsLeftHanded = j.value("drumsLeftHanded", false);
     s.drumsSplitKick = j.value("drumsSplitKick", false);
+    s.drumsWidth = std::clamp(j.value("drumsWidth", 1.0f), 0.6f, 1.6f);
+    if (j.contains("colours") && j["colours"].is_object())
+        for (const auto& [key, v] : j["colours"].items())
+            if (v.is_string()) s.colours[key] = v.get<std::string>();
     s.pianoInverse = j.value("pianoInverse", false);
     s.masterVolume = std::clamp(j.value("masterVolume", 0.9f), 0.0f, 1.0f);
     if (j.contains("recent") && j["recent"].is_array())
@@ -121,6 +125,8 @@ void SaveState(const State& s, const std::string& path) {
     j["highwayNotes"] = s.highwayNotes;
     j["drumsLeftHanded"] = s.drumsLeftHanded;
     j["drumsSplitKick"] = s.drumsSplitKick;
+    j["drumsWidth"] = s.drumsWidth;
+    j["colours"] = s.colours;
     j["pianoInverse"] = s.pianoInverse;
     j["masterVolume"] = s.masterVolume;
     j["recent"] = s.recent;

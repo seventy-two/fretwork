@@ -14,6 +14,7 @@
 #include "highwayview.h"
 #include "pianoview.h"
 #include "drumview.h"
+#include "colours.h"
 #include "imgui_internal.h"
 
 // The Bravura music font, from bravura_data.cpp.
@@ -1004,6 +1005,58 @@ bool App::slider(const char* id, float* v, float lo, float hi, float width, ImU3
     if (state_.theme == Theme::Light) dl->AddRect(ga, gb, fx::Blend(U32(p.staff), U32(p.accent), held ? 1.0f : lit * 0.6f), 0, 0, 1);
     else if (held) dl->AddRect(ga, gb, U32(p.accent), 0, 0, 1);
     return changed;
+}
+
+// colourPick is a swatch of a colour the highway views draw in, with its
+// name beside it; clicked, it opens a picker, and the colour picked there
+// is kept in the settings under key, until "Default" takes it back.
+void App::colourPick(const std::string& key, ImVec4 now, const char* name) {
+    const Palette& p = PaletteOf(state_.theme);
+    const float k = scale_, box = std::round(18 * k);
+    ImGui::PushID(key.c_str());
+    ImGui::BeginGroup();
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    const float h = std::max(box, ImGui::GetFrameHeight());
+    if (ImGui::InvisibleButton("##sw", ImVec2(box + 7 * k + ImGui::CalcTextSize(name).x, h))) ImGui::OpenPopup("pick");
+    const bool hot = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 a(std::round(at.x), std::round(at.y + (h - box) / 2)), b(a.x + box, a.y + box);
+    fx::VGradient(dl, a, b, fx::Blend(U32(now), IM_COL32(255, 255, 255, 255), 0.2f), U32(now));
+    dl->AddRect(a, b, hot ? U32(p.text) : U32(p.staff), 3 * k, 0, 1);
+    if (state_.colours.count(key)) dl->AddCircleFilled(ImVec2(b.x - 1, a.y + 1), 2.5f * k, U32(p.accent));  // picked, not the default
+    ImVec2 ts = ImGui::CalcTextSize(name);
+    dl->AddText(ImVec2(b.x + 7 * k, std::round(at.y + (h - ts.y) / 2)), hot ? U32(p.text) : fx::Blend(U32(p.text), U32(p.muted), 0.35f), name);
+    ImGui::EndGroup();
+    if (ImGui::BeginPopup("pick")) {
+        float c[3] = {now.x, now.y, now.z};
+        ImGui::SetNextItemWidth(190 * k);
+        if (ImGui::ColorPicker3("##p", c, ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_DisplayHex))
+            state_.colours[key] = HexOf(ImVec4(c[0], c[1], c[2], 1));
+        ImGui::BeginDisabled(!state_.colours.count(key));
+        if (ImGui::Button("Default")) state_.colours.erase(key);
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Done")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+}
+
+// colourGrid lays colourPicks out in rows: each item is its key, and its
+// colour now with its name; then "Default colours" if any is picked.
+void App::colourGrid(const std::vector<std::pair<std::string, std::pair<ImVec4, std::string>>>& items, int perRow) {
+    const float k = scale_;
+    float colW = 0;
+    for (const auto& it : items) colW = std::max(colW, 18 * k + 7 * k + ImGui::CalcTextSize(it.second.second.c_str()).x + 14 * k);
+    const float x0 = ImGui::GetCursorPosX();
+    bool any = false;
+    for (size_t i = 0; i < items.size(); i++) {
+        if (i % size_t(perRow)) ImGui::SameLine(x0 + colW * float(i % size_t(perRow)));
+        colourPick(items[i].first, items[i].second.first, items[i].second.second.c_str());
+        any = any || state_.colours.count(items[i].first);
+    }
+    if (any && pill("Default colours##dc", false, "Back to the colours they came in"))
+        for (const auto& it : items) state_.colours.erase(it.first);
 }
 
 bool App::check(const char* label, bool* v) {
@@ -2185,6 +2238,8 @@ void App::pianoView(ImVec2 size, int track) {
             ImGui::AlignTextToFramePadding();
             ImGui::Text("%.1f s", state_.highwayAhead);
             check("Inverse key colours (dark keyboard)", &state_.pianoInverse);
+            ImGui::TextDisabled("Colours");
+            colourGrid({{HandKey(0), {HandColour(0, state_.theme), "Right hand"}}, {HandKey(1), {HandColour(1, state_.theme), "Left hand"}}}, 2);
             ImGui::PopStyleVar();
             ImGui::EndPopup();
             ImGui::PopStyleVar();
@@ -2228,6 +2283,7 @@ void App::drumView(ImVec2 size, int track) {
     d.looping = loop_;
     d.names = state_.highwayNotes;
     d.splitKick = state_.drumsSplitKick;
+    d.spread = state_.drumsWidth;
     d.label = ui_;
     d.number = highwaySmall_ ? highwaySmall_ : scoreBold_;
     d.k = k;
@@ -2268,9 +2324,26 @@ void App::drumView(ImVec2 size, int track) {
             ImGui::SameLine(0, 10 * k);
             ImGui::AlignTextToFramePadding();
             ImGui::Text("%.1f s", state_.highwayAhead);
+            ImGui::TextDisabled("Kit width");
+            slider("##dw", &state_.drumsWidth, 0.6f, 1.6f, 220 * k, U32(p.accent));
+            ImGui::SameLine(0, 10 * k);
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("%d%%", int(std::lround(state_.drumsWidth * 100)));
             check("Left-handed kit", &state_.drumsLeftHanded);
             check("Split double kick", &state_.drumsSplitKick);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("With two pedals, each foot's kicks on its own half of the lanes.");
+            ImGui::TextDisabled("Colours");
+            {
+                // The kit's pieces, as they stand left to right, the kick last.
+                std::vector<const KitPiece*> order;
+                for (const auto& kp : drums_.kit.pieces) order.push_back(&kp);
+                std::stable_sort(order.begin(), order.end(), [](const KitPiece* a, const KitPiece* b) {
+                    return (a->piece == Piece::Kick) != (b->piece == Piece::Kick) ? b->piece == Piece::Kick : a->x < b->x;
+                });
+                std::vector<std::pair<std::string, std::pair<ImVec4, std::string>>> items;
+                for (const KitPiece* kp : order) items.push_back({DrumColourKey(kp->piece), {PieceColour(kp->piece, state_.theme), kp->label}});
+                colourGrid(items, 4);
+            }
             ImGui::PopStyleVar();
             ImGui::EndPopup();
             ImGui::PopStyleVar();
@@ -2293,6 +2366,7 @@ void App::drumView(ImVec2 size, int track) {
 }
 
 void App::highwayView(ImVec2 size) {
+    SetChosenColours(state_.colours);  // the colours picked in the View lists
     const Palette& p = PaletteOf(state_.theme);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, U32(p.paper));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -2446,6 +2520,17 @@ void App::highwayView(ImVec2 size) {
             const char* flipText = state_.highwayStyle == 0 ? "Lowest string on the right" : state_.highwayStyle == 1 ? "Lowest string at the bottom (as tab)"
                                                                                                                  : "Lowest string at the top";
             check(flipText, &state_.highwayFlip);
+            ImGui::TextDisabled("Colours");
+            {
+                // The strings, highest first as in tab, named by their tuning.
+                std::vector<std::pair<std::string, std::pair<ImVec4, std::string>>> items;
+                const int n = hw_.strings;
+                for (int s = n; s >= 1; s--) {
+                    std::string name = size_t(s - 1) < hw_.tuning.size() ? NoteName(hw_.tuning[size_t(s - 1)], true) : std::to_string(s);
+                    items.push_back({StringKey(StringSlot(s, n)), {LaneColour(s, n, state_.theme), name}});
+                }
+                colourGrid(items, n > 6 ? 4 : 3);
+            }
             if (partner >= 0) {
                 const Track& pt = score_.tracks[size_t(partner)];
                 std::string lbl = "Join with \"" + (pt.name.empty() ? "Track " + std::to_string(partner + 1) : pt.name) + "\" as one " +

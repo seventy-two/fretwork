@@ -4,6 +4,7 @@
 #include <cmath>
 #include <vector>
 
+#include "colours.h"
 #include "fx.h"
 #include "highway.h"
 
@@ -102,6 +103,7 @@ struct KeyLit {
 }  // namespace
 
 ImVec4 HandColour(int hand, Theme theme) {
+    if (int c = Chosen().hands[hand & 1]; c >= 0) return ColourOf(c);
     if (theme == Theme::Light) return hand == 0 ? hexc(0x2FA35A) : hexc(0x2F78D6);
     return hand == 0 ? hexc(0x4FD27D) : hexc(0x4A9BF0);
 }
