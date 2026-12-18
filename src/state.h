@@ -33,7 +33,12 @@ struct FileState {
     long long used = 0;  // when it was last open, for trimming
 };
 
+// kStateVersion is the settings' version, written with them, to tell a
+// later version what it is reading: 1 is 1.2's.
+constexpr int kStateVersion = 1;
+
 struct State {
+    int version = kStateVersion;  // as read: 0 for settings from before versions
     Theme theme = Theme::Dark;
     float zoom = 1;
     bool metronome = false, countIn = false;

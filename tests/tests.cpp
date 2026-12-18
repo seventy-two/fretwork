@@ -257,6 +257,7 @@ void RunEditTests();
 void RunWriterTests();
 void RunWemTests();
 void RunDrumTests();
+void RunStateTests();
 
 void testCursorPath() {
     // The cursor runs on from a bar's last note to the next bar's first note,
@@ -837,6 +838,7 @@ int main() {
     RunWemTests();
     RunMidiTests();
     RunDrumTests();
+    RunStateTests();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

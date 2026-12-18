@@ -26,7 +26,7 @@ all: build/shredline build/tests tools build/fonts/ChakraPetch-Bold.ttf build/ww
 build/shredline: $(CORE_O) $(call obj,$(IMGUI) $(APP))
 	$(CXX) $(LDFLAGS) -o $@ $^ $(shell pkg-config --libs sdl3) $(LDLIBS)
 
-build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp tests/rocksmith_tests.cpp tests/wem_tests.cpp tests/midi_tests.cpp tests/drum_tests.cpp src/scoreview.cpp $(IMGUI))
+build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp tests/rocksmith_tests.cpp tests/wem_tests.cpp tests/midi_tests.cpp tests/drum_tests.cpp tests/state_tests.cpp src/scoreview.cpp src/state.cpp src/theme.cpp $(IMGUI))
 	$(CXX) -o $@ $^ $(LDLIBS)
 
 test: build/tests

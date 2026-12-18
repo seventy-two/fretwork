@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <cstdlib>
 #include <fstream>
+#include <type_traits>
 
 #include "nlohmann/json.hpp"
 
@@ -28,41 +30,81 @@ void State::Touch(const std::string& path) {
     }
 }
 
+namespace {
+
+// val is j's key as a T, or def if it's missing or isn't a T: settings
+// edited by hand, or written by another version, never stop the app.
+template <class T>
+T val(const json& j, const char* key, T def) {
+    auto it = j.find(key);
+    if (it == j.end() || it->is_null()) return def;
+    if constexpr (std::is_same_v<T, bool>) {
+        if (!it->is_boolean()) return def;
+    } else if constexpr (std::is_arithmetic_v<T>) {
+        if (!it->is_number()) return def;
+    } else if constexpr (std::is_same_v<T, std::string>) {
+        if (!it->is_string()) return def;
+    }
+    try {
+        return it->get<T>();
+    } catch (const std::exception&) {
+        return def;
+    }
+}
+
+State readState(const json& j);
+
+}  // namespace
+
 State LoadState(const std::string& path) {
     State s;
     std::ifstream in(fs::u8path(path));
     if (!in) return s;
     json j = json::parse(in, nullptr, false);
     if (j.is_discarded() || !j.is_object()) return s;
-    s.theme = ThemeFromName(j.value("theme", "dark").c_str());
-    s.zoom = std::clamp(j.value("zoom", 1.0f), 0.5f, 2.5f);
-    s.metronome = j.value("metronome", false);
-    s.countIn = j.value("countIn", false);
-    s.mixerOpen = j.value("mixerOpen", false);
-    s.highwayStyle = std::clamp(j.value("highwayStyle", j.value("fretboard", false) ? 1 : 0), 0, 2);
-    s.highwayAhead = std::clamp(j.value("highwayAhead", 2.0f), 0.8f, 6.0f);
-    s.scrollSpeed = std::clamp(j.value("scrollSpeed", 1.0f), 0.4f, 3.0f);
-    s.highwayDepth = std::clamp(j.value("highwayDepth", 4.0f), 1.5f, 10.0f);
-    s.highwayFlip = j.value("highwayFlip", false);
-    s.highwayNotes = j.value("highwayNotes", false);
-    s.drumsLeftHanded = j.value("drumsLeftHanded", false);
-    s.drumsSplitKick = j.value("drumsSplitKick", false);
-    s.drumsWidth = std::clamp(j.value("drumsWidth", 1.0f), 0.6f, 1.6f);
+    try {
+        return readState(j);
+    } catch (const std::exception&) {
+        return s;  // something val can't guard against: start afresh rather than not at all
+    }
+}
+
+namespace {
+
+// readState reads settings written by any version: a key that's missing,
+// or holds the wrong kind of value, keeps its default.
+State readState(const json& j) {
+    State s;
+    s.version = val(j, "version", 0);  // 0: written before settings had a version
+    s.theme = ThemeFromName(val(j, "theme", std::string("dark")).c_str());
+    s.zoom = std::clamp(val(j, "zoom", 1.0f), 0.5f, 2.5f);
+    s.metronome = val(j, "metronome", false);
+    s.countIn = val(j, "countIn", false);
+    s.mixerOpen = val(j, "mixerOpen", false);
+    s.highwayStyle = std::clamp(val(j, "highwayStyle", val(j, "fretboard", false) ? 1 : 0), 0, 2);
+    s.highwayAhead = std::clamp(val(j, "highwayAhead", 2.0f), 0.8f, 6.0f);
+    s.scrollSpeed = std::clamp(val(j, "scrollSpeed", 1.0f), 0.4f, 3.0f);
+    s.highwayDepth = std::clamp(val(j, "highwayDepth", 4.0f), 1.5f, 10.0f);
+    s.highwayFlip = val(j, "highwayFlip", false);
+    s.highwayNotes = val(j, "highwayNotes", false);
+    s.drumsLeftHanded = val(j, "drumsLeftHanded", false);
+    s.drumsSplitKick = val(j, "drumsSplitKick", false);
+    s.drumsWidth = std::clamp(val(j, "drumsWidth", 1.0f), 0.6f, 1.6f);
     if (j.contains("colours") && j["colours"].is_object())
         for (const auto& [key, v] : j["colours"].items())
             if (v.is_string()) s.colours[key] = v.get<std::string>();
-    s.pianoInverse = j.value("pianoInverse", false);
-    s.masterVolume = std::clamp(j.value("masterVolume", 0.9f), 0.0f, 1.0f);
+    s.pianoInverse = val(j, "pianoInverse", false);
+    s.masterVolume = std::clamp(val(j, "masterVolume", 0.9f), 0.0f, 1.0f);
     if (j.contains("recent") && j["recent"].is_array())
         for (const auto& r : j["recent"])
             if (r.is_string()) s.recent.push_back(r.get<std::string>());
     if (j.contains("window") && j["window"].is_object()) {
         const auto& w = j["window"];
-        s.windowX = w.value("x", -1);
-        s.windowY = w.value("y", -1);
-        s.windowW = std::max(640, w.value("w", 1400));
-        s.windowH = std::max(420, w.value("h", 900));
-        s.maximised = w.value("maximised", false);
+        s.windowX = val(w, "x", -1);
+        s.windowY = val(w, "y", -1);
+        s.windowW = std::max(640, val(w, "w", 1400));
+        s.windowH = std::max(420, val(w, "h", 900));
+        s.maximised = val(w, "maximised", false);
     }
     if (j.contains("files") && j["files"].is_object()) {
         for (const auto& [path, f] : j["files"].items()) {
@@ -72,46 +114,49 @@ State LoadState(const std::string& path) {
                 for (const auto& t : f["tracks"]) {
                     if (!t.is_object()) continue;
                     ViewTrack v;
-                    v.track = t.value("t", 0);
-                    v.standard = t.value("std", true);
-                    v.tab = t.value("tab", true);
+                    v.track = val(t, "t", 0);
+                    v.standard = val(t, "std", true);
+                    v.tab = val(t, "tab", true);
                     fs_.tracks.push_back(v);
                 }
-            fs_.horizontal = f.value("horizontal", false);
-            fs_.highway = f.value("highway", false);
-            fs_.highwayPair = std::clamp(f.value("highwayPair", 0), 0, 2);
-            fs_.highwayTrack = std::max(-1, f.value("highwayTrack", -1));
+            fs_.horizontal = val(f, "horizontal", false);
+            fs_.highway = val(f, "highway", false);
+            fs_.highwayPair = std::clamp(val(f, "highwayPair", 0), 0, 2);
+            fs_.highwayTrack = std::max(-1, val(f, "highwayTrack", -1));
             if (f.contains("mix") && f["mix"].is_object())
                 for (const auto& [k, m] : f["mix"].items()) {
                     if (!m.is_object()) continue;
                     Mix mix;
-                    mix.volume = m.value("v", 1.0f);
-                    mix.pan = m.value("p", -1.0f);
-                    mix.mute = m.value("m", false);
-                    mix.solo = m.value("s", false);
+                    mix.volume = val(m, "v", 1.0f);
+                    mix.pan = val(m, "p", -1.0f);
+                    mix.mute = val(m, "m", false);
+                    mix.solo = val(m, "s", false);
                     fs_.mix[std::atoi(k.c_str())] = mix;
                 }
-            fs_.speed = std::clamp(f.value("speed", 1.0), 0.1, 2.0);
-            fs_.hasLoop = f.value("hasLoop", false);
-            fs_.loopFrom = f.value("loopFrom", 0);
-            fs_.loopTo = f.value("loopTo", 0);
-            fs_.looping = f.value("looping", false);
-            fs_.transpose = std::clamp(f.value("transpose", 0), -12, 12);
-            fs_.ramp = f.value("ramp", false);
-            fs_.rampStart = std::clamp(f.value("rampStart", 0.6), 0.25, 1.5);
-            fs_.rampStep = std::clamp(f.value("rampStep", 0.05), 0.01, 0.2);
-            fs_.rampTarget = std::clamp(f.value("rampTarget", 1.0), 0.25, 1.5);
-            fs_.scroll = f.value("scroll", 0.0f);
-            fs_.savedAs = f.value("savedAs", std::string());
-            fs_.used = f.value("used", 0LL);
+            fs_.speed = std::clamp(val(f, "speed", 1.0), 0.25, 1.5)  /* as the speed control allows */;
+            fs_.hasLoop = val(f, "hasLoop", false);
+            fs_.loopFrom = val(f, "loopFrom", 0);
+            fs_.loopTo = val(f, "loopTo", 0);
+            fs_.looping = val(f, "looping", false);
+            fs_.transpose = std::clamp(val(f, "transpose", 0), -12, 12);
+            fs_.ramp = val(f, "ramp", false);
+            fs_.rampStart = std::clamp(val(f, "rampStart", 0.6), 0.25, 1.5);
+            fs_.rampStep = std::clamp(val(f, "rampStep", 0.05), 0.01, 0.2);
+            fs_.rampTarget = std::clamp(val(f, "rampTarget", 1.0), 0.25, 1.5);
+            fs_.scroll = val(f, "scroll", 0.0f);
+            fs_.savedAs = val(f, "savedAs", std::string());
+            fs_.used = val(f, "used", 0LL);
             s.files[path] = fs_;
         }
     }
     return s;
 }
 
+}  // namespace
+
 void SaveState(const State& s, const std::string& path) {
     json j;
+    j["version"] = kStateVersion;
     j["theme"] = ThemeName(s.theme);
     j["zoom"] = s.zoom;
     j["metronome"] = s.metronome;
