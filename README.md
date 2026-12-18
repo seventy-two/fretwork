@@ -111,6 +111,19 @@ for next time, with your settings. Saving downloads the `.gp`.
   mute and solo; speed (with an optional ramp that speeds up each time
   round a loop), transposition, metronome and count-in. Drag across the
   score to select beats or bars and loop them.
+- **Sound delay**: Bluetooth headphones and some speakers play a moment
+  late, and the notes would reach the line before you hear them. Settings
+  (Ctrl+,) has a delay to hold the drawing back by (or bring it forward),
+  and a test to set it by ear: a click plays, and you tap along to it, or
+  move the slider until a bouncing ball lands as each click sounds.
+- **Full screen**: F11, or the button beside the window's own; Esc or F11
+  leaves it. In the browser too.
+- **Library**: Ctrl+O searches your tabs by artist and song as you type.
+  To begin with it looks in `Documents\guitar` and `Downloads` on Windows,
+  and in `~/Documents/guitar` and `~/Downloads` on Linux (or the folders
+  in `SHREDLINE_LIBRARY`, separated by colons), a few folders deep;
+  Settings adds and removes folders. Browse opens a file from anywhere,
+  as does dropping one on the window.
 - **Fixes**: press E to edit. Arrows move the caret, digits set frets,
   **Alt+Up/Down moves a note to the next string at the same pitch**, and
   there are keys for durations, dots, triplets, inserting and deleting
@@ -144,6 +157,8 @@ F1 in the app shows them all.
 | Alt+Left / Right | move the loop back / on by its length |
 | Ctrl+wheel, Ctrl+= / - | zoom |
 | Ctrl+T | theme: dark, OLED, light |
+| F11 | full screen (Esc leaves it) |
+| Ctrl+, | settings: sound delay, library folders |
 | E | edit on / off |
 | Alt+Up / Down | (editing) move the note a string up / down, same pitch |
 | 0-9, Del | (editing) fret, delete the note |
