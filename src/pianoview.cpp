@@ -73,8 +73,8 @@ void noteBar(ImDrawList* dl, ImVec2 a, ImVec2 b, const BarLook& l, float k) {
     // Its rim: a line of light on dark grounds, a firmer edge on a pale one.
     const ImVec4 rim = l.light ? mixc(fill, kBlackC, 0.22f) : mixc(fill, kWhiteC, 0.45f);
     dl->AddRect(ImVec2(a.x + 0.5f, a.y + 0.5f), ImVec2(b.x - 0.5f, b.y - 0.5f), U32(rim, l.light ? 0.7f : 0.6f), rad, 0, 1);
-    // A bright lip along the leading edge.
-    if (h >= 9 * k && w >= 7 * k)
+    // A bright lip along the leading edge, on all but the shortest.
+    if (h >= 16 * k && w >= 7 * k)
         dl->AddRectFilled(ImVec2(a.x + rad, b.y - 3.5f * k), ImVec2(b.x - rad, b.y - 2 * k), U32(mixc(fill, kWhiteC, 0.75f), 0.85f), 0.75f * k);
 }
 
