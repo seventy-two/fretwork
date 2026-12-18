@@ -398,50 +398,90 @@ private:
             }
             if (!bends.empty()) curves.push_back(bends);
             if (!whammies.empty()) curves.push_back(whammies);
-            if (bends.empty() && whammies.empty() && (n.slideOut == Slide::Shift || n.slideOut == Slide::Legato)) {
-                // Glide to the next note on this string.
-                Pos q = p;
-                const Note* target = nullptr;
-                while (!target && next(st, v, q)) {
-                    const Beat* nb = beatAt(st, v, q);
+            // Slides off the end. Of a tie chain it's the last note that
+            // carries the slide, over its own span (Guitar Pro puts it
+            // there); one on the first note only is over the whole.
+            const Note* slider = &n;
+            double s0 = tOn, s1 = tOff;
+            if (spans.size() > 1 && spans.back().note->slideOut != Slide::None) {
+                slider = spans.back().note;
+                s0 = sec(spans.back().from), s1 = sec(std::min(spans.back().to, offTick));
+            }
+            auto glides = [](Slide sl) { return sl == Slide::Shift || sl == Slide::Legato; };
+            auto slidesOff = [](Slide sl) {
+                return sl == Slide::OutDown || sl == Slide::OutUp || sl == Slide::PickDown || sl == Slide::PickUp;
+            };
+            auto slideOff = [&](Slide sl, double a, double b) {
+                double d = sl == Slide::OutUp || sl == Slide::PickUp ? 5 : -5;
+                curves.push_back({{a + (b - a) * 0.6, 0}, {a + (b - a) * 0.98, d}});
+            };
+            // nextOn is the next note played on this string after `from`.
+            auto nextOn = [&](Pos from, Pos& at) -> const Note* {
+                for (Pos r = from; next(st, v, r);) {
+                    const Beat* nb = beatAt(st, v, r);
                     for (const auto& nn : nb->notes)
-                        if (nn.string == n.string) target = &nn;
+                        if (nn.string == n.string) {
+                            at = r;
+                            return &nn;
+                        }
                     if (!nb->notes.empty()) break;
                 }
-                if (target) {
-                    double d = PitchOf(st, *target) - key;
-                    curves.push_back({{tOn + len * 0.6, 0}, {tOn + len * 0.98, d}});
-                    if (n.slideOut == Slide::Legato && std::fabs(d) <= kWheelRange && !target->tieDestination) {
-                        // A legato slide isn't picked again: this note sounds
-                        // on through the one it slides to.
-                        const Beat* nb = beatAt(st, v, q);
-                        bool st2 = nb->tupletNumerator != nb->tupletDenominator;
-                        const double arrive = sec(tickOf(q.play, nb->start, st2));
-                        const double own = sec(std::min(tickOf(q.play, nb->start + nb->ticks, st2), endTick_));
-                        // ...and through whatever's tied to that, with the
-                        // vibrato it has (it's never picked, so this is
-                        // where it's played).
-                        double to = own;
-                        bool vib = target->vibrato;
-                        for (Pos r = q; next(st, v, r);) {
-                            const Beat* tb = beatAt(st, v, r);
-                            const Note* tied = nullptr;
-                            for (const auto& nn : tb->notes)
-                                if (nn.tieDestination && nn.string == target->string) tied = &nn;
-                            if (!tied) break;
-                            bool st3 = tb->tupletNumerator != tb->tupletDenominator;
-                            to = sec(std::min(tickOf(r.play, tb->start + tb->ticks, st3), endTick_));
-                            vib |= tied->vibrato;
-                        }
-                        extendTo = std::max(extendTo, to);
-                        if (vib && to - arrive > 0.15) wobbles.push_back({arrive + (own - arrive) * 0.2, to - 0.02, 0.3});
-                        legatoTargets_.insert(target);
+                return nullptr;
+            };
+            if (bends.empty() && whammies.empty() && glides(slider->slideOut)) {
+                // Glide to the next note on this string. A legato slide
+                // isn't picked again: this note sounds on through the one
+                // it slides to, what's tied to that, and on through the
+                // slides from there (1 slid to 2, tied, slid to 9, to 7).
+                Pos at = p;
+                Slide how = slider->slideOut;
+                double g0 = s0, g1 = s1, from = 0;  // from: semitones glided so far
+                for (int hop = 0; hop < 32; hop++) {
+                    Pos q;
+                    const Note* target = nextOn(at, q);
+                    if (!target) break;
+                    const double d = PitchOf(st, *target) - key;
+                    curves.push_back({{g0 + (g1 - g0) * 0.6, 0}, {g0 + (g1 - g0) * 0.98, d - from}});
+                    if (how != Slide::Legato || std::fabs(d) > kWheelRange || target->tieDestination) break;
+                    from = d;
+                    const Beat* nb = beatAt(st, v, q);
+                    bool st2 = nb->tupletNumerator != nb->tupletDenominator;
+                    const double arrive = sec(tickOf(q.play, nb->start, st2));
+                    const double own = sec(std::min(tickOf(q.play, nb->start + nb->ticks, st2), endTick_));
+                    // ...and through whatever's tied to it, with the vibrato
+                    // it has (it's never picked, so this is where it's played).
+                    double lastFrom = arrive, to = own;
+                    const Note* last = target;
+                    Pos lp = q;
+                    bool vib = target->vibrato;
+                    for (Pos r = q; next(st, v, r);) {
+                        const Beat* tb = beatAt(st, v, r);
+                        const Note* tied = nullptr;
+                        for (const auto& nn : tb->notes)
+                            if (nn.tieDestination && nn.string == target->string) tied = &nn;
+                        if (!tied) break;
+                        bool st3 = tb->tupletNumerator != tb->tupletDenominator;
+                        lastFrom = sec(tickOf(r.play, tb->start, st3));
+                        to = sec(std::min(tickOf(r.play, tb->start + tb->ticks, st3), endTick_));
+                        last = tied, lp = r;
+                        vib |= tied->vibrato;
                     }
+                    extendTo = std::max(extendTo, to);
+                    if (vib && to - arrive > 0.15) wobbles.push_back({arrive + (own - arrive) * 0.2, to - 0.02, 0.3});
+                    legatoTargets_.insert(target);
+                    // Does it slide on?
+                    const Note* next = last->slideOut != Slide::None ? last : target;
+                    g0 = next == last ? lastFrom : arrive, g1 = to;
+                    if (glides(next->slideOut)) {
+                        how = next->slideOut;
+                        at = lp;
+                        continue;
+                    }
+                    if (slidesOff(next->slideOut)) slideOff(next->slideOut, g0, g1);
+                    break;
                 }
-            } else if (n.slideOut == Slide::OutDown || n.slideOut == Slide::OutUp || n.slideOut == Slide::PickDown ||
-                       n.slideOut == Slide::PickUp) {
-                double d = n.slideOut == Slide::OutUp || n.slideOut == Slide::PickUp ? 5 : -5;
-                curves.push_back({{tOn + len * 0.6, 0}, {tOn + len * 0.98, d}});
+            } else if (slidesOff(slider->slideOut)) {
+                slideOff(slider->slideOut, s0, s1);
             }
             if (n.slideIn == Slide::IntoFromBelow || n.slideIn == Slide::IntoFromAbove)
                 curves.push_back({{tOn, n.slideIn == Slide::IntoFromBelow ? -3.0 : 3.0}, {tOn + std::min(0.08, len * 0.2), 0}});

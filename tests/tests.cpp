@@ -404,6 +404,36 @@ void testSlideIntoTie() {
     CHECK(late > 10);
 }
 
+void testSlideChain() {
+    // At 60 bpm: 1 slid (legato) to 2, tied, slid to 9, slid to 7, then
+    // a 5 a bar on; and a 7 tied on whose tied note slides off down.
+    // Only the 1 and the 5 are picked; the wheel ends up on the 7.
+    std::vector<MasterBar> mb{bar(), bar(), bar()};
+    mb[0].tempos.push_back({0, 60, {}});
+    Score s = scoreOf(mb);
+    std::vector<Beat> one{hwBeat(1, 1, 8), hwBeat(1, 2, 8), hwBeat(1, 2, 4), hwBeat(1, 9, 4), hwBeat(1, 7, 4)};
+    one[0].notes[0].slideOut = one[2].notes[0].slideOut = one[3].notes[0].slideOut = Slide::Legato;
+    one[2].notes[0].tieDestination = true;
+    std::vector<Beat> two{hwBeat(1, 5, 2), hwBeat(1, 5, 2)};
+    two[1].notes[0].tieDestination = true;
+    two[1].notes[0].slideOut = Slide::OutDown;
+    s.tracks[0].staves[0].bars[0].voices[0].beats = one;
+    s.tracks[0].staves[0].bars[1].voices[0].beats = two;
+    s.tracks[0].staves[0].bars[2].voices[0].beats = {hwBeat(1, 3, 1)};
+    Finish(s);
+    Sequence q = BuildSequence(s);
+    int ons = 0;
+    double last = 0, lowest = 0;
+    for (const auto& e : q.events) {
+        if (e.type == Event::On && e.time < 7.9) ons++;
+        if (e.type == Event::Wheel && e.time < 3.99) last = (e.wheel - 8192) * double(kWheelRange) / 8192;
+        if (e.type == Event::Wheel && e.time > 6 && e.time < 8) lowest = std::min(lowest, (e.wheel - 8192) * double(kWheelRange) / 8192);
+    }
+    CHECK_EQ(ons, 2);
+    CHECK(std::fabs(last - 6) < 0.1);
+    CHECK(lowest < -4);
+}
+
 void testHighway() {
     // A repeated bar at 60 bpm: 5 hammered to 7, the 7 tied over a half.
     auto b = std::vector<MasterBar>{bar()};
@@ -952,6 +982,7 @@ int main() {
     testTiedBend();
     testTiedVibrato();
     testSlideIntoTie();
+    testSlideChain();
     testHighwayHand();
     testHighwayLookAhead();
     testPiano();
