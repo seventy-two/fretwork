@@ -221,6 +221,18 @@ void gemBody(ImDrawList* dl, const Quad& q, const GemLook& l, float k) {
     if (l.h > 12 * k) fillQ(dl, partQ(q, 0, 0.92f, 1, 1), U32(mix(deep, kBlack, 0.25f), l.alpha));
 }
 
+// tapRim marks a tapped note (the picking hand's): a fine ring just inside
+// its edge, a pale tint of its own colour (a deeper one on white), so it
+// reads as a note set apart without a frame round it.
+void tapRim(ImDrawList* dl, const Quad& q, ImVec4 fill, bool light, float alpha, float k, float sc) {
+    const float in = 0.11f;  // inset, as a part of its height
+    float h = std::fabs(q.p[3].y - q.p[0].y), w = std::fabs(q.p[1].x - q.p[0].x);
+    float u = std::min(0.3f, in * h / std::max(1.0f, w));
+    Quad r = partQ(q, u, in, 1 - u, 1 - in);
+    ImVec4 c = mix(fill, light ? ImVec4(0, 0, 0, 1) : ImVec4(1, 1, 1, 1), light ? 0.35f : 0.65f);
+    lineQ(dl, r, U32(c, 0.9f * alpha), std::max(1.0f, 1.6f * k * sc));
+}
+
 }  // namespace
 
 ImVec4 LaneColour(int string, int strings, Theme theme) {
@@ -555,7 +567,7 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         look.mute = g.palmMute;
         if (lit) look.pop = flashOf(-it.t) * (g.palmMute ? kMuteLight : 1.0f);
         gemBody(dl, rectQ(a, b), look, k);
-        if (!open && g.tap) dl->AddRect(ImVec2(a.x - 2 * k, a.y - 2 * k), ImVec2(b.x + 2 * k, b.y + 2 * k), U32(pal.ink, alpha), 0, 0, 2 * k);
+        if (!open && g.tap) tapRim(dl, rectQ(a, b), fill, light, alpha, k, 1);
         // Palm muted: a jaw over and under it, where its string's rails run.
         if (g.palmMute && !g.grace)
             for (float side : {-1.0f, 1.0f}) dl->AddRectFilled(ImVec2(a.x, y + side * railAt - railW), ImVec2(b.x, y + side * railAt + railW), U32(mix(c, kWhite, 0.5f * look.pop), alpha));
@@ -1020,8 +1032,8 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         look.mute = g.palmMute;
         look.pop = pop;
         gemBody(dl, rectQ(a, b), look, k);
-        // Tapped notes are ringed: they're the other hand's.
-        if (!open && g.tap && gh > 6 * k) dl->AddRect(a, b, U32(pal.ink, alpha), 0, 0, std::max(1.5f, 2.5f * k * sc));
+        // Tapped notes are ringed inside: they're the other hand's.
+        if (!open && g.tap && gh > 6 * k) tapRim(dl, rectQ(a, b), fill, light, alpha, k, std::min(1.0f, sc));
         // Palm muted: a jaw either side of it, where its lane's rails run.
         float jaw = 0;
         if (g.palmMute && !g.grace) {
@@ -1694,8 +1706,8 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
         if (!open) {
             // A rim, so gems one behind another keep their edges.
             if (gh > 8 * k) lineQ(dl, body, U32(mix(fill, light ? black : white, light ? 0.25f : 0.3f), alpha), std::max(1.0f, 1.2f * k * std::min(1.0f, sc)));
-            // Tapped notes are ringed: they're the other hand's.
-            if (g.tap && gh > 6 * k) lineQ(dl, shape(2 * k), U32(pal.ink, alpha), std::max(1.5f, 2.5f * k * sc));
+            // Tapped notes are ringed inside: they're the other hand's.
+            if (g.tap && gh > 6 * k) tapRim(dl, body, fill, light, alpha, k, std::min(1.0f, sc));
         }
         // Palm muted: a jaw either side of it, where its rails run.
         float jaw = 0;
