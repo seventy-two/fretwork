@@ -86,6 +86,19 @@ Sequence BuildSequence(const Score& score, const std::vector<BarPlay>* order = n
 // included.
 int PitchOf(const Staff& staff, const Note& note);
 
+// DrumKey is the General MIDI drum a percussion note plays: Guitar Pro 5's
+// numbers for other ways of striking a drum, as alphaTab maps them, and
+// General MIDI's own left as they are.
+int DrumKey(int n);
+
+// A grace note's length, in ticks (a 64th): it's played that long before
+// the beat it leads to, or on it, pushing the beat along.
+constexpr int kGraceTicks = 60;
+
+// SwingTick moves a tick within a bar for its triplet feel: pairs of
+// eighths (or sixteenths) played long-short.
+int SwingTick(TripletFeel feel, int tick);
+
 // Velocity is how hard a note's played, 0–1, from its dynamic and accents.
 float Velocity(const Note& n);
 

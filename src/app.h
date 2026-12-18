@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "drums.h"
 #include "edit.h"
 #include "imgui.h"
 #include "highway.h"
@@ -126,15 +127,19 @@ private:
     double smoothPosition();
     void scoreView(ImVec2 size);
     // highwayView draws the highway (H) in place of the score, for the
-    // first stringed track shown.
+    // first track shown that it can show.
     void highwayView(ImVec2 size);
     // pianoView is the highway for a keyboard part: notes falling onto a
     // keyboard, in the highway's child window.
     void pianoView(ImVec2 size, int track);
-    // stringedTracks are the tracks the highway can show (not drums).
-    std::vector<int> stringedTracks() const;
+    // drumView is the highway for a drum track: notes falling onto a kit
+    // with the pieces the track plays, in the highway's child window.
+    void drumView(ImVec2 size, int track);
+    // highwayTracks are the tracks the highway can show: stringed ones,
+    // keyboards and drums.
+    std::vector<int> highwayTracks() const;
     // highwayTrack is the one it shows: the one picked on it, else the
-    // first stringed track shown in the score; -1 if none.
+    // first of those shown in the score; -1 if none.
     int highwayTrack() const;
     void highwayTrackPicker(ImVec2 at, float right, int track);
     void setHighway(bool on);
@@ -260,6 +265,9 @@ private:
     Highway hw_;
     PianoRoll piano_;
     int pianoTrack_ = -2, pianoStamp_ = -1;
+    DrumChart drums_;
+    int drumTrack_ = -2, drumStamp_ = -1;
+    bool drumLeft_ = false;  // which way round drums_ was built
     int hwTrack_ = -2, hwStamp_ = -1;
     float hwStyleW_ = 0;  // the highway's style buttons' width, top right
     float hwLo_ = 0, hwHi_ = 7;  // the fretboard highway's frets, easing to…

@@ -18,7 +18,7 @@ struct FileState {
     bool horizontal = false;
     bool highway = false;  // the highway in place of the score
     int highwayPair = 0;   // joining a split eight-string's two tracks: 0 if they're named so, 1 yes, 2 no
-    int highwayTrack = -1; // the track on the highway; -1 for the first stringed track shown
+    int highwayTrack = -1; // the track on the highway; -1 for the first one shown that it can show
     std::map<int, Mix> mix;  // by track
     double speed = 1;
     bool hasLoop = false;
@@ -44,6 +44,7 @@ struct State {
     float highwayAhead = 2, scrollSpeed = 1, highwayDepth = 4;
     bool highwayFlip = false;
     bool highwayNotes = false;  // note names on the highway in place of frets
+    bool drumsLeftHanded = false;  // the drum view's kit the other way round
     int highwayStyle = 0;  // the highway's style: 0 a lane per string (Guitar Hero), 1 the frets (Rocksmith), 2 a scrolling staff
     float masterVolume = 0.9f;
     std::vector<std::string> recent;  // newest first

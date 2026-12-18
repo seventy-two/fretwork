@@ -1,0 +1,35 @@
+// The drum view: a drum track's notes falling in a lane for each piece of
+// the kit, onto a line across the top of the kit itself, drawn as the
+// drummer sees it from the seat. Every lane ends at the one line so that
+// notes struck together come down side by side; the piece under a lane
+// answers when its note lands. The kick has no lane: its notes are bars
+// right across, as rhythm games have them.
+#pragma once
+
+#include "drums.h"
+#include "imgui.h"
+#include "theme.h"
+
+namespace fw {
+
+struct DrumDraw {
+    const DrumChart* chart = nullptr;
+    double now = 0;      // song seconds at the line
+    double ahead = 2.4;  // song seconds from the line up to the top
+    bool selection = false, looping = false;  // as HighwayDraw
+    double selA = 0, selB = 0;
+    bool names = false;  // each piece's name on its notes
+    ImFont* label = nullptr;
+    ImFont* number = nullptr;  // for the pieces' names
+    float k = 1;
+    Theme theme = Theme::Dark;
+};
+
+void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d);
+
+// PieceColour is the colour a piece's notes are drawn in: the snare red,
+// cymbals from yellow to orange, toms from green down to blue, the kick
+// the theme's accent.
+ImVec4 PieceColour(Piece p, Theme theme);
+
+}  // namespace fw
