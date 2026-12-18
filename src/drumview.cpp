@@ -78,8 +78,9 @@ struct KitPaint {
 
     // side fills the side of an upright cylinder seen from above its top,
     // from the level `top` down to the front of its bottom rim at
-    // `bottom`, lit from the upper left so it reads as round.
-    void side(float cx, float top, float bottom, float rx, float ry, ImVec4 lo, ImVec4 hi) const {
+    // `bottom`, lit from the upper left so it reads as round. With
+    // `band`, its top edge is rounded as the bottom is: a hoop's side.
+    void side(float cx, float top, float bottom, float rx, float ry, ImVec4 lo, ImVec4 hi, bool band = false) const {
         constexpr int kN = 28;
         const ImVec2 uv = dl->_Data->TexUvWhitePixel;
         dl->PrimReserve(kN * 6, (kN + 1) * 2);
@@ -91,7 +92,7 @@ struct KitPaint {
             float s = std::exp(-(t + 0.5f) * (t + 0.5f) / 0.02f) * 0.22f;
             ImU32 col = U32(mixc(mixc(lo, hi, b), kWhiteC, s));
             float x = cx + t * rx;
-            dl->PrimWriteVtx(ImVec2(x, top), uv, col);
+            dl->PrimWriteVtx(ImVec2(x, band ? top + e : top), uv, col);
             dl->PrimWriteVtx(ImVec2(x, bottom + e), uv, col);
         }
         for (int i = 0; i < kN; i++) {
@@ -152,8 +153,10 @@ struct KitPaint {
                 float x = c.x + t * rx, e = ry * std::sqrt(1 - t * t);
                 dl->AddRectFilled(ImVec2(x - 1.3f * k, c.y + e + shell * 0.34f), ImVec2(x + 1.3f * k, c.y + e + shell * 0.68f), U32(chromeHi, 0.62f), 1 * k);
             }
-        frontArc(ImVec2(c.x, c.y + shell), rx, ry, U32(chromeLo), std::max(1.5f, 2.2f * k));
-        frontArc(ImVec2(c.x, c.y + shell - 1 * k), rx, ry, U32(chromeHi, 0.55f), 1);
+        // The bottom hoop, a little proud of the shell.
+        const float hb = std::max(2.5f, 3.2f * k);
+        side(c.x, c.y + shell - hb, c.y + shell, rx + 1 * k, ry + 0.5f * k, mixc(chromeLo, kBlackC, 0.25f), chromeHi, true);
+        frontArc(ImVec2(c.x, c.y + shell), rx + 1 * k, ry + 0.5f * k, U32(mixc(chromeLo, kBlackC, 0.3f), 0.9f), 1);
         // The top hoop: its side, then its top edge.
         const float hoop = std::max(2.0f * k, rx * 0.075f);
         dl->AddEllipseFilled(ImVec2(c.x, c.y + hoop * 0.9f), ImVec2(rx, ry), U32(chromeLo));
@@ -427,7 +430,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
     std::vector<Seen> seen;
     // A note is a fifth as tall as its lane is wide, less where so much
     // is shown that fast notes would run together.
-    const float gemW = p * 0.76f, gemH = std::clamp(std::min(p * 0.2f, pps * 0.085f), 8 * k, 18 * k);
+    const float gemW = p * 0.76f, gemH = std::clamp(std::min(p * 0.2f, pps * 0.07f), 8 * k, 18 * k);
     const double past = double(gemH) / std::max(1.0f, pps);  // a note slides under the line rather than blinking out
     for (double o : offsets) {
         double from = d.now - o - c.longestRoll - past - 0.01, to = d.now - o + far + past;
@@ -608,15 +611,17 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
             kp.shade(from, ImVec2(pl.c.x - R * 0.6f, pl.c.y - Ry), ImVec2(pl.c.x + R * 0.6f, pl.c.y + Ry), kh, kl);
             dl->AddEllipse(pl.c, hr, U32(kBlackC, light ? 0.2f : 0.35f), 0, 0, 1);
             dl->AddEllipse(pl.c, ImVec2(hr.x * 0.86f, hr.y * 0.86f), U32(kBlackC, light ? 0.07f : 0.14f), 0, 0, std::max(1.5f, R * 0.035f));
+            // Struck, the head takes a little of the note's colour, and
+            // more where the beater landed: so big a piece lit whole
+            // would flash through a fast run.
             float lit = r.Glow(0.13f);
-            if (lit > 0.01f) {
-                dl->AddEllipseFilled(pl.c, hr, U32(col, std::min(0.8f, 0.7f * lit)));
-                dl->AddEllipseFilled(pl.c, ImVec2(hr.x * 0.5f, hr.y * 0.5f), U32(mixc(col, kWhiteC, 0.5f), 0.3f * lit));
-            }
+            if (lit > 0.01f) dl->AddEllipseFilled(pl.c, hr, U32(col, 0.26f * lit));
             const int feet = kit.doubleKick ? 2 : 1;
             for (int f = 0; f < feet; f++) {
                 // Which side each foot's beater is on: the leading foot's to the right, unless left-handed.
                 float off = feet == 1 ? 0 : ((f == 0) != kit.leftHanded ? 1.0f : -1.0f) * R * 0.2f;
+                float struck = foot[f].Glow(0.13f);
+                if (struck > 0.01f) fx::Glow(dl, ImVec2(pl.c.x + off, pl.c.y + Ry * 0.05f), R * 0.62f, Ry * 0.62f, U32(mixc(col, kWhiteC, 0.25f), std::min(1.0f, 1.1f * struck)));
                 float swing = std::clamp(1 - foot[f].age / 0.11f, 0.0f, 1.0f);  // in at the stroke, back out after
                 float bx = pl.c.x + off, by = pl.c.y + Ry * (0.36f - 0.3f * swing), base = pl.c.y + Ry * 0.93f;
                 dl->AddEllipseFilled(ImVec2(bx, pl.c.y + Ry * 0.05f), ImVec2(R * 0.15f, Ry * 0.15f), U32(kBlackC, 0.14f));  // where it lands
@@ -722,7 +727,7 @@ void DrawDrums(ImDrawList* dl, ImVec2 pos, ImVec2 size, const DrumDraw& d) {
         dl->AddRectFilled(ImVec2(x0 - 6 * k, hitY - 3 * k), ImVec2(x1 + 6 * k, hitY + strip), U32(light ? mixc(pal.card, kBlackC, 0.08f) : mixc(pal.paper, kWhiteC, oled ? 0.02f : 0.05f), 0.92f), 3 * k);
         const ImVec4 lineC = kickAt >= 0 ? colour[size_t(kickAt)] : pal.accent;
         float kl = kickAt >= 0 ? std::max(foot[0].Glow(0.12f), foot[1].Glow(0.12f)) : 0;
-        if (kl > 0.01f) fx::GlowH(dl, hitY - 1 * k, x0, x1, 9 * k, U32(lineC, (light ? 0.35f : 0.5f) * kl));
+        if (kl > 0.01f) fx::GlowH(dl, hitY - 1 * k, x0, x1, 7 * k, U32(lineC, (light ? 0.25f : 0.32f) * kl));
         dl->AddRectFilled(ImVec2(x0, hitY - 3 * k), ImVec2(x1, hitY), U32(mixc(mixc(lineC, light ? kWhiteC : kBlackC, 0.45f), mixc(lineC, kWhiteC, 0.3f), std::min(1.0f, kl))));
         for (size_t i = 0; i < kit.pieces.size(); i++) {
             const KitPiece& piece = kit.pieces[i];

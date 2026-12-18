@@ -335,22 +335,22 @@ void testChart() {
             Finish(h);
             return BuildDrumChart(h, BuildSequence(h), 0);
         };
-        auto pedals = [](const DrumChart& dc) {
+        auto byFoot = [](const DrumChart& chart) {
             int n = 0;
-            for (const auto& x : dc.hits) n += x.strike == Strike::Pedal;
+            for (const auto& x : chart.hits) n += x.strike == Strike::Pedal;
             return n;
         };
         DrumChart struck = fill({36, 44}, {38, 44, 0});
         CHECK(PedalHatIsStruck(struck.hits));
-        CHECK_EQ(pedals(struck), 0);
+        CHECK_EQ(byFoot(struck), 0);
         CHECK_EQ(struck.hits.size(), size_t(8));  // the 0s aren't drums
         CHECK(struck.kit.Find(Piece::Perc2) < 0 && struck.kit.columns == 2);
         DrumChart foot = fill({36, 44, 51}, {38, 44, 51});
         CHECK(!PedalHatIsStruck(foot.hits));
-        CHECK_EQ(pedals(foot), 4);
+        CHECK_EQ(byFoot(foot), 4);
         DrumChart both = fill({36, 44}, {38, 42});
         CHECK(!PedalHatIsStruck(both.hits));
-        CHECK_EQ(pedals(both), 2);
+        CHECK_EQ(byFoot(both), 2);
     }
 
     // A track that isn't there, or isn't drums, is an empty chart.
