@@ -275,7 +275,7 @@ double App::smoothPosition() {
     const double rest = player_.Resting();
     pos -= rest;
     // What's heard now, not what's just been rendered.
-    pos -= player_.Latency() * speed_;
+    pos = heardPosition(pos);
     if (rest <= 0) pos = std::max(0.0, pos);
     double shown = shownPos_ + dt * speed_, err = pos - shown;
     if (std::fabs(err) > 0.15) shown = pos;

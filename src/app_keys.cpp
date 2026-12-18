@@ -12,6 +12,8 @@ namespace fw {
 
 void App::keys() {
     ImGuiIO& io = ImGui::GetIO();
+    // Full screen, whatever else is open.
+    if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) setFullScreen(!plat_->FullScreen());
     if (io.WantTextInput) return;
     if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
         // Esc closes a dropdown (modal dialogs see to their own).
@@ -23,6 +25,10 @@ void App::keys() {
     if (ctrl && pressed(ImGuiKey_O)) openRequested_ = true;
     if (ctrl && pressed(ImGuiKey_T)) state_.theme = NextTheme(state_.theme);
     if (pressed(ImGuiKey_F1)) helpRequested_ = true;
+    if (ctrl && pressed(ImGuiKey_Comma)) settingsRequested_ = true;
+    // Esc leaves full screen, once it has nothing else to drop (a
+    // selection, edit mode: below).
+    if (pressed(ImGuiKey_Escape) && plat_->FullScreen() && !(loaded_ && (vs_.hasSelection || editMode_))) setFullScreen(false);
     if (loaded_ && pressed(ImGuiKey_F3)) toggleMultitrack();
     if (loaded_ && !editMode_) {
         if (pressed(ImGuiKey_PageDown, true)) pageKey_ = 1;

@@ -236,6 +236,21 @@ void Player::SetRest(int count, bool bars) {
     restBars_ = bars;
 }
 
+void Player::SetTestClick(bool on) {
+    std::lock_guard<std::mutex> lock(mu_);
+    testOn_ = on;
+    testClock_ = 0;
+    testNext_ = 0;
+    if (!synth_) return;
+    if (on) {
+        // The click's channel may not be set up yet: no song need be loaded.
+        tsf_channel_set_presetnumber(synth_, kClickChannel, 0, 1);
+        tsf_channel_set_volume(synth_, kClickChannel, master_);
+    } else if (!playing_) {
+        tsf_channel_note_off_all(synth_, kClickChannel);
+    }
+}
+
 void Player::SetTranspose(int semitones) {
     std::lock_guard<std::mutex> lock(mu_);
     transpose_ = semitones;
@@ -382,6 +397,14 @@ void Player::Render(float* out, unsigned frames) {
                 }
                 pos_ = pos;
             }
+        } else if (testOn_) {
+            // The delay test: a click at every beat of its own clock.
+            const double t = testClock_, step = double(n) / kRate;
+            while (testNext_ < t + step) {
+                tsf_channel_note_on(synth_, kClickChannel, 76, 1.0f);
+                testNext_ += kTestBeat;
+            }
+            testClock_ = t + step;
         }
         tsf_render_float(synth_, out, int(n), 0);
         if (recAt >= 0 && !backing_.Empty()) {

@@ -50,6 +50,7 @@ constexpr float kDrumsWidthMin = 0.6f, kDrumsWidthMax = 1.6f;
 constexpr double kSpeedMin = 0.25, kSpeedMax = 1.5;  // a file's speed, and where its ramp starts and ends
 constexpr double kRampStepMin = 0.01, kRampStepMax = 0.2;  // what the ramp adds each time round
 constexpr int kTransposeMax = 12;  // semitones, up or down
+constexpr int kDelayMin = -100, kDelayMax = 400;  // audioDelay, ms
 
 // HighwayStyle is how the highway draws a stringed track; state.json
 // keeps its number.
@@ -87,12 +88,28 @@ struct State {
     bool pianoInverse = false;  // the piano view's key colours swapped: dark naturals, light sharps
     HighwayStyle highwayStyle = HighwayStyle::Lanes;
     float masterVolume = 0.9f;
+    // How late the sound is heard, in ms, beyond what the output reports
+    // (Bluetooth headphones add a few hundred): what's drawn waits for it.
+    int audioDelay = 0;
+    // The folders the open dialog searches, once they've been chosen in
+    // Settings (libraryChosen: none at all is a choice too); until then
+    // the platform's usual ones.
+    bool libraryChosen = false;
+    std::vector<std::string> libraryDirs;
     std::vector<std::string> recent;  // newest first
     std::map<std::string, FileState> files;
     int windowX = -1, windowY = -1, windowW = 1400, windowH = 900;
     bool maximised = false;
 
     void Touch(const std::string& path);  // to the top of recent
+    // Library is the folders to search: the ones chosen, or usual (the
+    // platform's) if none have been.
+    std::vector<std::string> Library(const std::vector<std::string>& usual) const;
+    // AddLibraryDir and RemoveLibraryDir change the folders chosen,
+    // starting from the usual ones the first time; false if there was
+    // nothing to change (the folder's there already, or isn't).
+    bool AddLibraryDir(const std::string& dir, const std::vector<std::string>& usual);
+    bool RemoveLibraryDir(const std::string& dir, const std::vector<std::string>& usual);
 };
 
 State LoadState(const std::string& path);

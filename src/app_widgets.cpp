@@ -476,6 +476,27 @@ void App::drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
         dl->AddPolyline(pts, 3, col, 0, t * 1.2f);
         break;
     }
+    case Icon::Settings: {
+        // A cog: eight stubby teeth round a thick ring.
+        for (int i = 0; i < 8; i++) {
+            const float a = (float(i) + 0.5f) * 0.7853982f, cx = std::cos(a), cy = std::sin(a);
+            dl->AddLine(P(cx * 0.6f, cy * 0.6f), P(cx * 1.02f, cy * 1.02f), col, 0.36f * s);
+        }
+        dl->AddCircle(c, 0.56f * s, col, 24, 0.3f * s);
+        break;
+    }
+    case Icon::FullScreen: {
+        // Four corners, pushed out: fine lines on whole pixels, as the
+        // window buttons beside it.
+        const float e = std::round(0.6f * s), arm = std::round(0.4f * s);
+        for (int i = 0; i < 4; i++) {
+            const float sx = i & 1 ? 1.0f : -1.0f, sy = i & 2 ? 1.0f : -1.0f;
+            const ImVec2 corner(c.x + 0.5f + sx * e, c.y + 0.5f + sy * e);
+            const ImVec2 pts[3] = {ImVec2(corner.x - sx * arm, corner.y), corner, ImVec2(corner.x, corner.y - sy * arm)};
+            dl->AddPolyline(pts, 3, col, 0, 1);
+        }
+        break;
+    }
     case Icon::Warn:
         fill(-0.12f, -0.7f, 0.12f, 0.2f, 1);
         dl->AddCircleFilled(P(0, 0.62f), 0.16f * s, col, 10);

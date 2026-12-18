@@ -2,7 +2,7 @@
 // Platform-neutral; main_win.cpp and linux/main_linux.cpp give it a
 // window and a Platform. The App class is the one class; its code is in
 // app.cpp (starting up, files, the frame) and an app_*.cpp for each part
-// of the window (chrome, score, highway, mixer, dialogs, keys, widgets)
+// of the window (chrome, score, highway, mixer, dialogs, settings, keys, widgets)
 // and for playing.
 #pragma once
 
@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "delay.h"
 #include "drums.h"
 #include "edit.h"
 #include "imgui.h"
@@ -80,6 +81,18 @@ public:
     // version offers the desktop app this way. Empty: nothing to offer.
     virtual std::string Download() { return {}; }
     virtual void StartDownload() {}
+    // Full screen: the window over the whole of its monitor with nothing
+    // round it (in a browser, the page over the whole screen). The app
+    // hides its title bar then.
+    virtual void SetFullScreen(bool on) {}
+    virtual bool FullScreen() { return false; }
+    // Folders is false where there are no folders to search (a browser):
+    // Settings leaves the library out.
+    virtual bool Folders() { return true; }
+    // PickFolder shows the system's folder picker, for a library folder.
+    // The one picked is given to App::AddLibraryFolder, then or later
+    // (the picker needn't hold the app up).
+    virtual void PickFolder() {}
 };
 
 // Where to start, from the command line.
@@ -116,6 +129,15 @@ public:
     void Drop(const std::vector<std::string>& paths);
     // Rescan looks through the library folders again.
     void Rescan();
+    // AddLibraryFolder adds a folder to those the open dialog searches
+    // (the platform's PickFolder calls it) and looks through them again.
+    void AddLibraryFolder(const std::string& path);
+    // Say shows a message at the foot of the window for a few seconds:
+    // for the platform to report something it couldn't do.
+    void Say(const std::string& text, bool error = false) { message(text, error); }
+    // ShownPosition is where the views last drew the song, in seconds:
+    // the player's position less the sound's delay. For test scripts.
+    double ShownPosition() const { return shownPos_; }
     // RequestClose asks to quit, offering to save first.
     void RequestClose();
     // Advance plays silently for dt seconds when there's no audio output.
@@ -199,6 +221,20 @@ private:
     void savePrompt();
     void helpSheet();
     void toast();
+    // --- settings (app_settings.cpp) ---
+    // settingsWindow is the Settings dialog (Ctrl+,): the sound delay and
+    // its test, the theme, full screen, and the library's folders.
+    void settingsWindow();
+    void delayTest(float width);
+    void setDelayTest(bool on);
+    void libraryFolders(float width);
+    // libraryDirs is the folders searched: those chosen, else the platform's.
+    std::vector<std::string> libraryDirs() const;
+    void setFullScreen(bool on);
+    // heardPosition is the place in the song that's heard now, given where
+    // the player has got to: earlier by the output's latency and the
+    // sound delay set in Settings.
+    double heardPosition(double pos);
     void emptyState(ImVec2 size);
 
     // --- input ---
@@ -253,7 +289,7 @@ private:
     bool modified() const { return hist_.Version() != savedVersion_; }
 
     // --- widgets ---
-    enum class Icon { Open, Save, Play, Pause, Stop, Start, Loop, Metronome, CountIn, Mixer, Page, Line, Theme, Edit, Undo, Redo, Help, Minimise, Maximise, Restore, Close, Search, Tick, Warn, Download };
+    enum class Icon { Open, Save, Play, Pause, Stop, Start, Loop, Metronome, CountIn, Mixer, Page, Line, Theme, Edit, Undo, Redo, Help, Minimise, Maximise, Restore, Close, Search, Tick, Warn, Download, Settings, FullScreen };
     bool iconButton(const char* id, Icon icon, bool active = false, const char* tip = nullptr, bool enabled = true);
     void drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col);
     bool pill(const char* label, bool active, const char* tip = nullptr);
@@ -413,6 +449,14 @@ private:
     std::unordered_map<ImGuiID, float> eased_;
     bool moving_ = false;
     double emptySince_ = -1;  // when the start screen came up, for its entrance
+
+    // Settings (app_settings.cpp).
+    bool settingsRequested_ = false;
+    DelayLine heard_;      // where the player has been, for heardPosition
+    int heardFrame_ = -2;  // the frame heardPosition was last asked on
+    double testShown_ = 0;       // the delay test's clock, run on smoothly as the position is
+    std::vector<double> taps_;   // taps along to the test's click, on that clock
+    double tapAt_ = -10;         // when the last one was, for its mark
 };
 
 }  // namespace fw

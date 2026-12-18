@@ -468,7 +468,8 @@ void App::openDialog() {
     float listH = ImGui::GetContentRegionAvail().y - footH;
     ImGui::BeginChild("files", ImVec2(0, listH));
     if (!scanned_) ImGui::TextDisabled("Looking for tabs\xE2\x80\xA6");
-    else if (list.empty()) ImGui::TextDisabled(query_.empty() ? "No tabs found in your Documents\\guitar or Downloads folders." : "Nothing matches.");
+    else if (list.empty())
+        ImGui::TextDisabled("%s", !query_.empty() ? "Nothing matches." : plat_->Folders() ? "No tabs found in your library's folders: Folders\xE2\x80\xA6 below sets them." : "No tabs yet: Browse\xE2\x80\xA6 opens one.");
     const float rowH = 32 * k;
     ImGuiListClipper clip;
     clip.Begin(int(list.size()), rowH + ImGui::GetStyle().ItemSpacing.y);
@@ -519,6 +520,12 @@ void App::openDialog() {
         std::string path;
         if (plat_->PickFile(path)) chosen = path;
     }
+    bool folders = false;
+    if (plat_->Folders()) {
+        ImGui::SameLine();
+        folders = ImGui::Button("Folders\xE2\x80\xA6");
+        tooltip("The folders searched here: in Settings");
+    }
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%d tabs", int(files_.size()));
@@ -552,7 +559,8 @@ void App::openDialog() {
         Open(chosen);
         return;
     }
-    if (close) ImGui::CloseCurrentPopup();
+    if (folders) settingsRequested_ = true;
+    if (close || folders) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
     ImGui::PopStyleVar();
 }
@@ -620,6 +628,8 @@ void App::helpSheet() {
     popupFade("Keyboard");
     const float in = eased_[ImHashStr("Keyboard")];
     ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x / 2, vp->Pos.y + vp->Size.y / 2 - 10 * (1 - in) * k), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    // In a small window it scrolls rather than run off the edges.
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(vp->Size.x - 16 * k, vp->Size.y - 16 * k));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24 * k, 20 * k));
     if (!ImGui::BeginPopupModal("Keyboard", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar)) {
         ImGui::PopStyleVar();
@@ -722,7 +732,9 @@ void App::helpSheet() {
                   {"Double-click", "loop that section"},
                   {"Drag", "a loop's end, to make it longer or shorter"},
                   {"Right-click", "the loops kept, and a rest between rounds"},
-                  {"1\xE2\x80\x93" "9", "go to a kept loop"}}}});
+                  {"1\xE2\x80\x93" "9", "go to a kept loop"}}},
+                {"Window", {{"F11", "full screen (Esc leaves it)"},
+                            {"Ctrl+,", "settings: sound delay, library folders"}}}});
         ImGui::EndTable();
     }
     ImGui::PopStyleVar(2);

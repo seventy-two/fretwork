@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <set>
 #include <sstream>
 
 namespace fw {
@@ -32,6 +33,7 @@ bool IsTabFile(const std::string& path) {
 
 std::vector<TabFile> ScanTabs(const std::vector<std::string>& dirs) {
     std::vector<TabFile> out;
+    std::set<std::string> seen;  // a folder listed along with one it's inside gives each file once
     for (const auto& d : dirs) {
         std::error_code ec;
         fs::path root = fs::u8path(d);
@@ -45,7 +47,7 @@ std::vector<TabFile> ScanTabs(const std::vector<std::string>& dirs) {
             const auto& p = it->path();
             if (!it->is_regular_file(ec)) continue;
             std::string path = u8(p);
-            if (!IsTabFile(path)) continue;
+            if (!IsTabFile(path) || !seen.insert(path).second) continue;
             TabFile f;
             f.path = path;
             f.name = u8(p.stem());

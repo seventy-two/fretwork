@@ -1,6 +1,7 @@
 #include "state.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <filesystem>
 #include <cstdlib>
@@ -28,6 +29,55 @@ void State::Touch(const std::string& path) {
         std::sort(byUse.begin(), byUse.end());
         for (size_t i = 0; i + 300 < byUse.size(); i++) files.erase(byUse[i].second);
     }
+}
+
+namespace {
+
+// tidyDir is a folder's path without a separator on its end (but "/" and
+// "C:\\" as they are), so the same folder isn't listed twice.
+std::string tidyDir(std::string d) {
+    while (d.size() > 1 && (d.back() == '/' || d.back() == '\\') && d[d.size() - 2] != ':') d.pop_back();
+    return d;
+}
+
+// sameDir compares two tidied paths: letter case apart on Windows, where
+// it doesn't count.
+bool sameDir(const std::string& a, const std::string& b) {
+#ifdef _WIN32
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](unsigned char x, unsigned char y) {
+               auto fold = [](unsigned char c) { return c == '/' ? '\\' : char(std::tolower(c)); };
+               return fold(x) == fold(y);
+           });
+#else
+    return a == b;
+#endif
+}
+
+}  // namespace
+
+std::vector<std::string> State::Library(const std::vector<std::string>& usual) const { return libraryChosen ? libraryDirs : usual; }
+
+bool State::AddLibraryDir(const std::string& dir, const std::vector<std::string>& usual) {
+    const std::string d = tidyDir(dir);
+    if (d.empty()) return false;
+    std::vector<std::string> dirs = Library(usual);
+    for (const auto& have : dirs)
+        if (sameDir(tidyDir(have), d)) return false;
+    dirs.push_back(d);
+    libraryDirs = dirs;
+    libraryChosen = true;
+    return true;
+}
+
+bool State::RemoveLibraryDir(const std::string& dir, const std::vector<std::string>& usual) {
+    const std::string d = tidyDir(dir);
+    std::vector<std::string> dirs = Library(usual);
+    auto it = std::find_if(dirs.begin(), dirs.end(), [&](const std::string& have) { return sameDir(tidyDir(have), d); });
+    if (it == dirs.end()) return false;
+    dirs.erase(it);
+    libraryDirs = dirs;
+    libraryChosen = true;
+    return true;
 }
 
 namespace {
@@ -95,6 +145,12 @@ State readState(const json& j) {
             if (v.is_string()) s.colours[key] = v.get<std::string>();
     s.pianoInverse = val(j, "pianoInverse", false);
     s.masterVolume = std::clamp(val(j, "masterVolume", 0.9f), 0.0f, 1.0f);
+    s.audioDelay = std::clamp(val(j, "audioDelay", 0), kDelayMin, kDelayMax);
+    if (j.contains("libraryDirs") && j["libraryDirs"].is_array()) {
+        s.libraryChosen = true;
+        for (const auto& d : j["libraryDirs"])
+            if (d.is_string() && !d.get<std::string>().empty()) s.libraryDirs.push_back(d.get<std::string>());
+    }
     if (j.contains("recent") && j["recent"].is_array())
         for (const auto& r : j["recent"])
             if (r.is_string()) s.recent.push_back(r.get<std::string>());
@@ -188,6 +244,8 @@ void SaveState(const State& s, const std::string& path) {
     j["colours"] = s.colours;
     j["pianoInverse"] = s.pianoInverse;
     j["masterVolume"] = s.masterVolume;
+    j["audioDelay"] = s.audioDelay;
+    if (s.libraryChosen) j["libraryDirs"] = s.libraryDirs;
     j["recent"] = s.recent;
     j["window"] = {{"x", s.windowX}, {"y", s.windowY}, {"w", s.windowW}, {"h", s.windowH}, {"maximised", s.maximised}};
     json files = json::object();

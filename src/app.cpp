@@ -100,7 +100,7 @@ App::App(Platform* p) : plat_(p) {
 }
 
 void App::Rescan() {
-    auto dirs = plat_->LibraryDirs();
+    auto dirs = libraryDirs();
 #ifdef __EMSCRIPTEN__
     // No threads in the browser: scanned on the frame after (a few files).
     scan_ = std::async(std::launch::deferred, [dirs] { return ScanTabs(dirs); });
@@ -604,7 +604,9 @@ void App::Frame() {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar(2);
-    titleBar();
+    // Full screen has no title bar: nothing to drag, and its buttons gone.
+    if (plat_->FullScreen()) captionH_ = 0;
+    else titleBar();
     toolbar();
     if (loaded_ && score_.Bars() > 1) overview();
     float bodyH = ImGui::GetContentRegionAvail().y - kStatusH * scale_;
@@ -652,6 +654,11 @@ void App::Frame() {
         helpOpenedFrame_ = ImGui::GetFrameCount();
     }
     helpSheet();
+    if (settingsRequested_) {
+        ImGui::OpenPopup("Settings");
+        settingsRequested_ = false;
+    }
+    settingsWindow();
     toast();
 }
 

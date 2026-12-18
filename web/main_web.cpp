@@ -88,6 +88,27 @@ public:
         return false;  // the page calls fw_import when a file is chosen
     }
     bool WindowButtons() override { return false; }
+    bool Folders() override { return false; }
+    // Full screen is the page's (the canvas fills the page already), by
+    // the browser's Fullscreen API. A browser only allows it soon after a
+    // key or a click, which is when the app asks; Esc leaves it, the
+    // browser's doing.
+    void SetFullScreen(bool on) override {
+        EM_ASM({
+            const d = document;
+            const e = d.documentElement;
+            if ($0) {
+                const ask = e.requestFullscreen || e.webkitRequestFullscreen;
+                const p = ask ? ask.call(e) : null;
+                if (p && p.catch) p.catch(err => console.warn("shredline: no full screen", err));
+            } else if (d.fullscreenElement || d.webkitFullscreenElement) {
+                (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+            }
+        }, on ? 1 : 0);
+    }
+    bool FullScreen() override {
+        return EM_ASM_INT({ return document.fullscreenElement || document.webkitFullscreenElement ? 1 : 0; }) != 0;
+    }
     std::string Download() override { return download; }
     void StartDownload() override {
         // Following the link starts the download and leaves the page be:
