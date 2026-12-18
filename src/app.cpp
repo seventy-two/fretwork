@@ -1375,8 +1375,11 @@ void App::toolbar() {
     // The shown track's tuning, beside the position.
     std::string tuneBar;
     if (loaded_ && !view_.tracks.empty()) {
-        const Track& t = score_.tracks[size_t(view_.tracks[0].track)];
-        if (!t.Percussion() && !t.Main().tuning.empty()) {
+        // On the highway, the part it shows; no tuning for keys, whose
+        // strings are only make-believe.
+        int shown = view_.highway && highwayTrack() >= 0 ? highwayTrack() : view_.tracks[0].track;
+        const Track& t = score_.tracks[size_t(shown)];
+        if (!t.Percussion() && !t.Main().tuning.empty() && !IsKeyboard(t) && t.Main().showTab) {
             tuneBar = tuningText(t.Main());
             if (t.Main().capo > 0) tuneBar += "   Capo " + std::to_string(t.Main().capo);
         }

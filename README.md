@@ -88,6 +88,10 @@ for next time, with your settings. Saving downloads the `.gp`.
   tracks, as Guitar Pro 5 files have to, is joined into one. Its track
   is picked top left (Tab steps through them), and Notes (N) writes each
   note's name in place of its fret.
+- **Piano** (on the highway, for a piano, organ or synth part): the notes
+  fall onto a keyboard, as in Synthesia, each in its key's column and as
+  long as it's held; the right hand green, the left blue; keys light as
+  they sound.
 - **Playing**: follows repeats, endings and jumps; per-track volume, pan,
   mute and solo; speed (with an optional ramp that speeds up each time
   round a loop), transposition, metronome and count-in. Drag across the
