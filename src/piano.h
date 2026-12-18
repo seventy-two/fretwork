@@ -44,4 +44,26 @@ inline bool IsBlackKey(int pitch) {
     return c == 1 || c == 3 || c == 6 || c == 8 || c == 10;
 }
 
+// A key's place along a keyboard: from x0 up to x1, in pixels.
+struct KeySpan {
+    float x0 = 0, x1 = 0;
+};
+
+// KeyLayout is where each key sits on a keyboard: the white keys side by
+// side, the black keys over the joins between them, nudged apart in
+// their twos and threes as a real keyboard's are. Every edge is on a
+// whole pixel, so keys and the notes above them draw crisp.
+struct KeyLayout {
+    int lo = 0, hi = -1;         // the keys it holds
+    float x0 = 0, x1 = 0;        // the whole keyboard
+    float white = 0, black = 0;  // a white key's width (before rounding) and a black key's
+    std::vector<KeySpan> keys;   // from lo
+
+    // At is a key's place; a pitch off either end gets the end key's.
+    const KeySpan& At(int pitch) const { return keys[size_t((pitch < lo ? lo : pitch > hi ? hi : pitch) - lo)]; }
+};
+
+// LayoutKeys lays the keys from lo to hi out from x across width pixels.
+KeyLayout LayoutKeys(int lo, int hi, float x, float width);
+
 }  // namespace fw
