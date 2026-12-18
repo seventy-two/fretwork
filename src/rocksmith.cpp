@@ -251,12 +251,20 @@ std::vector<RsValue> RsValues(int at, int length) {
         {{32, 0, false}, 120}, {{64, 0, false}, 60}, {{2, 0, true}, 1280},  {{4, 0, true}, 640},  {{8, 0, true}, 320},
         {{16, 0, true}, 160},  {{32, 0, true}, 80},
     };
+    // A value must leave the rest writable: straight values run on a grid
+    // of 64ths (60 ticks) and triplets on one of triplet 32nds (80), which
+    // meet only on sixteenths, so the end must be on the grid the value
+    // leaves off on, or past the next sixteenth.
+    const int end = at + length;
+    auto reaches = [&](int p) {
+        return p == end || p % 240 == 0 || p - p % 240 + 240 <= end || (p % 60 == 0 && end % 60 == 0) || (p % 80 == 0 && end % 80 == 0);
+    };
     std::vector<RsValue> out;
     while (length > 0) {
         const Cand* pick = nullptr;
         for (const auto& c : cands) {
             int t = c.v.Ticks();
-            if (t <= length && at % c.align == 0 && (pick == nullptr || t > pick->v.Ticks())) pick = &c;
+            if (t <= length && at % c.align == 0 && reaches(at + t) && (pick == nullptr || t > pick->v.Ticks())) pick = &c;
         }
         if (pick == nullptr) {
             // Off every step (it can't be, on a beat's grid): the smallest.
