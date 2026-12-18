@@ -36,9 +36,12 @@ void App::speedPopup() {
         ImGui::TextUnformatted(buf);
         return changed;
     };
+    // The speeds' ranges (state.h), in per cent.
+    const int speedLo = int(std::lround(kSpeedMin * 100)), speedHi = int(std::lround(kSpeedMax * 100));
+    const int stepLo = int(std::lround(kRampStepMin * 100)), stepHi = int(std::lround(kRampStepMax * 100));
     ImGui::TextDisabled("Speed");
     int pct = int(std::lround(speed_ * 100));
-    if (row("##sp", pct, 25, 150, "%d%%")) {
+    if (row("##sp", pct, speedLo, speedHi, "%d%%")) {
         speed_ = pct / 100.0;
         player_.SetSpeed(speed_);
     }
@@ -56,9 +59,9 @@ void App::speedPopup() {
     check("Speed up each time round the loop", &rampOn_);
     ImGui::BeginDisabled(!rampOn_);
     int a = int(std::lround(rampStart_ * 100)), st = int(std::lround(rampStep_ * 100)), t = int(std::lround(rampTarget_ * 100));
-    if (row("##rs", a, 25, 150, "from %d%%")) rampStart_ = a / 100.0;
-    if (row("##rst", st, 1, 20, "by %d%% a loop")) rampStep_ = st / 100.0;
-    if (row("##rt", t, 25, 150, "up to %d%%")) rampTarget_ = t / 100.0;
+    if (row("##rs", a, speedLo, speedHi, "from %d%%")) rampStart_ = a / 100.0;
+    if (row("##rst", st, stepLo, stepHi, "by %d%% a loop")) rampStep_ = st / 100.0;
+    if (row("##rt", t, speedLo, speedHi, "up to %d%%")) rampTarget_ = t / 100.0;
     ImGui::EndDisabled();
     // Room for the widest line, so the popup doesn't change width.
     ImGui::Dummy(ImVec2(sw + 10 * k + ImGui::CalcTextSize("by 20% a loop").x, 0));

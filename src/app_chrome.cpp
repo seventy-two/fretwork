@@ -289,15 +289,15 @@ void App::toolbar() {
             {
                 // A semitone at a time either side of the slider.
                 auto stepTo = [&](int to) {
-                    transpose_ = std::clamp(to, -12, 12);
+                    transpose_ = std::clamp(to, -kTransposeMax, kTransposeMax);
                     player_.SetTranspose(transpose_);
                 };
-                if (stepButton("##trdown", false, transpose_ > -12, "A semitone down")) stepTo(transpose_ - 1);
+                if (stepButton("##trdown", false, transpose_ > -kTransposeMax, "A semitone down")) stepTo(transpose_ - 1);
                 ImGui::SameLine();
                 float f = float(transpose_);
-                if (slider("##trs", &f, -12, 12, 180 * k, U32(p.accent), 0)) stepTo(int(std::lround(f)));
+                if (slider("##trs", &f, -kTransposeMax, kTransposeMax, 180 * k, U32(p.accent), 0)) stepTo(int(std::lround(f)));
                 ImGui::SameLine();
-                if (stepButton("##trup", true, transpose_ < 12, "A semitone up")) stepTo(transpose_ + 1);
+                if (stepButton("##trup", true, transpose_ < kTransposeMax, "A semitone up")) stepTo(transpose_ + 1);
                 ImGui::SameLine(0, 10 * k);
                 ImGui::AlignTextToFramePadding();
                 ImGui::Text(transpose_ == 0 ? "no change" : std::abs(transpose_) == 1 ? "%+d semitone" : "%+d semitones", transpose_);

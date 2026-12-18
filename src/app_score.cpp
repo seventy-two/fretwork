@@ -258,7 +258,7 @@ void App::scoreView(ImVec2 size) {
     }
     // Ctrl+wheel zooms.
     if (ImGui::IsWindowHovered() && ImGui::GetIO().KeyCtrl && ImGui::GetIO().MouseWheel != 0) {
-        state_.zoom = std::clamp(state_.zoom * (ImGui::GetIO().MouseWheel > 0 ? 1.1f : 1 / 1.1f), 0.5f, 2.5f);
+        state_.zoom = std::clamp(state_.zoom * (ImGui::GetIO().MouseWheel > 0 ? 1.1f : 1 / 1.1f), kZoomMin, kZoomMax);
         layoutDirty_ = true;
     }
     chromeShadow(dl, clipMin, ImVec2(scoreViewW_, scoreViewH_));

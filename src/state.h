@@ -33,6 +33,26 @@ struct FileState {
     long long used = 0;  // when it was last open, for trimming
 };
 
+// The ranges of the settings that have one: what their controls allow, and
+// what's taken from state.json.
+constexpr float kZoomMin = 0.5f, kZoomMax = 2.5f;
+constexpr float kAheadMin = 0.8f, kAheadMax = 6.0f;  // highwayAhead, seconds
+constexpr float kScrollSpeedMin = 0.4f, kScrollSpeedMax = 3.0f;
+constexpr float kDepthMin = 1.5f, kDepthMax = 10.0f;  // highwayDepth
+constexpr float kDrumsWidthMin = 0.6f, kDrumsWidthMax = 1.6f;
+constexpr double kSpeedMin = 0.25, kSpeedMax = 1.5;  // a file's speed, and where its ramp starts and ends
+constexpr double kRampStepMin = 0.01, kRampStepMax = 0.2;  // what the ramp adds each time round
+constexpr int kTransposeMax = 12;  // semitones, up or down
+
+// HighwayStyle is how the highway draws a stringed track; state.json
+// keeps its number.
+enum class HighwayStyle {
+    Lanes,      // a lane per string, as in Guitar Hero
+    Fretboard,  // notes at their fret and string, as in Rocksmith
+    Scroll,     // a tab staff scrolling past a play line
+};
+constexpr int kHighwayStyles = 3;
+
 // kStateVersion is the settings' version, written with them, to tell a
 // later version what it is reading: 1 is 1.2's.
 constexpr int kStateVersion = 1;
@@ -46,6 +66,7 @@ struct State {
     // How the highway looks: seconds it shows ahead (lanes, fretboard),
     // how fast the scroll runs (1 = 3 s across), its perspective (far end
     // 1 / (1 + depth) the size) and which way round the strings are.
+    // Their ranges are above.
     float highwayAhead = 2, scrollSpeed = 1, highwayDepth = 4;
     bool highwayFlip = false;
     bool highwayNotes = false;  // note names on the highway in place of frets
@@ -54,7 +75,7 @@ struct State {
     float drumsWidth = 1;          // the drum view's kit, wider or narrower than it fits
     std::map<std::string, std::string> colours;  // the highway views' colours picked in place of the defaults (colours.h), as #RRGGBB
     bool pianoInverse = false;  // the piano view's key colours swapped: dark naturals, light sharps
-    int highwayStyle = 0;  // the highway's style: 0 a lane per string (Guitar Hero), 1 the frets (Rocksmith), 2 a scrolling staff
+    HighwayStyle highwayStyle = HighwayStyle::Lanes;
     float masterVolume = 0.9f;
     std::vector<std::string> recent;  // newest first
     std::map<std::string, FileState> files;

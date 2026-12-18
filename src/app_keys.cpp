@@ -51,11 +51,11 @@ void App::keys() {
         }
     }
     if (ctrl && (pressed(ImGuiKey_Equal, true) || pressed(ImGuiKey_KeypadAdd, true))) {
-        state_.zoom = std::min(2.5f, state_.zoom * 1.1f);
+        state_.zoom = std::min(kZoomMax, state_.zoom * 1.1f);
         layoutDirty_ = true;
     }
     if (ctrl && (pressed(ImGuiKey_Minus, true) || pressed(ImGuiKey_KeypadSubtract, true))) {
-        state_.zoom = std::max(0.5f, state_.zoom / 1.1f);
+        state_.zoom = std::max(kZoomMin, state_.zoom / 1.1f);
         layoutDirty_ = true;
     }
     if (ctrl && pressed(ImGuiKey_0)) {
@@ -79,7 +79,7 @@ void App::keys() {
     // Speed in steps of 5%.
     if (!ctrl && !alt && (pressed(ImGuiKey_LeftBracket, true) || pressed(ImGuiKey_RightBracket, true))) {
         double d = pressed(ImGuiKey_RightBracket, true) ? 0.05 : -0.05;
-        speed_ = std::clamp(std::round((speed_ + d) * 20) / 20, 0.25, 1.5);
+        speed_ = std::clamp(std::round((speed_ + d) * 20) / 20, kSpeedMin, kSpeedMax);
         player_.SetSpeed(speed_);
         message("Speed " + std::to_string(int(std::lround(speed_ * 100))) + "%");
     }
@@ -129,7 +129,7 @@ void App::keys() {
     }
     if (!ctrl && !alt && pressed(ImGuiKey_H)) {
         if (ImGui::GetIO().KeyShift) {
-            state_.highwayStyle = (state_.highwayStyle + 1) % 3;
+            state_.highwayStyle = HighwayStyle((int(state_.highwayStyle) + 1) % kHighwayStyles);
             setHighway(true);
         } else {
             setHighway(!view_.highway);

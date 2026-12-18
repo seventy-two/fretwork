@@ -133,8 +133,8 @@ void App::highwayShown(double pos, double ahead) {
 bool App::highwayButtons(ImVec2 at, ImVec2 size, const HighwayButtons& ids) {
     const Palette& p = PaletteOf(state_.theme);
     const float k = scale_;
-    static const char* names[3] = {"Lanes##hs", "Fretboard##hs", "Scroll##hs"};
-    static const char* tips[3] = {"A lane per string, as in Guitar Hero (Shift+H)", "Notes at their fret and string, as in Rocksmith (Shift+H)",
+    static const char* names[kHighwayStyles] = {"Lanes##hs", "Fretboard##hs", "Scroll##hs"};
+    static const char* tips[kHighwayStyles] = {"A lane per string, as in Guitar Hero (Shift+H)", "Notes at their fret and string, as in Rocksmith (Shift+H)",
                                   "A tab staff scrolling past a play line, as in a classic rhythm game (Shift+H)"};
     float sw = 0;
     if (ids.styles)
@@ -153,9 +153,9 @@ bool App::highwayButtons(ImVec2 at, ImVec2 size, const HighwayButtons& ids) {
     frame(notesX + notesW + gap, viewW);
     ImGui::SetCursorScreenPos(pa);
     if (ids.styles) {
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < kHighwayStyles; i++) {
             if (i) ImGui::SameLine(0, 0);
-            if (pill(names[i], state_.highwayStyle == i, tips[i])) state_.highwayStyle = i;
+            if (pill(names[i], state_.highwayStyle == HighwayStyle(i), tips[i])) state_.highwayStyle = HighwayStyle(i);
         }
         ImGui::SameLine(0, gap);
     }
@@ -195,7 +195,7 @@ bool App::viewSlider(const char* title, const char* id, float* v, float lo, floa
 
 // aheadSlider is the row that sets how far ahead the lanes show.
 void App::aheadSlider(const char* id) {
-    viewSlider("Shows ahead (Ctrl+wheel)", id, &state_.highwayAhead, 0.8f, 6.0f);
+    viewSlider("Shows ahead (Ctrl+wheel)", id, &state_.highwayAhead, kAheadMin, kAheadMax);
     ImGui::Text("%.1f s", state_.highwayAhead);
 }
 
@@ -210,8 +210,8 @@ void App::highwayEnd(ImVec2 at, ImVec2 size, int track, bool scroll) {
     if (ImGui::IsWindowHovered() && io.MouseWheel != 0) {
         if (io.KeyCtrl) {
             float f = io.MouseWheel > 0 ? 1.1f : 1 / 1.1f;
-            if (scroll) state_.scrollSpeed = std::clamp(state_.scrollSpeed * f, 0.4f, 3.0f);
-            else state_.highwayAhead = std::clamp(state_.highwayAhead / f, 0.8f, 6.0f);
+            if (scroll) state_.scrollSpeed = std::clamp(state_.scrollSpeed * f, kScrollSpeedMin, kScrollSpeedMax);
+            else state_.highwayAhead = std::clamp(state_.highwayAhead / f, kAheadMin, kAheadMax);
         } else {
             double beat = std::max(0.05, seq_.BeatSecAt(score_, player_.Position()));
             player_.Seek(std::clamp(player_.Position() - double(io.MouseWheel) * beat, 0.0, seq_.length));
@@ -270,7 +270,7 @@ void App::drumView(ImVec2 size, int track) {
     DrawDrums(ImGui::GetWindowDrawList(), at, size, d);
     if (highwayButtons(at, size, {"Notes##dn", "Each piece's name on its notes (N)", "View    ##dv", "How far ahead, which way round the kit is", "drview"})) {
         aheadSlider("##da");
-        viewSlider("Kit width", "##dw", &state_.drumsWidth, 0.6f, 1.6f);
+        viewSlider("Kit width", "##dw", &state_.drumsWidth, kDrumsWidthMin, kDrumsWidthMax);
         ImGui::Text("%d%%", int(std::lround(state_.drumsWidth * 100)));
         check("Left-handed kit", &state_.drumsLeftHanded);
         check("Split double kick", &state_.drumsSplitKick);
@@ -327,7 +327,8 @@ void App::stringsView(ImVec2 size, int track) {
     // shows less of the song, spread further apart. Fast runs are spread
     // out too, eased so the highway doesn't lurch.
     // The scrolling staff is wider than the highway is deep: it shows more.
-    double base = (state_.highwayStyle == 2 ? 3.0 / state_.scrollSpeed : double(state_.highwayAhead)) * speed_;
+    const HighwayStyle style = state_.highwayStyle;
+    double base = (style == HighwayStyle::Scroll ? 3.0 / state_.scrollSpeed : double(state_.highwayAhead)) * speed_;
     const double a = d.selA, b = d.selB;
     const bool looped = d.Looped();
     double loopA = looped ? a : 0, loopB = looped ? b : 0;
@@ -338,11 +339,11 @@ void App::stringsView(ImVec2 size, int track) {
     highwayShown(pos, d.ahead);
     d.fret = highwaySmall_ ? highwaySmall_ : scoreBold_;
     d.fretLarge = highwayFont_;
-    d.fretboard = state_.highwayStyle == 1;
+    d.fretboard = style == HighwayStyle::Fretboard;
     d.depth = state_.highwayDepth;
     d.flip = state_.highwayFlip;
     d.notes = state_.highwayNotes;
-    d.scroll = state_.highwayStyle == 2;
+    d.scroll = style == HighwayStyle::Scroll;
     if (d.fretboard) {
         // The frets shown follow the hand: all the notes in view if they
         // fit, eased so the neck glides rather than jumps, and left
@@ -374,17 +375,18 @@ void App::stringsView(ImVec2 size, int track) {
     DrawHighway(ImGui::GetWindowDrawList(), at, size, d);
     if (highwayButtons(at, size, {"Notes##hn", "Note names on the notes in place of frets (N)", "View    ##hv", "How far ahead, perspective, strings", "hwview", true})) {
         const float k = scale_;
-        if (state_.highwayStyle == 2) {
-            viewSlider("Scroll speed (Ctrl+wheel)", "##ss", &state_.scrollSpeed, 0.4f, 3.0f);
+        if (state_.highwayStyle == HighwayStyle::Scroll) {
+            viewSlider("Scroll speed (Ctrl+wheel)", "##ss", &state_.scrollSpeed, kScrollSpeedMin, kScrollSpeedMax);
             ImGui::Text("%.1f\xC3\x97", state_.scrollSpeed);
         } else {
             aheadSlider("##ha");
-            viewSlider("Perspective", "##hd", &state_.highwayDepth, 1.5f, 10.0f);
+            viewSlider("Perspective", "##hd", &state_.highwayDepth, kDepthMin, kDepthMax);
             ImGui::TextUnformatted(state_.highwayDepth < 3 ? "gentle" : state_.highwayDepth < 6 ? "medium" : "steep");
         }
         ImGui::Dummy(ImVec2(230 * k + ImGui::CalcTextSize("medium").x, 0));
-        const char* flipText = state_.highwayStyle == 0 ? "Lowest string on the right" : state_.highwayStyle == 1 ? "Lowest string at the bottom (as tab)"
-                                                                                                             : "Lowest string at the top";
+        const char* flipText = state_.highwayStyle == HighwayStyle::Lanes       ? "Lowest string on the right"
+                               : state_.highwayStyle == HighwayStyle::Fretboard ? "Lowest string at the bottom (as tab)"
+                                                                                : "Lowest string at the top";
         check(flipText, &state_.highwayFlip);
         ImGui::TextDisabled("Colours");
         {
@@ -406,7 +408,7 @@ void App::stringsView(ImVec2 size, int track) {
         }
         highwayListEnd();
     }
-    highwayEnd(at, size, track, state_.highwayStyle == 2);
+    highwayEnd(at, size, track, state_.highwayStyle == HighwayStyle::Scroll);
 }
 
 }  // namespace fw
