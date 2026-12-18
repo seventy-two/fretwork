@@ -98,6 +98,10 @@ public:
     bool FontsDirty() const { return fontsDirty_; }
     // ShowNotation sets tab (0), both (1) or notation (2), for test scripts.
     void ShowNotation(int mode) { setNotation(mode); }
+    // PlayReport says where playing is, for test scripts: the position,
+    // what's left of a rest between a loop's rounds, the times round, the
+    // speed and the selection.
+    std::string PlayReport() const;
     void ReloadFonts();
     void SetScale(float s);
     float Scale() const { return scale_; }
@@ -181,6 +185,10 @@ private:
     void statusBar();
     void openDialog();
     void tracksPopup();
+    // loopsPopup is the list off the loop button (and the overview
+    // strip's right click): the loops kept with the song, to pick, name
+    // and drop, and the rest between a loop's rounds.
+    void loopsPopup();
     ViewTrack defaultView(int t) const;
     // creditsText is the music, words and tab credits on one line.
     std::string creditsText() const;
@@ -214,6 +222,19 @@ private:
     int barOfTick(int tick) const;
     void seekTick(int tick);
     void speedRamp();
+    // Loops (app_play.cpp). loopBars makes bars first to last the loop,
+    // switched on, and goes to its start; pickLoop does so for one of
+    // the kept loops; keepLoop adds the selection to them (returning its
+    // place) and loopName is what one goes by.
+    void loopBars(int first, int last);
+    void pickLoop(int i);
+    int keepLoop();
+    std::string loopName(const SavedLoop& l) const;
+    // restSec is the rest between the loop's rounds, in song seconds.
+    double restSec() const;
+    // cursorSec is where the cursor is for a view's time: the same, but
+    // waiting at the loop's start through a rest before it.
+    double cursorSec(double pos) const;
 
     // --- the view ---
     void relayout(float width);
@@ -340,6 +361,12 @@ private:
     // updates (which come a buffer at a time).
     double shownPos_ = 0, shownAt_ = 0;
     int overviewBar_ = -1;  // the bar a drag along the overview last jumped to
+    // A press on the overview: what it's doing, the bar or edge it holds
+    // to, whether it has moved anything, and the kept loop it's moving.
+    enum class StripDrag { Seek, Mark, Start, End, Done };
+    StripDrag stripDrag_ = StripDrag::Seek;
+    int stripAnchor_ = 0, stripLoop_ = -1;
+    bool stripMoved_ = false;
     float glideY_ = -1;  // where following is gliding the view to, or −1
     bool dragging_ = false;
     int dragAnchor_ = 0;
@@ -367,6 +394,12 @@ private:
     bool savePromptRequested_ = false;
     bool helpRequested_ = false;
     bool goToRequested_ = false, goToFocus_ = false;
+    // The loops list: asked for, where it opens, and the loop being named.
+    bool loopsRequested_ = false;
+    ImVec2 loopsAt_{0, 0};
+    int loopRenaming_ = -1;
+    bool loopRenameFocus_ = false;
+    char loopNameText_[64] = "";
     char goToText_[8] = "1";
     int helpOpenedFrame_ = -1;
     int pageKey_ = 0;  // a screen on (1) or back (−1), to the end (2) or start (−2)

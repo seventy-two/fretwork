@@ -2,6 +2,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "highway.h"
 #include "imgui.h"
@@ -18,6 +19,11 @@ struct ViewDraw {
     // its start again.
     bool selection = false, looping = false;
     double selA = 0, selB = 0;
+    // A rest between a loop's rounds, in song seconds: the next round's
+    // notes come that much later, and through the rest `now` is short of
+    // selA by what's left of it.
+    double rest = 0;
+    double restBeat = 0;  // a beat of that rest, in song seconds
     ImFont* label = nullptr;
     float k = 1;  // UI scale
     Theme theme = Theme::Dark;
@@ -29,7 +35,21 @@ struct ViewDraw {
 
 // RoundsOf is the times a view draws its notes at: once, or in a loop
 // once for each time round that's in view (highway.h).
-inline Rounds RoundsOf(const ViewDraw& d) { return LoopRounds(d.Looped(), d.selA, d.selB, d.ahead); }
+inline Rounds RoundsOf(const ViewDraw& d) { return LoopRounds(d.Looped(), d.selA, d.selB, d.ahead, d.rest); }
+
+// RestBeats is when the beats inside the rests in view fall, in seconds
+// from now (none behind the hit line): each view draws a beat line there,
+// so a rest is counted down like any other bar.
+inline std::vector<double> RestBeats(const ViewDraw& d) {
+    std::vector<double> out;
+    if (!d.Looped() || d.rest <= 0 || d.restBeat <= 0.01) return out;
+    for (double o : RoundsOf(d).offsets)
+        for (int i = 1; i * d.restBeat < d.rest - 1e-6; i++) {
+            const double t = d.selA + o - i * d.restBeat - d.now;
+            if (t > 0 && t < d.ahead) out.push_back(t);
+        }
+    return out;
+}
 
 struct HighwayDraw : ViewDraw {
     const Highway* hw = nullptr;

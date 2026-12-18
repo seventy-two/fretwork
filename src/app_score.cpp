@@ -88,7 +88,7 @@ void App::scoreView(ImVec2 size) {
     scoreHeader(dl, origin, viewW);
 
     // The cursor: where playing is, as a written tick.
-    double pos = smoothPosition();
+    double pos = cursorSec(smoothPosition());
     vs_.cursorTick = (player_.Playing() || pos > 0.001) && !seq_.plays.empty() ? seq_.WrittenTick(score_, pos) : -1;
     vs_.playing = player_.Playing();
     vs_.showCaret = editMode_;

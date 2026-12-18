@@ -341,6 +341,8 @@ void App::restoreFileState(const StartAt& at) {
     rampStart_ = view_.rampStart;
     rampStep_ = view_.rampStep;
     rampTarget_ = view_.rampTarget;
+    FitLoops(score_, view_.loops);
+    player_.SetRest(view_.rest, view_.restBars);
     loop_ = view_.looping;
     vs_.hasSelection = view_.hasLoop && view_.loopTo > view_.loopFrom;
     vs_.selFrom = view_.loopFrom;
