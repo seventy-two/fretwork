@@ -137,10 +137,31 @@ void importFile(const std::string& from) {
 void frame() {
     if (!ready) return;
     SDL_Event e;
+    bool any = false;
     while (SDL_PollEvent(&e)) {
+        any = true;
         ImGui_ImplSDL3_ProcessEvent(&e);
         if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) importFile(e.drop.data);
     }
+    // When nothing moves and nothing happened, the last frame stays on the
+    // canvas and this one isn't drawn: as the desktop versions wait for
+    // input. A few frames after any input (ImGui settles over two or
+    // three), and four a second anyway, for anything that changes on its
+    // own (a download link found, a file opened from the page).
+    static int settle = 3;
+    static double lastDrawn = 0;
+    const double t0 = emscripten_get_now() / 1000;
+    const float dpr = float(emscripten_get_device_pixel_ratio());
+    if (any || app->Animating() || app->FontsDirty() || (dpr > 0 && std::abs(dpr - app->Scale()) > 0.01f)) settle = 3;
+    if (settle > 0) settle--;
+    else if (t0 - lastDrawn < 0.25) {
+        if (t0 - lastPersist > 10) {
+            lastPersist = t0;
+            persist();
+        }
+        return;
+    }
+    lastDrawn = t0;
     static Uint64 last = SDL_GetTicksNS();
     Uint64 now = SDL_GetTicksNS();
     double dt = double(now - last) / 1e9;
