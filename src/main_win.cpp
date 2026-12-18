@@ -479,6 +479,8 @@ void applyDarkFrame() {
     DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &v, sizeof(v));
 }
 
+constexpr UINT_PTR kMoveTimer = 1;  // draws while the window is dragged
+
 void renderFrame() {
     static bool rendering = false;
     if (rendering || !app) return;
@@ -566,7 +568,20 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (IsWindowVisible(h)) renderFrame();
         }
         return 0;
-    case WM_EXITSIZEMOVE: platform.savePlace(); return 0;
+    // Dragging or sizing the window runs Windows' own loop until it's let
+    // go, which ours waits behind: a timer keeps drawing meanwhile, so
+    // playing goes on moving.
+    case WM_ENTERSIZEMOVE: SetTimer(h, kMoveTimer, USER_TIMER_MINIMUM, nullptr); return 0;
+    case WM_TIMER:
+        if (wParam == kMoveTimer) {
+            renderFrame();
+            return 0;
+        }
+        break;
+    case WM_EXITSIZEMOVE:
+        KillTimer(h, kMoveTimer);
+        platform.savePlace();
+        return 0;
     case WM_GETMINMAXINFO: {
         float scale = ImGui_ImplWin32_GetDpiScaleForHwnd(h);
         auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
