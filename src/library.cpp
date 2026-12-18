@@ -27,7 +27,7 @@ bool IsTabFile(const std::string& path) {
     auto dot = path.rfind('.');
     if (dot == std::string::npos) return false;
     std::string ext = lower(path.substr(dot));
-    return ext == ".gp" || ext == ".gp3" || ext == ".gp4" || ext == ".gp5" || ext == ".gpx" || ext == ".psarc";
+    return ext == ".gp" || ext == ".gp3" || ext == ".gp4" || ext == ".gp5" || ext == ".gpx" || ext == ".psarc" || ext == ".mid" || ext == ".midi";
 }
 
 std::vector<TabFile> ScanTabs(const std::vector<std::string>& dirs) {

@@ -667,6 +667,7 @@ void testEightString() {
 }
 
 void RunRocksmithTests();
+void RunMidiTests();
 
 int main() {
     testSpell();
@@ -693,6 +694,7 @@ int main() {
     RunWriterTests();
     RunRocksmithTests();
     RunWemTests();
+    RunMidiTests();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

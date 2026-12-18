@@ -1,4 +1,5 @@
 #include "gp.h"
+#include "midi.h"
 #include "rocksmith.h"
 
 #include <algorithm>
@@ -15,6 +16,8 @@ Score readAny(const std::vector<uint8_t>& data) {
     if (data.size() >= 4 && std::memcmp(data.data(), "PK\x03\x04", 4) == 0) return ReadGp7(data);
     if (data.size() >= 20 && std::memcmp(data.data() + 1, "FICHIER GUITAR PRO", 18) == 0) return ReadGp3To5(data);
     if (data.size() >= 4 && std::memcmp(data.data(), "PSAR", 4) == 0) return ReadPsarc(data);
+    if (data.size() >= 4 && std::memcmp(data.data(), "MThd", 4) == 0) return ReadMidi(data);
+    if (data.size() >= 12 && std::memcmp(data.data(), "RIFF", 4) == 0 && std::memcmp(data.data() + 8, "RMID", 4) == 0) return ReadMidi(data);
     throw FormatError("not a Guitar Pro file");
 }
 

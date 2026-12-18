@@ -3,9 +3,10 @@
 *Called Fretwork until 1.1.0; settings from then carry over.*
 
 A Guitar Pro tab player and reader for Windows, with dark, light and OLED
-themes. It opens `.gp`, `.gpx`, `.gp5`, `.gp4` and `.gp3` files, shows
-the whole song as tab, standard notation or both, for one track or
-several at once, and plays it with a General MIDI soundfont. Small fixes
+themes. It opens `.gp`, `.gpx`, `.gp5`, `.gp4` and `.gp3` files and
+MIDI files (`.mid`, `.midi`), shows the whole song as tab, standard
+notation or both, for one track or several at once, and plays it with a
+General MIDI soundfont. Small fixes
 (a wrong fret, a note on the wrong string, a rhythm that doesn't add up)
 can be made in place and saved as a Guitar Pro 7 `.gp` file.
 
@@ -155,7 +156,8 @@ that with [alphaTab](https://github.com/CoderLine/alphaTab)'s reading of
 the same files (`npm install` there first); `resave` and
 `tools/roundtrip.sh` check saving; `render` writes a song to WAV;
 `wem2wav` decodes Wwise Vorbis audio (a Rocksmith 2014 song's `.wem`) to
-WAV; `demo` writes the demo song. `tools/icon.py` (Python with Pillow)
+WAV; `midicheck` reads MIDI files and reports how far playback is from
+the files' own note times; `demo` writes the demo song. `tools/icon.py` (Python with Pillow)
 draws the icon, `src/app.ico`.
 
 ## Credits
