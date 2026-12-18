@@ -285,6 +285,7 @@ bool App::Open(const std::string& path, const StartAt& at) {
     vs_.badBars = BadBars(score_);
     state_.Touch(path_);
     restoreFileState(at);
+    loadLocalRecording();
     loadSequence(false);
     // Opened at a bar: playing starts there too.
     if (at.bar > 1 && at.bar <= score_.Bars()) seekTick(score_.masterBars[size_t(at.bar - 1)].start);
@@ -304,11 +305,16 @@ bool App::Open(const std::string& path, const StartAt& at) {
 
 void App::Drop(const std::vector<std::string>& paths) {
     for (const auto& p : paths)
+        if (IsAudioFile(p)) {
+            attachRecording(p);
+            return;
+        }
+    for (const auto& p : paths)
         if (IsTabFile(p)) {
             Open(p);
             return;
         }
-    if (!paths.empty()) message("Shredline can't open that: it reads tabs, MIDI and Rocksmith files", true);
+    if (!paths.empty()) message("Shredline can't open that: it reads tabs, MIDI and Rocksmith files, and recordings to play along with", true);
 }
 
 void App::defaultTracks(int track) {
@@ -671,6 +677,7 @@ void App::Frame() {
     }
     settingsWindow();
     lyricsWindow();
+    syncWindow();
     toast();
 }
 

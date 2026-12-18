@@ -202,6 +202,7 @@ void Player::Reload(Sequence seq, double sec) {
 
 void Player::seekLocked(double sec) {
     silence();
+    leadIn_ = 0;
     backing_.Reset();
     sec = std::clamp(sec, 0.0, seq_.length);
     auto byTime = [](const Event& e, double t) { return e.time < t; };
@@ -253,10 +254,20 @@ void Player::Play() {
     playing_ = true;
 }
 
+void Player::PlayWithLeadIn(double sec) {
+    Play();
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!playing_ || backing_.Empty() || sec <= 0) return;
+    countIn_ = 0;
+    leadIn_ = sec;
+    backing_.Reset();
+}
+
 void Player::Pause() {
     std::lock_guard<std::mutex> lock(mu_);
     playing_ = false;
     countIn_ = 0;
+    leadIn_ = 0;
     rest_ = 0;
     silence();
 }
@@ -387,10 +398,17 @@ void Player::Render(float* out, unsigned frames) {
     const unsigned kBlock = 64;
     while (frames > 0) {
         unsigned n = std::min(frames, kBlock);
-        double recAt = -1;  // where the recording plays from in this block, if it does
+        double recAt = 0;  // where the recording plays from in this block, if it does
+        bool recOn = false;
         if (playing_) {
             double step = double(n) / kRate * speed_;
-            if (countIn_ > 0) {
+            if (leadIn_ > 0) {
+                // The recording alone, up to where playing is.
+                recAt = pos_ - leadIn_;
+                recOn = true;
+                leadIn_ = leadIn_ - step;
+                if (leadIn_ <= 0) leadIn_ = 0;
+            } else if (countIn_ > 0) {
                 // Count-in clicks: always heard, the metronome or not.
                 double elapsed = countBeats_ * countBeat_ - countIn_;
                 while (countDone_ < countBeats_ && countDone_ * countBeat_ <= elapsed + step) {
@@ -426,6 +444,7 @@ void Player::Render(float* out, unsigned frames) {
                     pos = from_;
                 }
                 recAt = pos;
+                recOn = true;
                 double stop = std::min(pos + step, end);
                 while (next_ < seq_.events.size() && seq_.events[next_].time < stop) apply(seq_.events[next_++]);
                 while (nextClick_ < seq_.clicks.size() && seq_.clicks[nextClick_].time < stop) {
@@ -463,7 +482,8 @@ void Player::Render(float* out, unsigned frames) {
             testClock_ = t + step;
         }
         tsf_render_float(synth_, out, int(n), 0);
-        if (recAt >= 0 && !backing_.Empty()) {
+        if (recOn) recPos_ = recAt + recOffset_ + double(n) / kRate * speed_;
+        if (recOn && !backing_.Empty()) {
             bool solo = false;
             for (const auto& m : mix_) solo |= m.solo;
             if (!recMix_.mute && (recMix_.solo || !solo)) backing_.Render(out, n, recAt + recOffset_, speed_, recMix_.volume * master_);

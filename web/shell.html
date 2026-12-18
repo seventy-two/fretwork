@@ -32,7 +32,7 @@
   @keyframes run { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
   @media (prefers-reduced-motion: reduce) { #loading .name, #loading .bar.waiting i { animation: none; } #loading { transition: none; } }
-  #pick { display: none; }
+  #pick, #pickaudio { display: none; }
 </style>
 </head>
 <body>
@@ -43,6 +43,7 @@
 </div>
 <canvas id="canvas" tabindex="-1"></canvas>
 <input id="pick" type="file" accept=".gp,.gpx,.gp5,.gp4,.gp3,.psarc,.mid,.midi">
+<input id="pickaudio" type="file" accept=".mp3,.wav,.flac,.ogg,.oga,audio/mpeg,audio/wav,audio/flac,audio/ogg">
 <script>
   const statusEl = document.getElementById("status"), progressEl = document.getElementById("progress");
   var Module = {
@@ -63,7 +64,7 @@
     },
     onAbort() { statusEl.textContent = "Shredline stopped: reload the page to start it again."; },
   };
-  document.getElementById("pick").addEventListener("change", async (e) => {
+  for (const id of ["pick", "pickaudio"]) document.getElementById(id).addEventListener("change", async (e) => {
     const f = e.target.files[0];
     e.target.value = "";
     if (!f) return;

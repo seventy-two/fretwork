@@ -34,6 +34,7 @@ void App::loadSequence(bool keepPlace) {
     songOrder_ = PlayOrder(score_);
     selOrder_ = wantedOrder();
     seq_ = BuildSequence(score_, selOrder_.empty() ? nullptr : &selOrder_);
+    syncSequence();
     seqStamp_++;
     if (keepPlace && playing) player_.Reload(seq_, std::min(pos, seq_.length));
     else player_.Load(seq_);
@@ -170,6 +171,12 @@ void App::togglePlay() {
         speed_ = rampStart_;
         player_.SetSpeed(speed_);
     }
+    // From the very start, a recording's intro before the tab's first bar
+    // plays first.
+    if (localRecording() && !recTimes_.empty() && recTimes_[0] > 0.05 && player_.Position() < 1e-3 && !selectionSpan(a, b)) {
+        player_.PlayWithLeadIn(recTimes_[0]);
+        return;
+    }
     player_.Play();
 }
 
@@ -249,8 +256,9 @@ std::string App::PlayReport() const {
     char buf[200];
     double a = 0, b = 0;
     const bool sel = selectionSpan(a, b);
-    std::snprintf(buf, sizeof buf, "pos %.3f rest %.3f loops %d speed %.2f playing %d looping %d sel %.3f-%.3f kept %d", player_.Position(), player_.Resting(),
-                  player_.Loops(), speed_, player_.Playing() ? 1 : 0, loop_ ? 1 : 0, sel ? a : 0.0, sel ? b : 0.0, int(view_.loops.size()));
+    std::snprintf(buf, sizeof buf, "pos %.3f rest %.3f loops %d speed %.2f playing %d looping %d sel %.3f-%.3f kept %d rec %.3f recstart %.3f", player_.Position(), player_.Resting(),
+                  player_.Loops(), speed_, player_.Playing() ? 1 : 0, loop_ ? 1 : 0, sel ? a : 0.0, sel ? b : 0.0, int(view_.loops.size()),
+                  player_.RecordingTime(), recTimes_.empty() ? 0.0 : recTimes_[0]);
     return buf;
 }
 

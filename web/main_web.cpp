@@ -40,6 +40,7 @@ bool ready = false;      // /data has been read back from IndexedDB
 double lastPersist = 0;  // when settings were last written out
 
 const char* kTabs = "/data/tabs";
+const char* kRecordings = "/data/recordings";  // recordings to play along with, kept like the tabs
 
 // persist writes the settings and copies /data to IndexedDB.
 void persist() {
@@ -130,6 +131,11 @@ public:
         EM_ASM({ document.getElementById("pick").click(); });
         return false;  // the page calls fw_import when a file is chosen
     }
+    bool CanPickAudio() override { return true; }
+    bool PickAudio(std::string&) override {
+        EM_ASM({ document.getElementById("pickaudio").click(); });
+        return false;  // the page calls fw_import, and the file comes through Drop
+    }
     bool WindowButtons() override { return false; }
     bool Folders() override { return false; }
     // Full screen is the page's (the canvas fills the page already), by
@@ -211,15 +217,16 @@ WebPlatform platform;
 // the library next time, and opens it.
 void importFile(const std::string& from) {
     std::error_code ec;
-    fs::create_directories(kTabs, ec);
-    fs::path to = fs::path(kTabs) / fs::path(from).filename();
+    const bool audio = fw::IsAudioFile(from);
+    fs::create_directories(audio ? kRecordings : kTabs, ec);
+    fs::path to = fs::path(audio ? kRecordings : kTabs) / fs::path(from).filename();
     if (fs::path(from) != to) fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
     fs::remove(from, ec);
     if (ec) {
         app->Drop({from});
         return;
     }
-    app->Rescan();
+    if (!audio) app->Rescan();
     app->Drop({to.string()});
     persist();
 }

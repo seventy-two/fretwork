@@ -389,6 +389,10 @@ struct Script {
             std::string rest;
             std::getline(in, rest);
             app->Open(rest.substr(rest.find_first_not_of(' ')));
+        } else if (cmd == "drop") {
+            std::string rest;
+            std::getline(in, rest);
+            app->Drop({rest.substr(rest.find_first_not_of(' '))});
         } else if (cmd == "animating") {
             std::printf("animating %d\n", app->Animating() ? 1 : 0);
         } else if (cmd == "pos") {

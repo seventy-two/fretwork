@@ -54,6 +54,10 @@ public:
     void Reload(Sequence seq, double sec);
 
     void Play();
+    // PlayWithLeadIn plays, starting with this many seconds of the
+    // recording alone from before where playing is (the song's intro
+    // ahead of the tab's first bar, say); Position waits there meanwhile.
+    void PlayWithLeadIn(double sec);
     void Pause();
     bool Playing() const { return playing_; }
     // Seek moves to a time in the song (seconds at full speed).
@@ -84,6 +88,10 @@ public:
     // speed; during a count-in it stays where playing will start.
     double Position() const { return pos_; }
     bool CountingIn() const { return countIn_ > 0; }
+    bool LeadingIn() const { return leadIn_ > 0; }
+    // RecordingTime is where in the recording the audio thread has got
+    // to, in its seconds (ahead of what's heard by the output's latency).
+    double RecordingTime() const { return recPos_; }
     // Resting is how much is left of a rest between a loop's rounds, in
     // song seconds; 0 when not in one. Position waits at the loop's start.
     double Resting() const { return rest_; }
@@ -127,6 +135,8 @@ private:
     std::atomic<int> loops_{0};
     std::atomic<bool> playing_{false};
     std::atomic<double> countIn_{0};  // seconds of count-in left
+    std::atomic<double> leadIn_{0};   // seconds of the recording's lead-in left
+    std::atomic<double> recPos_{0};
     double countBeat_ = 0.5;          // its beat length
     int countBeats_ = 0, countDone_ = 0;
     // The rest between a loop's rounds: what's asked for, and the one

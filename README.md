@@ -23,6 +23,14 @@ along: in the mixer it has its own strip, and the tracks start muted so
 you can unmute or solo the part you're learning. Slowed down, the
 recording keeps its pitch.
 
+Any tab can play along with a recording of the song too: add an MP3, WAV,
+FLAC or Ogg file from the mixer, or drop it on the window. To line the two
+up, tap the first beat of each bar as the recording plays (a few bars do
+for a steady band; tap on through where it speeds up or slows down), and
+nudge by ear against the metronome. The tab's timing is then stretched to
+fit the recording, so the score and highway follow the band, and slowing
+down, looping and the rest work as they do with the tab alone.
+
 It's not a tab editor: there's no adding tracks, no bar or score set-up.
 
 ![Dark](docs/dark.png)

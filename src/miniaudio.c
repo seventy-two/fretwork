@@ -1,6 +1,5 @@
-// miniaudio's implementation, playback only.
+// miniaudio's implementation: playback, and decoding (a recording to play along with).
 #define MINIAUDIO_IMPLEMENTATION
-#define MA_NO_DECODING
 #define MA_NO_ENCODING
 #define MA_NO_GENERATION
 #define MA_NO_RESOURCE_MANAGER

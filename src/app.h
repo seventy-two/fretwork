@@ -79,6 +79,11 @@ public:
     virtual void SetTitle(const std::string& title) = 0;
     // PickFile shows the system's open dialog; false if cancelled or there's none.
     virtual bool PickFile(std::string& path) { return false; }
+    // PickAudio shows an open dialog for an audio file (a recording to play
+    // along with); CanPickAudio is whether there's one. In the browser the
+    // file chosen comes through Drop instead, so it gives false.
+    virtual bool CanPickAudio() { return false; }
+    virtual bool PickAudio(std::string& path) { return false; }
     // Audio is false to play nothing (tests): the app renders silently instead.
     virtual bool Audio() { return true; }
     // WindowButtons is false where the window isn't the app's to minimise,
@@ -420,6 +425,29 @@ private:
     void lyricsPoll();
     void useLyrics(const FoundLyrics& f, int track);
     void lyricsWindow();
+    // Playing along with a recording from a file (app_recording.cpp): its
+    // audio, the song's plays by the tab's tempo and their times in it,
+    // and tapping out the bars to sync them.
+    std::shared_ptr<const std::vector<int16_t>> recPcm_;
+    std::vector<double> songStarts_, recTimes_;
+    std::vector<std::pair<int, int>> songPlays_;  // the song's plays: bar, occurrence
+    Tapper tapper_;
+    bool syncRequested_ = false;
+    int tapBar_ = 1;
+    double tapFlash_ = -10;  // when the last tap was taken
+    std::string tapNote_;
+    bool localRecording() const { return recPcm_ != nullptr; }
+    bool decodeRecording(const std::string& path, std::string& err);
+    void loadLocalRecording();
+    void attachRecording(const std::string& path);
+    void removeRecording();
+    void syncSequence();
+    void applySync();
+    void startTapping(int bar);
+    void tap();
+    void finishTapping();
+    void addRecordingClicked();
+    void syncWindow();
     DrumChart drums_;
     int drumTrack_ = -2, drumStamp_ = -1;
     bool drumLeft_ = false;  // which way round drums_ was built

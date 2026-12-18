@@ -134,6 +134,13 @@ void App::mixer(ImVec2 size) {
         valueBeside(vt);
         if (isRec) {
             if (changed) player_.SetRecordingMix(m);
+            if (localRecording()) {
+                ImGui::TextDisabled("%s", u8(fs::u8path(view_.recording).filename()).c_str());
+                if (ImGui::SmallButton(view_.sync.empty() ? "Sync it" : "Sync")) syncRequested_ = true;
+                tooltip("Line the tab up with the recording: tap along, and nudge");
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Remove")) removeRecording();
+            }
             ImGui::Dummy(ImVec2(0, 2 * k));
             ImVec2 a(stripAt.x - 14 * k, stripAt.y - 3 * k), b(stripAt.x + cw + 14 * k, ImGui::GetCursorScreenPos().y - 3 * k);
             dl->ChannelsSetCurrent(0);
@@ -172,6 +179,21 @@ void App::mixer(ImVec2 size) {
             dl->ChannelsMerge();
         }
         ImGui::PopID();
+    }
+    // A recording to play along with, for a tab that hasn't one.
+    if (!rec && !score_.recording) {
+        ImGui::Dummy(ImVec2(0, 4 * k));
+        ImVec2 a = ImGui::GetCursorScreenPos();
+        dl->AddLine(ImVec2(a.x - 14 * k, a.y + 0.5f), ImVec2(a.x + ImGui::GetContentRegionAvail().x + 14 * k, a.y + 0.5f), U32(p.border, 0.8f), 1);
+        ImGui::Dummy(ImVec2(0, 4 * k));
+        ImGui::PushFont(bold_);
+        ImGui::TextUnformatted("Play along with a recording");
+        ImGui::PopFont();
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", plat_->CanPickAudio() ? "The song itself, from an MP3, WAV, FLAC or Ogg file: add one, or drop it on the window."
+                                                         : "The song itself, from an MP3, WAV, FLAC or Ogg file: drop one on the window.");
+        ImGui::PopTextWrapPos();
+        if (plat_->CanPickAudio() && ImGui::Button("Add a recording")) addRecordingClicked();
     }
     chromeShadow(dl, panel, size);
     ImGui::EndChild();

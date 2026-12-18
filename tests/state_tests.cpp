@@ -328,8 +328,26 @@ void testFoundLyrics() {
     CHECK(!b.files["/songs/b.gp"].lyricsLooked && b.files["/songs/b.gp"].lyrics.Empty());
 }
 
+void testRecordingState() {
+    // A file's recording and its sync points are kept.
+    State a;
+    FileState& f = a.files["/songs/a.gp"];
+    f.recording = "/music/a.mp3";
+    f.sync = {{0, 12.25}, {40, 98.5}};
+    a.files["/songs/b.gp"];
+    std::string p = (fs::temp_directory_path() / "shredline-test-recording.json").string();
+    SaveState(a, p);
+    State b = LoadState(p);
+    fs::remove(p);
+    const FileState& g = b.files["/songs/a.gp"];
+    CHECK(g.recording == "/music/a.mp3");
+    CHECK(g.sync.size() == 2 && g.sync[1].play == 40 && g.sync[1].rec == 98.5);
+    CHECK(b.files["/songs/b.gp"].recording.empty() && b.files["/songs/b.gp"].sync.empty());
+}
+
 void RunStateTests() {
     testFoundLyrics();
+    testRecordingState();
     testWrongKinds();
     testNotJson();
     testVersions();

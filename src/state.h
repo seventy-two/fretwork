@@ -11,6 +11,7 @@
 #include "loops.h"
 #include "player.h"
 #include "sing.h"
+#include "sync.h"
 #include "theme.h"
 
 namespace fw {
@@ -42,6 +43,10 @@ struct FileState {
     // own; and whether they've been looked for when it opened.
     FoundLyrics lyrics;
     bool lyricsLooked = false;
+    // A recording to play along with, from a file, and where the tab's
+    // bars fall in it (see sync.h).
+    std::string recording;
+    std::vector<SyncPoint> sync;
     long long used = 0;  // when it was last open, for trimming
 };
 

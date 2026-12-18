@@ -304,6 +304,21 @@ public:
         path = narrow(buf);
         return true;
     }
+    bool CanPickAudio() override { return true; }
+    bool PickAudio(std::string& path) override {
+        wchar_t buf[4096] = L"";
+        OPENFILENAMEW of{sizeof(of)};
+        of.hwndOwner = hwnd;
+        of.lpstrFilter = L"Recordings\0*.mp3;*.wav;*.flac;*.ogg;*.oga\0All files\0*.*\0";
+        of.lpstrFile = buf;
+        of.nMaxFile = DWORD(std::size(buf));
+        of.lpstrTitle = L"Add a recording to play along with";
+        of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;
+        if (!GetOpenFileNameW(&of)) return false;
+        path = narrow(buf);
+        framesWanted = 3;
+        return true;
+    }
     // PickFolder is Explorer's folder picker; the app waits for it, as it
     // does for PickFile's.
     void PickFolder() override {

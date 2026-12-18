@@ -10,14 +10,14 @@ CFLAGS ?= -O2
 LDLIBS := -lpthread -ldl -lm
 
 CORE := src/model.cpp src/gp.cpp src/gp345.cpp src/gpif.cpp src/gpwrite.cpp src/drumkit_data.cpp src/notation.cpp \
-	src/playorder.cpp src/loops.cpp src/sequence.cpp src/player.cpp src/backing.cpp src/edit.cpp src/layout.cpp src/highway.cpp src/piano.cpp src/sing.cpp src/drums.cpp src/psarc.cpp src/rocksmith.cpp src/wem.cpp src/midi.cpp src/fingering.cpp
+	src/playorder.cpp src/loops.cpp src/sequence.cpp src/player.cpp src/backing.cpp src/edit.cpp src/layout.cpp src/highway.cpp src/piano.cpp src/sing.cpp src/drums.cpp src/psarc.cpp src/rocksmith.cpp src/wem.cpp src/midi.cpp src/fingering.cpp src/sync.cpp
 CORE_C := third_party/miniz/miniz.c src/miniaudio.c src/stb_vorbis.c
 CORE_X := third_party/pugixml/pugixml.cpp
 IMGUI := third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp \
 	third_party/imgui/imgui_widgets.cpp
 # The app's own files: a new one goes here (the browser build takes this
 # list too) and in build.bat's APP.
-APP := src/app.cpp src/app_chrome.cpp src/app_dialogs.cpp src/app_highway.cpp src/app_keys.cpp src/app_lyrics.cpp src/app_sound.cpp src/app_mixer.cpp src/app_play.cpp \
+APP := src/app.cpp src/app_chrome.cpp src/app_dialogs.cpp src/app_highway.cpp src/app_keys.cpp src/app_lyrics.cpp src/app_sound.cpp src/app_recording.cpp src/app_mixer.cpp src/app_play.cpp \
 	src/app_score.cpp src/app_settings.cpp src/app_widgets.cpp src/scoreview.cpp src/highwayview.cpp src/pianoview.cpp src/singview.cpp src/drumview.cpp src/theme.cpp \
 	src/library.cpp src/state.cpp src/bravura_data.cpp linux/main_linux.cpp \
 	third_party/imgui/backends_linux/imgui_impl_sdl3.cpp third_party/imgui/backends_linux/imgui_impl_opengl3.cpp
@@ -30,7 +30,7 @@ all: build/shredline build/tests tools build/fonts/ChakraPetch-Bold.ttf build/ww
 build/shredline: $(CORE_O) $(call obj,$(IMGUI) $(APP))
 	$(CXX) $(LDFLAGS) -o $@ $^ $(shell pkg-config --libs sdl3) $(LDLIBS)
 
-build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp tests/rocksmith_tests.cpp tests/wem_tests.cpp tests/midi_tests.cpp tests/drum_tests.cpp tests/state_tests.cpp tests/loop_tests.cpp src/scoreview.cpp src/state.cpp src/theme.cpp $(IMGUI))
+build/tests: $(CORE_O) $(call obj,tests/tests.cpp tests/edit_tests.cpp tests/writer_tests.cpp tests/rocksmith_tests.cpp tests/wem_tests.cpp tests/midi_tests.cpp tests/drum_tests.cpp tests/state_tests.cpp tests/loop_tests.cpp tests/sync_tests.cpp src/scoreview.cpp src/state.cpp src/theme.cpp $(IMGUI))
 	$(CXX) -o $@ $^ $(LDLIBS)
 
 test: build/tests

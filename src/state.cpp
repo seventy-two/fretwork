@@ -236,6 +236,11 @@ State readState(const json& j) {
                 fs_.lyrics.synced = val(l, "synced", std::string());
                 fs_.lyrics.track = val(l, "track", -1);
             }
+            fs_.recording = val(f, "recording", std::string());
+            if (f.contains("sync") && f["sync"].is_array())
+                for (const auto& pt : f["sync"])
+                    if (pt.is_array() && pt.size() == 2 && pt[0].is_number_integer() && pt[1].is_number())
+                        fs_.sync.push_back({pt[0].get<int>(), pt[1].get<double>()});
             s.files[path] = fs_;
         }
     }
@@ -306,6 +311,12 @@ void SaveState(const State& s, const std::string& path) {
         if (!f.lyrics.Empty())
             jf["lyrics"] = {{"id", f.lyrics.id}, {"artist", f.lyrics.artist}, {"title", f.lyrics.title},
                             {"plain", f.lyrics.plain}, {"synced", f.lyrics.synced}, {"track", f.lyrics.track}};
+        if (!f.recording.empty()) {
+            jf["recording"] = f.recording;
+            json sp = json::array();
+            for (const auto& pt : f.sync) sp.push_back({pt.play, pt.rec});
+            jf["sync"] = sp;
+        }
         files[p] = jf;
     }
     j["files"] = files;
