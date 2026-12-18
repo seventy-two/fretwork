@@ -78,6 +78,12 @@ struct Highway {
 // NoteName is a pitch's name, sharp or flat as asked: C, F#, Bb.
 std::string NoteName(int pitch, bool flat);
 
+// FlatTuning says how a tuning's strings are named wherever they're named
+// (the toolbar, the highway, its View list), with one kind of accidental
+// for the lot: sharps (false) when the lowest string is a C#, F# or G#,
+// as in drop tunings, else flats (Eb standard and the like).
+bool FlatTuning(const std::vector<int>& tuning);
+
 // BuildHighway makes the gems of a track's first staff over a sequence's
 // plays. An empty highway for drum tracks. With a pair (from PairTrack),
 // the two tracks are one instrument with a string more.

@@ -643,6 +643,14 @@ void testNoteNames() {
     CHECK(NoteName(42, false) == "F#");
     CHECK(NoteName(46, true) == "Bb");
     CHECK(NoteName(-1, false) == "B");
+    // A tuning's strings are named with one kind of accidental: flats,
+    // unless the lowest string is a C#, F# or G#.
+    CHECK(FlatTuning({40, 45, 50, 55, 59, 64}));  // E standard: nothing to spell
+    CHECK(FlatTuning({39, 44, 49, 54, 58, 63}));  // Eb standard
+    CHECK(!FlatTuning({37, 44, 49, 54, 58, 63}));  // drop C#
+    CHECK(!FlatTuning({30, 35, 40, 45, 50, 54, 59}));  // a seven-string from F#
+    CHECK(FlatTuning({64, 59, 55, 50, 45, 39}));  // in any order
+    CHECK(FlatTuning({}));
 }
 
 void testEightString() {

@@ -22,19 +22,12 @@ std::string clock(double sec) {
     return buf;
 }
 
+// tuningText is a staff's strings by name, the lowest first, sharp or flat
+// as FlatTuning has it.
 std::string tuningText(const Staff& st) {
-    // One kind of accidental for the lot: sharps when the lowest string is
-    // a C#, F# or G# (drop tunings), else flats (Eb standard and the like).
-    static const char* sharps[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-    static const char* flats[] = {"C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"};
-    bool sharp = false;
-    if (!st.tuning.empty()) {
-        int low = ((*std::min_element(st.tuning.begin(), st.tuning.end()) % 12) + 12) % 12;
-        sharp = low == 1 || low == 6 || low == 8;
-    }
+    const bool flat = FlatTuning(st.tuning);
     std::string out;
-    for (auto it = st.tuning.rbegin(); it != st.tuning.rend(); ++it)
-        out += std::string(out.empty() ? "" : " ") + (sharp ? sharps : flats)[((*it % 12) + 12) % 12];
+    for (auto it = st.tuning.rbegin(); it != st.tuning.rend(); ++it) out += std::string(out.empty() ? "" : " ") + NoteName(*it, flat);
     return out;
 }
 

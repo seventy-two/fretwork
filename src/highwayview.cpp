@@ -11,7 +11,9 @@ namespace fw {
 
 namespace {
 
-const char* kNames[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+// stringName is a string's name (1 the lowest), spelt as the toolbar
+// spells the tuning.
+std::string stringName(const Highway& hw, int string) { return NoteName(hw.tuning[size_t(string - 1)], FlatTuning(hw.tuning)); }
 
 // The frets with dots on a guitar's neck.
 bool inlay(int fret) {
@@ -306,8 +308,8 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
     for (int s = 1; s <= n; s++) {
         ImVec4 c = LaneColour(s, n, d.theme);
         dl->AddLine(ImVec2(left, yOf(s)), ImVec2(right, yOf(s)), U32(c, 0.45f), (1.0f + 0.3f * float(n - s)) * k);
-        int pitch = hw.tuning[size_t(s - 1)];
-        const char* name = kNames[((pitch % 12) + 12) % 12];
+        const std::string nm = stringName(hw, s);
+        const char* name = nm.c_str();
         ImVec2 ts = lf->CalcTextSizeA(15 * k, 1e9f, 0, name);
         dl->AddText(lf, 15 * k, ImVec2(left - ts.x - 12 * k, yOf(s) - ts.y / 2), U32(c, 0.9f), name);
     }
@@ -1075,8 +1077,8 @@ void drawLanes(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
         // String names under it.
         float ny = P.hitY + hitH / 2 + 8 * k;
         for (int s = 1; s <= n; s++) {
-            int pitch = hw.tuning[size_t(s - 1)];
-            const char* name = kNames[((pitch % 12) + 12) % 12];
+            const std::string nm = stringName(hw, s);
+            const char* name = nm.c_str();
             ImVec2 ts = lf->CalcTextSizeA(15 * k, 1e9f, 0, name);
             dl->AddText(lf, 15 * k, ImVec2(P.X(across(s), 0) - ts.x / 2, ny), U32(LaneColour(s, n, d.theme), 0.85f), name);
         }
@@ -1515,8 +1517,8 @@ void drawFretboard(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d
             dl->AddLine(a, b, U32(on ? Mixed(c, light ? black : white, 0.15f + 0.3f * f) : c, on ? 1.0f : 0.9f), th);
             if (!light) dl->AddLine(a, b, U32(Mixed(c, white, 0.6f), on ? 0.8f : 0.45f), std::max(1.0f, th * 0.3f));
             // Its name at the panel's left edge, on a patch of paper.
-            int pitch = hw.tuning[size_t(s - 1)];
-            const char* name = kNames[((pitch % 12) + 12) % 12];
+            const std::string nm = stringName(hw, s);
+            const char* name = nm.c_str();
             ImVec2 ts = lf->CalcTextSizeA(15 * k, 1e9f, 0, name);
             float x = pos.x + 12 * k, y = a.y + (b.y - a.y) * (x + ts.x / 2 - a.x) / std::max(1.0f, b.x - a.x);
             dl->AddRectFilled(ImVec2(pos.x, y - ts.y / 2 - 1 * k), ImVec2(x + ts.x + 6 * k, y + ts.y / 2 + 1 * k), U32(pal.paper, 0.9f));

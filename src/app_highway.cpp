@@ -392,7 +392,7 @@ void App::stringsView(ImVec2 size, int track) {
             std::vector<std::pair<std::string, std::pair<ImVec4, std::string>>> items;
             const int n = hw_.strings;
             for (int s = n; s >= 1; s--) {
-                std::string name = size_t(s - 1) < hw_.tuning.size() ? NoteName(hw_.tuning[size_t(s - 1)], true) : std::to_string(s);
+                std::string name = size_t(s - 1) < hw_.tuning.size() ? NoteName(hw_.tuning[size_t(s - 1)], FlatTuning(hw_.tuning)) : std::to_string(s);
                 items.push_back({StringKey(StringSlot(s, n)), {LaneColour(s, n, state_.theme), name}});
             }
             colourGrid(items, n > 6 ? 4 : 3);
