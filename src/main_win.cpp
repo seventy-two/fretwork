@@ -574,7 +574,10 @@ void renderFrame() {
     context->ClearRenderTargetView(into, clear);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
     present.End(context, target);
-    HRESULT hr = swapChain->Present(platform.test ? 0 : 1, 0);
+    // Being dragged, the frames are already in step with the screen (the
+    // thread waits for each refresh): waiting again here would leave the
+    // mouse no time.
+    HRESULT hr = swapChain->Present(platform.test || moving ? 0 : 1, 0);
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
         if (!recreateDevice()) PostQuitMessage(1);
     }
@@ -645,6 +648,11 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_ENTERSIZEMOVE: startMoveFrames(h); return 0;
     case kMoveFrame:
         moveFramePending = false;
+        // A posted message comes before the mouse in Windows' queue: with
+        // a frame always asked for, sizing would never see the mouse move
+        // and the window would stick. So the mouse goes first (sizing
+        // draws on each WM_SIZE anyway).
+        if (HIWORD(GetQueueStatus(QS_INPUT)) & QS_INPUT) return 0;
         renderFrame();
         return 0;
     case WM_EXITSIZEMOVE:
