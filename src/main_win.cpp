@@ -12,6 +12,7 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <d3d11.h>
+#include <dbghelp.h>
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -398,14 +399,17 @@ WinPlatform platform;
 fw::Present present;  // the 10-bit frame, dithered to the window
 int targetW = 0, targetH = 0;
 
-void createTarget() {
+// createTarget is false if the back buffer couldn't be had (the device
+// was lost).
+bool createTarget() {
     ID3D11Texture2D* back = nullptr;
-    swapChain->GetBuffer(0, IID_PPV_ARGS(&back));
-    device->CreateRenderTargetView(back, nullptr, &target);
+    if (FAILED(swapChain->GetBuffer(0, IID_PPV_ARGS(&back))) || !back) return false;
+    HRESULT hr = device->CreateRenderTargetView(back, nullptr, &target);
     D3D11_TEXTURE2D_DESC d;
     back->GetDesc(&d);
     targetW = int(d.Width), targetH = int(d.Height);
     back->Release();
+    return SUCCEEDED(hr) && target;
 }
 
 void releaseTarget() {
@@ -429,8 +433,7 @@ bool createDevice() {
         hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, levels, 2, D3D11_SDK_VERSION,
                                            &sd, &swapChain, &device, nullptr, &context);
     if (FAILED(hr)) return false;
-    createTarget();
-    return true;
+    return createTarget();
 }
 
 void destroyDevice() {
@@ -439,6 +442,18 @@ void destroyDevice() {
     if (swapChain) swapChain->Release();
     if (context) context->Release();
     if (device) device->Release();
+    swapChain = nullptr, context = nullptr, device = nullptr;
+}
+
+// recreateDevice starts Direct3D again after the device was lost (a
+// driver reset, or the graphics card changing); false if it can't.
+bool recreateDevice() {
+    ImGui_ImplDX11_Shutdown();
+    destroyDevice();
+    present = fw::Present();
+    if (!createDevice()) return false;
+    ImGui_ImplDX11_Init(device, context);
+    return true;
 }
 
 // saveShot writes the back buffer to a 24-bit BMP.
@@ -522,10 +537,26 @@ void renderFrame() {
     if (rendering || !app) return;
     rendering = true;
     if (resizeW != 0) {
+        // Nothing may still hold the window's buffers, the context's
+        // bindings included, or they can't be resized.
         releaseTarget();
-        swapChain->ResizeBuffers(0, resizeW, resizeH, DXGI_FORMAT_UNKNOWN, 0);
+        context->OMSetRenderTargets(0, nullptr, nullptr);
+        context->ClearState();
+        context->Flush();
+        HRESULT hr = swapChain->ResizeBuffers(0, resizeW, resizeH, DXGI_FORMAT_UNKNOWN, 0);
         resizeW = resizeH = 0;
-        createTarget();
+        bool lost = hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET;
+        if (lost || !createTarget()) {
+            if (!recreateDevice()) {
+                rendering = false;
+                PostQuitMessage(1);
+                return;
+            }
+        }
+    }
+    if (!target) {
+        rendering = false;
+        return;
     }
     if (app->FontsDirty()) {
         app->ReloadFonts();
@@ -543,7 +574,10 @@ void renderFrame() {
     context->ClearRenderTargetView(into, clear);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
     present.End(context, target);
-    swapChain->Present(platform.test ? 0 : 1, 0);
+    HRESULT hr = swapChain->Present(platform.test ? 0 : 1, 0);
+    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+        if (!recreateDevice()) PostQuitMessage(1);
+    }
     rendering = false;
 }
 
@@ -673,7 +707,57 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam) {
 
 }  // namespace
 
+// crashed writes what went wrong, and where, to crash.log in the app's
+// folder of settings (with a minidump beside it), so a crash can be found.
+LONG WINAPI crashed(EXCEPTION_POINTERS* ep) {
+    static std::atomic<bool> once{false};
+    if (once.exchange(true)) return EXCEPTION_CONTINUE_SEARCH;
+    wchar_t dir[MAX_PATH];
+    DWORD n = GetEnvironmentVariableW(L"APPDATA", dir, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH - 40) return EXCEPTION_CONTINUE_SEARCH;
+    std::wstring base = std::wstring(dir) + L"\\shredline";
+    CreateDirectoryW(base.c_str(), nullptr);
+    HMODULE exe = GetModuleHandleW(nullptr);
+    auto rva = [&](DWORD64 a) -> long long {
+        HMODULE m = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(a), &m);
+        return m == exe ? (long long)(a - DWORD64(exe)) : -1;
+    };
+    if (FILE* f = _wfopen((base + L"\\crash.log").c_str(), L"a")) {
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        std::fprintf(f, "%04d-%02d-%02d %02d:%02d:%02d crash %08lX at %p (exe+%llX)\n", t.wYear, t.wMonth, t.wDay, t.wHour,
+                     t.wMinute, t.wSecond, ep->ExceptionRecord->ExceptionCode, ep->ExceptionRecord->ExceptionAddress,
+                     rva(DWORD64(ep->ExceptionRecord->ExceptionAddress)));
+        // The stack, as offsets into the exe (-1: in another module).
+        CONTEXT c = *ep->ContextRecord;
+        STACKFRAME64 sf{};
+        sf.AddrPC.Offset = c.Rip, sf.AddrPC.Mode = AddrModeFlat;
+        sf.AddrFrame.Offset = c.Rbp, sf.AddrFrame.Mode = AddrModeFlat;
+        sf.AddrStack.Offset = c.Rsp, sf.AddrStack.Mode = AddrModeFlat;
+        HANDLE proc = GetCurrentProcess(), thread = GetCurrentThread();
+        SymInitialize(proc, nullptr, TRUE);
+        for (int i = 0; i < 40 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, thread, &sf, &c, nullptr,
+                                                SymFunctionTableAccess64, SymGetModuleBase64, nullptr);
+             i++) {
+            long long r = rva(sf.AddrPC.Offset);
+            if (r >= 0) std::fprintf(f, "  exe+%llX\n", r);
+            else std::fprintf(f, "  %p\n", (void*)sf.AddrPC.Offset);
+        }
+        std::fclose(f);
+    }
+    HANDLE dump = CreateFileW((base + L"\\crash.dmp").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (dump != INVALID_HANDLE_VALUE) {
+        MINIDUMP_EXCEPTION_INFORMATION mi{GetCurrentThreadId(), ep, FALSE};
+        MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), dump, MiniDumpNormal, &mi, nullptr, nullptr);
+        CloseHandle(dump);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int show) {
+    SetUnhandledExceptionFilter(crashed);
     Args args = parseArgs(cmdLine);
     platform.test = !args.shot.empty();
     // One at a time: a second start passes on its command line.

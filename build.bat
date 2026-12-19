@@ -50,7 +50,7 @@ if not exist build\wwise\packed_codebooks_aoTuV_603.bin (
 
 echo Building shredline.exe...
 rc /nologo /fo build\app.res src\app.rc || exit /b 1
-cl %CXXFLAGS% /Fobuild\obj\ /Fe:build\shredline.exe src\main_win.cpp %APP% %CORE% %LIBS% third_party\imgui\imgui*.cpp third_party\imgui\backends\imgui_impl_win32.cpp third_party\imgui\backends\imgui_impl_dx11.cpp build\app.res ^
-    /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib d3dcompiler.lib dwmapi.lib shell32.lib ole32.lib user32.lib gdi32.lib advapi32.lib comdlg32.lib > build\build.log 2>&1 || (type build\build.log & exit /b 1)
+cl %CXXFLAGS% /Zi /FS /Fd:build\obj\ /Fobuild\obj\ /Fe:build\shredline.exe src\main_win.cpp %APP% %CORE% %LIBS% third_party\imgui\imgui*.cpp third_party\imgui\backends\imgui_impl_win32.cpp third_party\imgui\backends\imgui_impl_dx11.cpp build\app.res ^
+    /link /SUBSYSTEM:WINDOWS /DEBUG /OPT:REF /OPT:ICF /PDBALTPATH:%%_PDB%% d3d11.lib dbghelp.lib dxgi.lib d3dcompiler.lib dwmapi.lib shell32.lib ole32.lib user32.lib gdi32.lib advapi32.lib comdlg32.lib > build\build.log 2>&1 || (type build\build.log & exit /b 1)
 findstr /i /c:"warning" build\build.log
 echo Built build\shredline.exe
